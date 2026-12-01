@@ -233,14 +233,16 @@ public final class NirvanaWorldEffects {
         pose.translate(cx - camPos.x, cy - camPos.y, cz - camPos.z);
         Matrix4f m = pose.last().pose();
 
-        // A. 底层深血红天穹染晕（Additive）
+        // A. 底层深血红/洋红天穹染晕（Translucent 深红底 + Additive 炽橙火晕，色气更浓！）
+        VertexConsumer backVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_back", TEX_SOFT_GLOW));
+        emitBillboardQuad(backVc, m, right, up, radius * 1.48F, 0.0F, 196, 8, 22, (int) (155 * intensity));
         VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("great_sun_glow", TEX_SOFT_GLOW));
-        emitBillboardQuad(glowVc, m, right, up, radius * 1.52F, 0.0F, 198, 26, 22, (int) (145 * intensity));
-        emitBillboardQuad(glowVc, m, right, up, radius * 1.08F, 0.0F, 255, 118, 42, (int) (95 * intensity));
+        emitBillboardQuad(glowVc, m, right, up, radius * 1.62F, 0.0F, 228, 12, 34, (int) (165 * intensity));
+        emitBillboardQuad(glowVc, m, right, up, radius * 1.12F, 0.0F, 255, 108, 22, (int) (120 * intensity));
 
         // B. 核心旋转血红苍白雷枝大日（Translucent）
         VertexConsumer sunVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_disc", TEX_GREAT_SUN));
-        emitBillboardQuad(sunVc, m, right, up, radius, spinRad, 255, 255, 255, (int) (242 * intensity));
+        emitBillboardQuad(sunVc, m, right, up, radius, spinRad, 255, 255, 255, (int) (248 * intensity));
 
         // C. 外圈 12 道苍白金黄放射日冕光丝（Additive）
         VertexConsumer rayVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("great_sun_rays", TEX_FLAME_WISP));
@@ -310,16 +312,16 @@ public final class NirvanaWorldEffects {
             emitQuadVec(barkVc, m, mid1, 1, 0.5F, mid0, 0, 0.5F, tip, 0.5F, 0, tip, 0.5F, 0, 14, 8, 12, 255);
         }
 
-        // B. 外层扩张赤红→亮橙烈焰巨柱（无断层连续柔光柱 + 扩张火焰波浪，还原图4！）
+        // B. 外层扩张洋红绯红→滚烫浓橙烈焰巨柱（带火焰浪涌起伏，还原图4咆哮日炎柱！）
         VertexConsumer beamGlowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("beam_body", TEX_SOFT_GLOW));
         emitContinuousBeamTube(beamGlowVc, m, fwd, side, up, (float) len,
-                0.42F * widthMul, 1.85F * widthMul, 12, 16,
-                238, 22, 46, 255, 138, 28, (int) (185 * env));
+                0.46F * widthMul, 1.98F * widthMul, 12, 22, time, 0.14F,
+                248, 10, 58, 255, 128, 18, (int) (208 * env));
 
         // C. 内核耀眼纯白炽热光柱芯（无断层贯穿长空！）
         emitContinuousBeamTube(beamGlowVc, m, fwd, side, up, (float) len,
-                0.22F * widthMul, 0.72F * widthMul, 10, 14,
-                255, 250, 230, 255, 255, 248, (int) (245 * env));
+                0.24F * widthMul, 0.78F * widthMul, 10, 18, time, 0.06F,
+                255, 248, 224, 255, 255, 248, (int) (248 * env));
 
         // D. 中层 4 股高速螺旋金白/赤红烈焰流带（缠绕光柱狂飙向前！）
         VertexConsumer wispVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("beam_ribbons", TEX_FLAME_WISP));
@@ -368,15 +370,18 @@ public final class NirvanaWorldEffects {
         pose.popPose();
     }
 
-    /** 连续无缝扩张能量光柱管（使用 soft_glow 中心高光带，绝无回绕断层）。 */
+    /** 连续无缝扩张能量光柱管（带火焰波浪起伏 + soft_glow 中心高光带，绝无回绕断层）。 */
     private static void emitContinuousBeamTube(VertexConsumer vc, Matrix4f m, Vec3 fwd, Vec3 side, Vec3 up,
                                                float len, float rStart, float rEnd, int sides, int segs,
+                                               float time, float waveAmp,
                                                int r0, int g0, int b0, int r1, int g1, int b1, int alpha) {
         if (alpha <= 0) return;
         for (int s = 0; s < segs; s++) {
             float t0 = s / (float) segs, t1 = (s + 1) / (float) segs;
-            float rad0 = Mth.lerp(t0, rStart, rEnd);
-            float rad1 = Mth.lerp(t1, rStart, rEnd);
+            float w0 = 1.0F + waveAmp * Mth.sin(t0 * 16.0F - time * 0.95F) * Mth.sin(t0 * (float) Math.PI);
+            float w1 = 1.0F + waveAmp * Mth.sin(t1 * 16.0F - time * 0.95F) * Mth.sin(t1 * (float) Math.PI);
+            float rad0 = Mth.lerp(t0, rStart, rEnd) * w0;
+            float rad1 = Mth.lerp(t1, rStart, rEnd) * w1;
             Vec3 c0 = fwd.scale(len * t0);
             Vec3 c1 = fwd.scale(len * t1);
             int cr = (int) Mth.lerp(t0, r0, r1);

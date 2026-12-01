@@ -337,6 +337,8 @@ public final class WanYeArtShot {
         SHOTS.add(new Shot("shot-04-back", CX, CY, CZ - 6.0, 0.0F, -15.0F, false, 58, true));
         // 5. 冠部与悬空日轮特写（FOV 38，近距离检视白枝分杈与螺旋日轮！）
         SHOTS.add(new Shot("shot-05-crown-close", CX, CY, CZ + 4.8, 180.0F, -25.0F, false, 38, true));
+        // 5b. 同机位延时帧（校验活体枝桠摇曳、流火滚动与万业【日】轮旋转动态！）
+        SHOTS.add(new Shot("shot-05b-crown-motion", CX, CY, CZ + 4.8, 180.0F, -25.0F, false, 38, true));
         // 6. 刃身中段与护手枯枝特写（FOV 40，检视直刃纵裂红木纹与狂草黑枝！）
         SHOTS.add(new Shot("shot-06-trunk-close", CX, CY, CZ + 4.2, 180.0F, -6.0F, false, 40, true));
         // 7. 握把与垂落根须微距（检验无缝连接、绝不断节！）
@@ -351,12 +353,14 @@ public final class WanYeArtShot {
         String[] requiredTextures = {
                 "textures/item/wan_ye_you_ri.png",
                 "textures/item/blade/blade_trunk_molten.png",
+                "textures/item/blade/molten_flow_overlay.png",
                 "textures/item/blade/charred_bark.png",
                 "textures/item/blade/white_branch_glow.png",
                 "textures/item/blade/sun_spiral_core.png",
                 "textures/item/blade/great_sun_sky.png",
                 "textures/item/blade/soft_glow.png",
                 "textures/item/blade/flame_wisp.png",
+                "textures/item/blade/ink_fleck.png",
                 "textures/item/blade/slash_arc.png",
         };
         int missing = 0;

@@ -63,8 +63,8 @@ public final class BladeParticles {
                     .add(right.scale(0.68))
                     .add(0.0, 0.35, 0.0);
 
-            if (tick % (charging ? 1 : 3) == 0) {
-                emit(mc, crownPos, WanYeParticles.NIRVANA_EMBER.get(), charging ? 3 : 1, charging ? 0.025 : 0.012);
+            if (tick % (charging ? 1 : 2) == 0) {
+                emit(mc, crownPos, WanYeParticles.NIRVANA_EMBER.get(), charging ? 3 : 1, charging ? 0.028 : 0.015);
             }
             if (charging && tick % 2 == 0) {
                 // 蓄力时向玩家周身聚拢爆发星火
