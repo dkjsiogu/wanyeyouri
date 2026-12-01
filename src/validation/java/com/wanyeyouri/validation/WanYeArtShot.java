@@ -1,6 +1,7 @@
 package com.wanyeyouri.validation;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
 import com.wanyeyouri.client.NirvanaWorldEffects;
 import com.wanyeyouri.network.NirvanaEffectPayload;
@@ -156,40 +157,67 @@ public final class WanYeArtShot {
             }
             case HAND_AND_UI -> {
                 if (stageTicks == 1) {
+                    NirvanaWorldEffects.clearAll();
                     mc.options.hideGui = false;
-                    setFov(mc, 75);
+                    setFov(mc, 72);
                     equipBlade(mc);
-                    // 背向摄影墙看向开阔天空与地板，清晰展示第一人称手持与挥砍
+                    BladeFirstPersonAnimator.setComboForShot(2);
                     ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 35.0 6.0", CX + 6.0, CY, CZ + 6.0));
-                } else if (stageTicks == 12) {
+                } else if (stageTicks == 18) {
+                    // 等 equipProcess 彻底归零后拍真正的静持重刃第一人称构图！
                     ArtShotSupport.grab(mc, "shot-09-first-person");
-                } else if (stageTicks == 20) {
+                } else if (stageTicks == 24) {
+                    // 触发 0 段：右上→左下满屏斜劈 + 同步狂草水墨斩痕
                     mc.player.swing(InteractionHand.MAIN_HAND);
-                } else if (stageTicks == 23) {
+                    var eye = mc.player.getEyePosition().add(0, -0.18, 0);
+                    var look = mc.player.getLookAngle().normalize();
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_SLASH, mc.player.getId(),
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -26.0F, 1.0F));
+                } else if (stageTicks == 27) {
+                    // 精准抓拍 0 段斜劈横贯屏幕中心高潮帧（customSwingP ≈ 0.33）
                     ArtShotSupport.grab(mc, "shot-10-first-person-swing");
-                } else if (stageTicks == 32) {
+                } else if (stageTicks == 38) {
+                    // 触发 1 段：左下→右上逆撩斩 + 同步反向水墨斩痕
+                    NirvanaWorldEffects.clearAll();
+                    mc.player.swing(InteractionHand.MAIN_HAND);
+                    var eye = mc.player.getEyePosition().add(0, -0.18, 0);
+                    var look = mc.player.getLookAngle().normalize();
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_SLASH, mc.player.getId(),
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z, 24.0F, 1.0F));
+                } else if (stageTicks == 41) {
+                    ArtShotSupport.grab(mc, "shot-10b-first-person-combo2");
+                } else if (stageTicks == 52) {
+                    // 展示右键蓄力沉腕前指身法
+                    NirvanaWorldEffects.clearAll();
+                    mc.player.startUsingItem(InteractionHand.MAIN_HAND);
+                } else if (stageTicks == 72) {
+                    ArtShotSupport.grab(mc, "shot-10c-first-person-charge");
+                } else if (stageTicks == 78) {
+                    mc.player.stopUsingItem();
                     // 第三人称斜后方，直视人物与巨刃全身比例
                     setFov(mc, 70);
                     mc.options.hideGui = true;
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
                     ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 165.0 4.0", CX + 4.0, CY, CZ + 3.0));
-                } else if (stageTicks == 42) {
+                } else if (stageTicks == 88) {
                     ArtShotSupport.grab(mc, "shot-11-third-person-back");
-                } else if (stageTicks == 50) {
+                } else if (stageTicks == 96) {
                     mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
                     ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 0.0", CX + 4.0, CY, CZ + 3.0));
-                } else if (stageTicks == 58) {
+                } else if (stageTicks == 104) {
                     ArtShotSupport.grab(mc, "shot-12-third-person-front");
-                } else if (stageTicks == 66) {
+                } else if (stageTicks == 112) {
                     // 物品栏与快捷栏图标
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     mc.options.hideGui = false;
                     setFov(mc, 70);
                     ArtShotSupport.serverCommand(mc, "item replace entity @a hotbar.0 with wanyeyouri:wan_ye_you_ri");
                     mc.setScreen(new InventoryScreen(mc.player));
-                } else if (stageTicks == 76) {
+                } else if (stageTicks == 122) {
                     ArtShotSupport.grab(mc, "shot-13-inventory-icon");
-                } else if (stageTicks == 84 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks == 130 && ArtShotSupport.pendingShots() == 0) {
                     mc.setScreen(null);
                     next(Stage.NIGHT);
                 }
@@ -255,8 +283,8 @@ public final class WanYeArtShot {
                     var look = mc.player.getLookAngle().normalize();
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_SLASH, mc.player.getId(),
-                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -28.0F, 1.25F));
-                } else if (stageTicks == 68) {
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -26.0F, 1.22F));
+                } else if (stageTicks == 66) {
                     ArtShotSupport.grab(mc, "shot-18-slash-arc");
                 } else if (stageTicks == 74 && ArtShotSupport.pendingShots() == 0) {
                     NirvanaWorldEffects.clearAll();
@@ -362,6 +390,7 @@ public final class WanYeArtShot {
                 "textures/item/blade/flame_wisp.png",
                 "textures/item/blade/ink_fleck.png",
                 "textures/item/blade/slash_arc.png",
+                "textures/item/blade/beam_flame_sheet.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();

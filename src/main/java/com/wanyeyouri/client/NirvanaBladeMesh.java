@@ -637,11 +637,11 @@ public final class NirvanaBladeMesh {
         emitOrientedGlow(vc, m,  0.0F, 30.8F, 0.0F, right, up,
                 16.2F * pulse, 14.2F * pulse, 255, 146, 12, (int) (146 + 38 * charge));
 
-        // 2) 冠顶浓郁「帝王金耀天光」（半透明实色混合，晴天蓝天下依然浓金耀眼、绝不发白发青！）
-        emitOrientedGlow(vc, m, 0.0F, 49.4F, 0.0F, right, up,
-                18.8F * pulse, 21.5F * pulse, 255, 168, 12, (int) (166 + 44 * charge));
-        emitOrientedGlow(vc, m, 0.0F, 53.4F, 0.0F, right, up,
-                12.6F * pulse, 15.2F * pulse, 255, 208, 34, (int) (148 + 42 * charge));
+        // 2) 冠顶浓郁「帝王金耀天光」（收紧光斑半径，保留浓金辉芒、杜绝虚浮光污染感！）
+        emitOrientedGlow(vc, m, 0.0F, 48.8F, 0.0F, right, up,
+                14.5F * pulse, 16.5F * pulse, 255, 166, 14, (int) (145 + 42 * charge));
+        emitOrientedGlow(vc, m, 0.0F, 52.0F, 0.0F, right, up,
+                9.2F * pulse, 11.4F * pulse, 255, 206, 36, (int) (118 + 38 * charge));
 
         // 3) 日腔极浓深血朱红心（叠加在宽橙晕之内，白枝×血红腔×帝王金【日】形成爆炸对比！）
         emitOrientedGlow(vc, m, SUN_CX, SUN_CY + 0.5F, SUN_CZ, right, up,

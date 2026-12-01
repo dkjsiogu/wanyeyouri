@@ -58,22 +58,24 @@ public final class BladeParticles {
             }
 
             boolean charging = player.isUsingItem() && player.getUseItem().is(WanYeItems.blade());
-            Vec3 crownPos = player.getEyePosition()
-                    .add(look.scale(1.55))
-                    .add(right.scale(0.68))
-                    .add(0.0, 0.35, 0.0);
+            boolean thirdPerson = !mc.options.getCameraType().isFirstPerson();
 
-            if (tick % (charging ? 1 : 2) == 0) {
-                emit(mc, crownPos, WanYeParticles.NIRVANA_EMBER.get(), charging ? 3 : 1, charging ? 0.028 : 0.015);
+            // 第一人称静持时刀身自带 3D 细腻火星与黑墨屑，绝不在眼前天空凭空刷散乱大光点！
+            if (thirdPerson && tick % (charging ? 2 : 5) == 0) {
+                Vec3 bladeTip = player.position()
+                        .add(0.0, 2.0, 0.0)
+                        .add(right.scale(0.65))
+                        .add(look.scale(0.55));
+                emit(mc, bladeTip, WanYeParticles.NIRVANA_EMBER.get(), charging ? 2 : 1, charging ? 0.022 : 0.012);
             }
             if (charging && tick % 2 == 0) {
-                // 蓄力时向玩家周身聚拢爆发星火
+                // 蓄力时从周身向刀身聚拢的极细炽火星针
                 double ang = RANDOM.nextDouble() * Math.PI * 2.0;
-                double rad = 1.2 + RANDOM.nextDouble() * 1.4;
-                Vec3 around = player.position().add(Math.cos(ang) * rad, 0.4 + RANDOM.nextDouble() * 2.2, Math.sin(ang) * rad);
+                double rad = 1.4 + RANDOM.nextDouble() * 1.4;
+                Vec3 around = player.position().add(Math.cos(ang) * rad, 0.4 + RANDOM.nextDouble() * 2.0, Math.sin(ang) * rad);
                 mc.level.addParticle(WanYeParticles.NIRVANA_EMBER.get(),
                         around.x, around.y, around.z,
-                        (player.getX() - around.x) * 0.06, 0.04, (player.getZ() - around.z) * 0.06);
+                        (player.getX() - around.x) * 0.07, 0.035, (player.getZ() - around.z) * 0.07);
             }
             if (player.swingTime == 1 && lastSwing != 1) {
                 swingBurst(mc, player, look, right);

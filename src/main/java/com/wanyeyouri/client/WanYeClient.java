@@ -5,10 +5,11 @@ import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.registry.WanYeParticles;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
@@ -47,18 +48,21 @@ public final class WanYeClient {
                 return BladeItemRenderer.INSTANCE;
             }
 
-            /** 重刃的挥砍手感：先下沉、再带一点过冲地甩出去（原版变换之上叠加）。 */
+            /** 第一人称重刃自然持刀势、三段连斩挥砍与右键蓄力身法（完全接管原版僵硬变换）。 */
             @Override
             public boolean applyForgeHandTransform(PoseStack pose, LocalPlayer player, HumanoidArm arm,
                                                    ItemStack stack, float partialTick, float equipProcess,
                                                    float swingProcess) {
-                if (swingProcess > 0.0F) {
-                    float dip = Mth.sin(Mth.sqrt(swingProcess) * (float) Math.PI);
-                    pose.translate(0.0F, -0.10F * dip, 0.05F * dip);
-                    pose.mulPose(Axis.ZP.rotationDegrees(-16.0F * dip));
-                    pose.mulPose(Axis.XP.rotationDegrees(8.0F * dip));
+                return BladeFirstPersonAnimator.apply(pose, player, arm, stack, partialTick, equipProcess, swingProcess);
+            }
+
+            /** 第三人称蓄力释放「涅槃日炎柱」时高举重刃前指。 */
+            @Override
+            public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
+                if (entity.isUsingItem() && entity.getUsedItemHand() == hand) {
+                    return HumanoidModel.ArmPose.THROW_SPEAR;
                 }
-                return false;
+                return HumanoidModel.ArmPose.ITEM;
             }
         }, WanYeItems.WAN_YE_YOU_RI);
     }

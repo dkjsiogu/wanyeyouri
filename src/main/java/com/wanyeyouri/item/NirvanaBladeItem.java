@@ -31,7 +31,10 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 「万业有日涅槃无枝」神兵本体与《日月同错》标志性战斗技能：
@@ -48,6 +51,9 @@ public class NirvanaBladeItem extends SwordItem {
 
     public static final int FULL_CHARGE_TICKS = 24;
     public static final int MIN_BEAM_TICKS = 8;
+
+    /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），确保 3D 斩痕与第一人称三段动作严丝合缝，且同 tick 不重复刷出两道斩痕！ */
+    private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
 
     public NirvanaBladeItem(Item.Properties properties) {
         super(Tiers.NETHERITE, properties);
@@ -197,21 +203,14 @@ public class NirvanaBladeItem extends SwordItem {
     public boolean hurtEnemy(ItemStack stack, LivingEntity target, LivingEntity attacker) {
         target.igniteForSeconds(6);
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
-            // 附加涅槃业火灼伤与星火爆发
+            // 附加涅槃业火灼伤与精炼星火爆发
             target.hurt(sLevel.damageSources().inFire(), 3.0F);
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                     target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(),
-                    14, 0.4, 0.45, 0.4, 0.10);
+                    10, 0.35, 0.40, 0.35, 0.12);
             sLevel.playSound(null, target.getX(), target.getY(), target.getZ(),
                     SoundEvents.BLAZE_HURT, SoundSource.PLAYERS, 0.8F, 0.9F);
-            Vec3 eye = sp.getEyePosition().add(0, -0.2, 0);
-            Vec3 look = sp.getLookAngle().normalize();
-            float tilt = (sp.getRandom().nextFloat() - 0.5F) * 52.0F;
-            WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
-                    NirvanaEffectPayload.TYPE_SLASH, sp.getId(),
-                    eye.x, eye.y, eye.z,
-                    look.x, look.y, look.z,
-                    tilt, 1.15F));
+            broadcastComboSlash(sp, 1.15F);
         }
         return super.hurtEnemy(stack, target, attacker);
     }
@@ -219,18 +218,40 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND) {
-            Vec3 eye = sp.getEyePosition().add(0, -0.22, 0);
-            Vec3 look = sp.getLookAngle().normalize();
-            float tilt = (sp.getRandom().nextFloat() - 0.5F) * 48.0F;
-            WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
-                    NirvanaEffectPayload.TYPE_SLASH, sp.getId(),
-                    eye.x, eye.y, eye.z,
-                    look.x, look.y, look.z,
-                    tilt, 1.0F));
-            sp.level().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                    SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.45F, 1.25F);
+            if (broadcastComboSlash(sp, 1.0F)) {
+                sp.level().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                        SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.72F, 0.75F);
+                sp.level().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                        SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.38F, 1.32F);
+            }
         }
         return false;
+    }
+
+    /** 与第一人称三段身法同步：0=右上斜劈(-26°)，1=左下逆撩(+24°反向扫)，2=裂日纵斩(-82°)。 */
+    private static boolean broadcastComboSlash(ServerPlayer sp, float scale) {
+        long now = sp.level().getGameTime();
+        long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
+        if (now - st[1] <= 3L) {
+            return false; // 避免 onEntitySwing 与 hurtEnemy 同 tick 叠画双斩痕
+        }
+        int combo = (now - st[1] > 42L) ? 0 : (int) ((st[0] + 1L) % 3L);
+        st[0] = combo;
+        st[1] = now;
+
+        float tilt = switch (combo) {
+            case 1 -> 24.0F;   // 正倾角：左下→右上逆撩
+            case 2 -> -82.0F;  // 近垂直：裂日纵斩
+            default -> -26.0F; // 负倾角：右上→左下斜劈
+        };
+        Vec3 eye = sp.getEyePosition().add(0, -0.18, 0);
+        Vec3 look = sp.getLookAngle().normalize();
+        WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
+                NirvanaEffectPayload.TYPE_SLASH, sp.getId(),
+                eye.x, eye.y, eye.z,
+                look.x, look.y, look.z,
+                tilt, scale));
+        return true;
     }
 
     @Override

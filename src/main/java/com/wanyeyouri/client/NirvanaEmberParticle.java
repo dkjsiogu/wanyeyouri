@@ -22,10 +22,10 @@ public class NirvanaEmberParticle extends TextureSheetParticle {
         super(level, x, y, z, 0.0, 0.0, 0.0);
         this.sprites = sprites;
         this.setSpriteFromAge(sprites);
-        this.lifetime = 12 + this.random.nextInt(10);
-        // 实机发现 0.1 级别的 quadSize 渲染出来是 ~0.3 格的巨大色块，这里按 1/3 缩
-        this.quadSize = 0.026F + this.random.nextFloat() * 0.018F;
-        this.gravity = -0.012F;          // 余烬往上飘
+        this.lifetime = 10 + this.random.nextInt(8);
+        // 细腻锐利的火星针尺寸（彻底杜绝低质糊块光点！）
+        this.quadSize = 0.016F + this.random.nextFloat() * 0.014F;
+        this.gravity = -0.010F;          // 余烬轻盈上浮
         this.friction = 0.94F;
         this.hasPhysics = false;
         this.xd = vx + (this.random.nextDouble() - 0.5) * 0.02;

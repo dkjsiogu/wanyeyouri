@@ -93,15 +93,16 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
             pose.scale(0.85F, 0.85F, 0.85F);
         } else if (context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
                 || context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND) {
-            pose.translate(0.5F, 0.45F, 0.5F);
-            if (charge > 0.0F) {
-                // 蓄力时武器微微震颤与上举蓄势
-                float shake = 0.012F * charge * Mth.sin(time * 2.4F);
-                pose.translate(shake, 0.08F * charge, -0.06F * charge);
-            }
+            // 第一人称精确定位与三段挥砍/蓄力身法已由 BladeFirstPersonAnimator 全权接管，这里仅还原模型中心
+            pose.translate(0.5F, 0.5F, 0.5F);
         } else {
             // THIRD_PERSON_RIGHT_HAND / LEFT_HAND / HEAD / NONE
             pose.translate(0.5F, 0.5F, 0.5F);
+            if (charge > 0.0F && (context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
+                    || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND)) {
+                float shake = 0.014F * charge * Mth.sin(time * 2.5F);
+                pose.translate(shake, 0.06F * charge, -0.05F * charge);
+            }
         }
 
         if (ART_DIAG) {
