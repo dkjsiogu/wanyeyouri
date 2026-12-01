@@ -3,6 +3,10 @@
   "item.wanyeyouri.wan_ye_you_ri": "万业有日涅槃无枝",
   "item.wanyeyouri.wan_ye_you_ri.desc.0": "炭化无枝之死木，木心犹燃，白枝捧日。",
   "item.wanyeyouri.wan_ye_you_ri.desc.1": "「你们若能过了此【日】，才有资格迈向明天！」",
-  "item.wanyeyouri.wan_ye_you_ri.desc.2": "右键蓄力：释「涅槃日炎柱」 · 潜行右键：显「此【日】」",
-  "message.wanyeyouri.great_sun": "你们若能过了此【日】，才有资格迈向明天！"
+  "item.wanyeyouri.wan_ye_you_ri.desc.2": "左键：三段裂地重斩 · 右键轻点：万业蜃楼破法枭首",
+  "item.wanyeyouri.wan_ye_you_ri.desc.3": "右键蓄力：涅槃日炎柱摧山倒海 · 潜行右键：此【日】领域",
+  "message.wanyeyouri.great_sun": "你们若能过了此【日】，才有资格迈向明天！",
+  "message.wanyeyouri.mirage_decapitate": "【万业蜃楼 · 破法枭首】—— %s 已斩灭",
+  "death.attack.wanyeyouri.nirvana_causal": "%1$s 被 %2$s 以「万业有日涅槃无枝」破法枭首",
+  "death.attack.wanyeyouri.nirvana_causal.player": "%1$s 被 %2$s 以「万业有日涅槃无枝」斩断因果"
 }

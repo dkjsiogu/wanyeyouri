@@ -647,6 +647,197 @@ def gen_beam_flame_sheet():
 
 
 # =============================================================================
+# 9C-1. mirage_rift.png — 1024x1024 「万业蜃楼」焦黑墨枝裂隙阵（1:1 还原用户上传图1！）
+# =============================================================================
+def gen_mirage_rift():
+    S = 1024
+    c = (np.arange(S, dtype=np.float32) + 0.5) / S * 2.0 - 1.0
+    X, Y = np.meshgrid(c, c)
+    R = np.sqrt(X * X + Y * Y)
+    TH = np.arctan2(Y, X)
+
+    n1 = fbm(S, S, [(10, 10, 0.55), (26, 26, 0.30), (60, 60, 0.15)], seed=3001)
+    n2 = fbm(S, S, [(36, 36, 0.55), (96, 96, 0.45)], seed=3002)
+    r_wob = R + (n1 - 0.5) * 0.12
+
+    # 1) 柔和但浓郁的国漫绯红/桃红水彩墨雾底晕（复刻上传图1环绕黑枝的粉红绯红雾气！）
+    mist_band = np.exp(-(((r_wob - 0.56) / 0.25) ** 2.0)) * (0.65 + 0.55 * n1)
+    mist_band *= (1.0 - smoothstep(0.82, 0.98, R))
+    # 中心撕裂的微热金橙裂口光核（供剑尖从中破空冲出！）
+    center_core = np.exp(-((r_wob / 0.26) ** 2.0)) * (0.85 + 0.25 * n2)
+
+    # 2) 密布盘绕、向外疯狂分杈的漆黑国漫水墨枯枝（PIL 递归绘制，复刻图1墨枝神韵！）
+    ink_img = Image.new("L", (S, S), 0)
+    di = ImageDraw.Draw(ink_img)
+    rng = np.random.default_rng(3030)
+
+    def draw_ink_branch(cx, cy, ang, steps, seg_len, width_px, depth):
+        cur_ang = ang
+        for st in range(steps):
+            t = st / max(1, steps - 1)
+            cur_ang += rng.normal(0.0, 0.30)
+            step = seg_len * (1.0 - 0.32 * t) * rng.uniform(0.75, 1.25)
+            nx = cx + math.cos(cur_ang) * step
+            ny = cy + math.sin(cur_ang) * step
+            w = max(2, int(round(width_px * (1.0 - 0.72 * t))))
+            di.line([(cx, cy), (nx, ny)], fill=252, width=w)
+            if depth > 0 and st >= 1 and st < steps - 1 and rng.random() < 0.52:
+                fang = cur_ang + rng.choice([-1.0, 1.0]) * rng.uniform(0.38, 0.88)
+                draw_ink_branch(nx, ny, fang, max(3, steps - st - 1), seg_len * 0.74, max(2.0, width_px * 0.55), depth - 1)
+            cx, cy = nx, ny
+
+    # 环形焦黑裂隙主骨（用平滑连续墨点/圆形笔触绘制，零锯齿方角！）+ 30 股向外炸裂蜿蜒的漆黑墨枝
+    for k in range(180):
+        a = 2.0 * math.pi * k / 180.0
+        rr = 0.34 + 0.032 * math.sin(a * 5.0) + 0.014 * math.cos(a * 9.0)
+        px = S * (0.5 + 0.5 * rr * math.cos(a))
+        py = S * (0.5 + 0.5 * rr * math.sin(a))
+        rad_b = 7.5 + 3.5 * (0.5 + 0.5 * math.sin(a * 11.0))
+        di.ellipse([px - rad_b, py - rad_b, px + rad_b, py + rad_b], fill=250)
+
+    for i in range(30):
+        a = (2.0 * math.pi * i / 30.0) + rng.uniform(-0.10, 0.10)
+        rr = 0.33 + rng.uniform(-0.02, 0.02)
+        cx, cy = S * (0.5 + 0.5 * rr * math.cos(a)), S * (0.5 + 0.5 * rr * math.sin(a))
+        draw_ink_branch(cx, cy, a + rng.uniform(-0.35, 0.35), int(rng.integers(7, 13)), 22.0, rng.uniform(9.0, 15.0), 2)
+
+    # 3) 大量沿黑枝四周飞散的细长锐利黑墨点/短墨丝（精准还原图1四周墨屑！）
+    for _ in range(280):
+        a = rng.uniform(0.0, 2.0 * math.pi)
+        rr = rng.uniform(0.36, 0.92)
+        x0 = S * (0.5 + 0.5 * rr * math.cos(a))
+        y0 = S * (0.5 + 0.5 * rr * math.sin(a))
+        tang = a + rng.uniform(-0.7, 0.7)
+        L = rng.uniform(4.0, 18.0) * (1.15 - 0.5 * rr)
+        w = int(rng.choice([2, 3, 4]))
+        di.line([(x0, y0), (x0 + math.cos(tang) * L, y0 + math.sin(tang) * L)], fill=int(rng.integers(205, 255)), width=w)
+
+    ink_mask = np.asarray(ink_img.filter(ImageFilter.GaussianBlur(0.55)), dtype=np.float32) / 255.0
+    ink_mask *= (1.0 - smoothstep(0.90, 0.99, R))
+
+    # 色彩合成：底绯红桃红雾 + 中心灼热浅橙金裂口 + 绝对深沉漆黑墨枝与飞墨！
+    mist_col = np.array([232.0, 56.0, 82.0], dtype=np.float32)
+    core_col = np.array([255.0, 178.0, 74.0], dtype=np.float32)
+    ink_col = np.array([10.0, 4.0, 7.0], dtype=np.float32)
+
+    base_a = np.clip(mist_band * 0.78 + center_core * 0.72, 0.0, 1.0)
+    rgb = mist_col * (1.0 - center_core[..., None]) + core_col * center_core[..., None]
+    rgb = rgb * (1.0 - ink_mask[..., None]) + ink_col * ink_mask[..., None]
+    alpha = np.clip(np.maximum(base_a, ink_mask * 0.98), 0.0, 1.0)
+    alpha *= (1.0 - smoothstep(0.92, 0.995, R))
+
+    rgba = np.concatenate([np.clip(rgb, 0, 255), (alpha * 255.0)[..., None]], axis=-1)
+    save_rgba(rgba, os.path.join(TEX_BLADE, "mirage_rift.png"))
+
+
+# =============================================================================
+# 9C-2. mirage_sword_tip.png — 1024x512 「万业蜃楼」极速炽橙剑尖残影（1:1 还原图1/图2！）
+# =============================================================================
+def gen_mirage_sword_tip():
+    W, H = 1024, 512
+    u = (np.arange(W, dtype=np.float32) + 0.5) / W  # 0=裂隙根部, 1=极速穿刺剑尖
+    v = (np.arange(H, dtype=np.float32) + 0.5) / H
+    U, V = np.meshgrid(u, v)
+    dy = np.abs(V - 0.5) * 2.0
+
+    # 超高速运动拉丝条纹（沿 U 方向极端拉长，模拟漫画中快到只剩橙金剑尖的速度残影！）
+    n_streak = fbm(H, W, [(4, 38, 0.55), (10, 96, 0.30), (20, 210, 0.15)], seed=3101)
+    n_fine = fbm(H, W, [(8, 72, 0.6), (18, 160, 0.4)], seed=3102)
+
+    # 饱满锋利的弹头/巨剑尖轮廓：左宽(0.76)平滑收束成极锐利的高速炽橙尖锥(U=0.96)
+    cone_half = (0.78 * ((1.0 - np.clip(U, 0.0, 0.98)) ** 0.54)) * (0.78 + 0.36 * n_streak)
+    # 根部保留锯齿状速度拉丝尾焰
+    root_taper = smoothstep(0.0, 0.14 + 0.12 * n_fine, U)
+    body_mask = (1.0 - smoothstep(cone_half - 0.07, cone_half + 0.025, dy)) * root_taper * (1.0 - smoothstep(0.95, 0.995, U))
+
+    # 内部高速白热金芯（与图1中间刺目奶黄白热核心一致！）
+    core_half = cone_half * (0.48 + 0.14 * n_fine)
+    core_mask = (1.0 - smoothstep(core_half - 0.06, core_half + 0.02, dy)) * root_taper
+
+    # 细密横向速度流光拉丝
+    streak_lines = smoothstep(0.54, 0.84, n_fine) * body_mask
+
+    # 色阶严格对标图1/图2：焦橙红边缘 → 炙烈明橙 → 耀眼明黄 → 纯白金高能剑尖核！
+    outer_rgb = ramp_rgb(np.clip(dy / np.maximum(cone_half, 0.08), 0.0, 1.0), [
+        (0.00, (255, 254, 232)),
+        (0.32, (255, 224, 72)),
+        (0.65, (255, 146, 18)),
+        (0.88, (226, 78, 10)),
+        (1.00, (168, 36, 8)),
+    ])
+    core_rgb = np.array([255.0, 252.0, 224.0], dtype=np.float32)
+    rgb = outer_rgb * (1.0 - core_mask[..., None] * 0.78) + core_rgb * (core_mask[..., None] * 0.78)
+    rgb = np.clip(rgb + streak_lines[..., None] * np.array([45.0, 35.0, 18.0], dtype=np.float32), 0, 255)
+
+    alpha = np.clip(body_mask * (0.86 + 0.22 * n_streak), 0.0, 1.0)
+    alpha *= smoothstep(0.0, 0.03, U) * smoothstep(0.0, 0.02, 1.0 - U)
+    alpha *= smoothstep(0.0, 0.03, V) * smoothstep(0.0, 0.03, 1.0 - V)
+
+    rgba = np.concatenate([np.clip(rgb, 0, 255), (alpha * 255.0)[..., None]], axis=-1)
+    save_rgba(rgba, os.path.join(TEX_BLADE, "mirage_sword_tip.png"))
+
+
+# =============================================================================
+# 9C-3. shatter_ward.png — 512x512 破法崩碎法宝阵盘（还原图2被极速剑尖洞穿的层层防御法宝！）
+# =============================================================================
+def gen_shatter_ward():
+    S = 512
+    c = (np.arange(S, dtype=np.float32) + 0.5) / S * 2.0 - 1.0
+    X, Y = np.meshgrid(c, c)
+    R = np.sqrt(X * X + Y * Y)
+    TH = np.arctan2(Y, X)
+
+    n = fbm(S, S, [(12, 12, 0.55), (36, 36, 0.45)], seed=3201)
+    # 中心被剑尖击穿的焦黑窟窿 (R < 0.34) + 外围崩碎法宝金玉环 (0.34..0.90)
+    hole = smoothstep(0.28, 0.40, R + (n - 0.5) * 0.14)
+    outer = 1.0 - smoothstep(0.78, 0.92, R + (n - 0.5) * 0.08)
+    ring_band = hole * outer
+
+    # 放射状崩碎漆黑裂纹 + 洞口焦炭碎屑（PIL 手绘锋利裂痕！）
+    crack_img = Image.new("L", (S, S), 0)
+    dc = ImageDraw.Draw(crack_img)
+    rng = np.random.default_rng(3232)
+    for i in range(22):
+        a = (2.0 * math.pi * i / 22.0) + rng.uniform(-0.12, 0.12)
+        rr = 0.28
+        cx, cy = S * (0.5 + 0.5 * rr * math.cos(a)), S * (0.5 + 0.5 * rr * math.sin(a))
+        cur_a = a
+        for _ in range(int(rng.integers(5, 10))):
+            cur_a += rng.normal(0.0, 0.28)
+            step = rng.uniform(16.0, 32.0)
+            nx, ny = cx + math.cos(cur_a) * step, cy + math.sin(cur_a) * step
+            dc.line([(cx, cy), (nx, ny)], fill=255, width=int(rng.choice([2, 3, 4])))
+            cx, cy = nx, ny
+    for _ in range(180):
+        a = rng.uniform(0.0, 2.0 * math.pi)
+        rr = rng.uniform(0.26, 0.52)
+        x0, y0 = S * (0.5 + 0.5 * rr * math.cos(a)), S * (0.5 + 0.5 * rr * math.sin(a))
+        r0 = rng.uniform(1.5, 4.5)
+        dc.ellipse([x0 - r0, y0 - r0, x0 + r0, y0 + r0], fill=245)
+    cracks = np.asarray(crack_img.filter(ImageFilter.GaussianBlur(0.5)), dtype=np.float32) / 255.0
+    cracks *= (1.0 - smoothstep(0.86, 0.96, R))
+
+    # 硬朗国漫古宝阵盘外框 + 同心法宝铭纹环（清晰可辨，绝不发虚！）
+    outer_rim = smoothstep(0.76, 0.80, R) * (1.0 - smoothstep(0.86, 0.90, R))
+    inner_rim = smoothstep(0.56, 0.59, R) * (1.0 - smoothstep(0.62, 0.65, R)) * hole
+    spokes = smoothstep(0.82, 0.94, np.abs(np.cos(TH * 8.0))) * ring_band * smoothstep(0.58, 0.84, R)
+    ornate = np.clip(outer_rim + inner_rim * 0.85 + spokes * 0.75, 0.0, 1.0)
+    outline_rim = smoothstep(0.86, 0.88, R) * (1.0 - smoothstep(0.90, 0.92, R))
+
+    # 淡白偏金法宝材质（渲染时通过顶点色分别染成古金法轮 / 青玉天门 / 碧蓝宝伞！）
+    rgb = np.full((S, S, 3), 245.0, dtype=np.float32)
+    rgb = np.clip(rgb + ornate[..., None] * 10.0, 0, 255)
+    char_edge = (1.0 - smoothstep(0.32, 0.48, R + (n - 0.5) * 0.10)) * hole
+    dark_mask = np.clip(np.maximum.reduce([cracks * 0.96, char_edge * 0.85, outline_rim * 0.90]), 0.0, 1.0)
+    rgb = rgb * (1.0 - dark_mask[..., None]) + np.array([12.0, 6.0, 9.0], dtype=np.float32) * dark_mask[..., None]
+
+    alpha = np.clip(np.maximum.reduce([ring_band * 0.74, ornate * 0.96, cracks * 0.94, outline_rim * 0.92]), 0.0, 1.0)
+    alpha *= (1.0 - smoothstep(0.90, 0.99, R))
+    rgba = np.concatenate([np.clip(rgb, 0, 255), (alpha * 255.0)[..., None]], axis=-1)
+    save_rgba(rgba, os.path.join(TEX_BLADE, "shatter_ward.png"))
+
+
+# =============================================================================
 # 9C. nirvana_ember_0.png & nirvana_ember_1.png — 32x32 锐利针形火星与墨烬碎片（取代粗糙像素方块！）
 # =============================================================================
 def gen_ember_particles():
@@ -840,7 +1031,10 @@ if __name__ == "__main__":
     gen_flame_wisp()
     gen_slash_arc()
     gen_beam_flame_sheet()
+    gen_mirage_rift()
+    gen_mirage_sword_tip()
+    gen_shatter_ward()
     gen_ember_particles()
     gen_ink_fleck()
     gen_gui_icon()
-    print("All v2.2 guoman ink-flame textures generated successfully.")
+    print("All v3.0 guoman mirage & ink-flame textures generated successfully.")

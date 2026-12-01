@@ -1,8 +1,12 @@
 {
   "itemGroup.wanyeyouri": "Wan Ye You Ri",
   "item.wanyeyouri.wan_ye_you_ri": "Wan Ye You Ri · Nirvana Branchless",
-  "item.wanyeyouri.wan_ye_you_ri.desc.0": "A branchless charred trunk burning into white-hot branches cradling the Sun.",
+  "item.wanyeyouri.wan_ye_you_ri.desc.0": "A colossal branchless charred trunk burning into white-hot branches cradling the Sun.",
   "item.wanyeyouri.wan_ye_you_ri.desc.1": "\"Pass this Sun, and you earn the right to step into tomorrow!\"",
-  "item.wanyeyouri.wan_ye_you_ri.desc.2": "Hold Right-Click: Nirvana Solar Beam · Sneak + Right-Click: Manifest The Sun",
-  "message.wanyeyouri.great_sun": "Pass this Sun, and you earn the right to step into tomorrow!"
+  "item.wanyeyouri.wan_ye_you_ri.desc.2": "Left-Click: 3-Hit Earth-Cleaving Combo · Right-Click Tap: Wan Ye Mirage Decapitation",
+  "item.wanyeyouri.wan_ye_you_ri.desc.3": "Hold Right-Click: Mountain-Piercing Solar Torrent · Sneak + Right-Click: Manifest The Sun",
+  "message.wanyeyouri.great_sun": "Pass this Sun, and you earn the right to step into tomorrow!",
+  "message.wanyeyouri.mirage_decapitate": "[Wan Ye Mirage · Ward-Shattering Decapitation] %s severed",
+  "death.attack.wanyeyouri.nirvana_causal": "%1$s was causally decapitated by %2$s with Wan Ye You Ri",
+  "death.attack.wanyeyouri.nirvana_causal.player": "%1$s had their causality severed by %2$s"
 }

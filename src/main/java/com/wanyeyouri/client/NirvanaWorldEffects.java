@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -27,12 +28,14 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 「万业有日涅槃无枝」v2.2 国漫水墨×业火 世界空间战斗演出引擎（零劣质光污染！）。
+ * 「万业有日涅槃无枝」v3.0 国漫水墨×业火×万业蜃楼 世界空间战斗演出引擎。
  *
  * <ul>
- *   <li><b>背后【大日】</b>：深血红焦墨灰边螺旋巨日 + 10 股有机分杈苍白雷枝 + 24 颗飘散水墨黑屑（彻底去除廉价放射光棍！）；</li>
- *   <li><b>「涅槃日炎柱」</b>：还原《日月同错》图4——根部 16 枝焦黑墨枝爆裂网 + 6 面星形交叉硬边国漫作画咆哮火浪片 + 黑墨螺旋鞭 + 锯齿爆裂火冠（彻底告别直筒激光与圆形光斑球！）；</li>
- *   <li><b>狂草水墨斩痕</b>：高对比漆黑钩边 + 炽白锋芒 + 飞白赤金火尾 + 切向飞溅黑墨星屑，贴合三段连斩方向疾速扫过并尾迹收束！</li>
+ *   <li><b>「万业蜃楼」实时索敌锁定阵</b>：在锁定目标身侧撕开焦黑墨枝粉红雾裂隙，露出蓄势震颤的极速炽橙剑尖（1:1 上传图1）；</li>
+ *   <li><b>「万业蜃楼 · 破法枭首」瞬杀演出</b>：极速炽橙剑尖自墨枝裂隙暴冲而出，洞穿三层崩碎古金/青玉/碧蓝防御法宝阵盘将敌枭首（1:1 上传图2）；</li>
+ *   <li><b>「涅槃日炎柱」</b>：6 面星形交叉硬边国漫作画咆哮火浪片 + 16 枝焦黑墨枝爆裂网 + 黑墨螺旋鞭；</li>
+ *   <li><b>背后「此【日】」</b>：1024×1024 血红焦墨螺旋巨日 + 22 股有机分形苍白雷枝；</li>
+ *   <li><b>狂草水墨斩痕</b>：42° 立体斜切硬边水墨炽白刀弧，同步驱动玩家真人三段全身挥砍骨骼动作！</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
@@ -41,6 +44,9 @@ public final class NirvanaWorldEffects {
     private static final ResourceLocation TEX_SOFT_GLOW = tex("soft_glow.png");
     private static final ResourceLocation TEX_SLASH_ARC = tex("slash_arc.png");
     private static final ResourceLocation TEX_BEAM_SHEET = tex("beam_flame_sheet.png");
+    private static final ResourceLocation TEX_MIRAGE_RIFT = tex("mirage_rift.png");
+    private static final ResourceLocation TEX_MIRAGE_TIP = tex("mirage_sword_tip.png");
+    private static final ResourceLocation TEX_SHATTER_WARD = tex("shatter_ward.png");
     private static final ResourceLocation TEX_INK_FLECK = tex("ink_fleck.png");
     private static final ResourceLocation TEX_BARK = tex("charred_bark.png");
 
@@ -76,6 +82,20 @@ public final class NirvanaWorldEffects {
         }
     }
 
+    private static final class MirageStrikeVfx {
+        final Vec3 riftPos, exitPos;
+        final float targetHeight;
+        int age;
+        final int maxAge;
+
+        MirageStrikeVfx(Vec3 riftPos, Vec3 exitPos, float targetHeight, int maxAge) {
+            this.riftPos = riftPos;
+            this.exitPos = exitPos;
+            this.targetHeight = targetHeight;
+            this.maxAge = Math.max(14, maxAge);
+        }
+    }
+
     private static final class DomainVfx {
         int remainingTicks;
         final int totalTicks;
@@ -88,29 +108,45 @@ public final class NirvanaWorldEffects {
 
     private static final List<SlashVfx> SLASHES = new ArrayList<>();
     private static final List<BeamVfx> BEAMS = new ArrayList<>();
+    private static final List<MirageStrikeVfx> MIRAGES = new ArrayList<>();
     private static final Map<Integer, DomainVfx> DOMAINS = new ConcurrentHashMap<>();
 
     private NirvanaWorldEffects() {
     }
 
-    /** 接收服务端网络特效包（也可由审图场景直接调用展示）。 */
+    /** 接收服务端网络特效包，并同步触发对应实体的人物全身武打动作！ */
     public static void onPayload(NirvanaEffectPayload p) {
+        Minecraft mc = Minecraft.getInstance();
+        float now = mc.level != null ? mc.level.getGameTime() : 0.0F;
         switch (p.effectType()) {
-            case NirvanaEffectPayload.TYPE_SLASH ->
-                    SLASHES.add(new SlashVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), p.param2()));
-            case NirvanaEffectPayload.TYPE_SOLAR_BEAM ->
-                    BEAMS.add(new BeamVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
-            case NirvanaEffectPayload.TYPE_GREAT_SUN ->
-                    DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1()));
+            case NirvanaEffectPayload.TYPE_SLASH -> {
+                SLASHES.add(new SlashVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), p.param2()));
+                int act = p.param1() > 5.0F ? PlayerBladeAnimator.ACT_SLASH_1
+                        : (p.param1() < -55.0F ? PlayerBladeAnimator.ACT_SLASH_2 : PlayerBladeAnimator.ACT_SLASH_0);
+                PlayerBladeAnimator.triggerAction(p.entityId(), act, now, 10.5F);
+            }
+            case NirvanaEffectPayload.TYPE_SOLAR_BEAM -> {
+                BEAMS.add(new BeamVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_BEAM_FIRE, now, 13.0F);
+            }
+            case NirvanaEffectPayload.TYPE_GREAT_SUN -> {
+                DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1()));
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, now, 16.0F);
+            }
+            case NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION -> {
+                MIRAGES.add(new MirageStrikeVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 11.0F);
+            }
             default -> {}
         }
     }
 
-    /** 清理全部活跃世界特效。 */
     public static void clearAll() {
         SLASHES.clear();
         BEAMS.clear();
+        MIRAGES.clear();
         DOMAINS.clear();
+        PlayerBladeAnimator.clearAll();
     }
 
     @SubscribeEvent
@@ -125,6 +161,7 @@ public final class NirvanaWorldEffects {
         }
         SLASHES.removeIf(s -> ++s.age > s.maxAge);
         BEAMS.removeIf(b -> ++b.age > b.maxAge);
+        MIRAGES.removeIf(ms -> ++ms.age > ms.maxAge);
         Iterator<Map.Entry<Integer, DomainVfx>> it = DOMAINS.entrySet().iterator();
         while (it.hasNext()) {
             DomainVfx d = it.next().getValue();
@@ -151,7 +188,14 @@ public final class NirvanaWorldEffects {
 
         boolean drewAny = false;
 
-        // 1. 渲染持刃者身后「此【日】」血红焦墨螺旋巨日
+        // 1. 实时 3D「万业蜃楼」索敌锁定阵（焦黑墨枝裂隙 + 蓄势极速炽橙剑尖！）
+        if (mc.player != null && NirvanaTargeter.getLockedTarget() != null && NirvanaTargeter.getLockProgress() > 0.02F) {
+            renderMirageLockOn(pose, buffer, camPos, mc.player, NirvanaTargeter.getLockedTarget(),
+                    NirvanaTargeter.getLockProgress(), partial, time);
+            drewAny = true;
+        }
+
+        // 2. 背后「此【日】」1024px 血红分形苍白雷枝巨日
         for (Player player : mc.level.players()) {
             float domainScale = 0.0F;
             DomainVfx dom = DOMAINS.get(player.getId());
@@ -173,13 +217,19 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // 2. 渲染「涅槃日炎柱」国漫水墨咆哮业火洪流
+        // 3. 「万业蜃楼 · 破法枭首」极速剑尖洞穿三层崩碎法宝演出
+        for (MirageStrikeVfx ms : MIRAGES) {
+            renderMirageDecapitation(pose, buffer, camPos, ms, partial, time);
+            drewAny = true;
+        }
+
+        // 4. 「涅槃日炎柱」国漫水墨咆哮业火洪流
         for (BeamVfx beam : BEAMS) {
             renderSolarBeam(pose, buffer, camPos, beam, partial, time);
             drewAny = true;
         }
 
-        // 3. 渲染狂草水墨×炽白业火 3D 挥砍斩痕
+        // 5. 狂草水墨×炽白业火 3D 挥砍斩痕
         for (SlashVfx slash : SLASHES) {
             renderSlashArc(pose, buffer, camPos, slash, partial);
             drewAny = true;
@@ -191,7 +241,198 @@ public final class NirvanaWorldEffects {
     }
 
     // =========================================================================
-    // 1. 背后「此【日】」血红焦墨巨日 + 苍白雷枝分杈 + 水墨灰屑（彻底去掉廉价放射光棍！）
+    // 0A. 实时 3D「万业蜃楼」索敌锁定（还原上传图1：黑枝粉雾裂隙 + 蓄势探出的炽橙剑尖！）
+    // =========================================================================
+    private static void renderMirageLockOn(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                           Player player, Entity target, float lockProg,
+                                           float partial, float time) {
+        double tx = Mth.lerp(partial, target.xo, target.getX());
+        double ty = Mth.lerp(partial, target.yo, target.getY()) + target.getBbHeight() * 0.68;
+        double tz = Mth.lerp(partial, target.zo, target.getZ());
+        Vec3 neckPos = new Vec3(tx, ty, tz);
+
+        Vec3 fromPlayer = neckPos.subtract(player.getEyePosition(partial));
+        Vec3 viewDir = fromPlayer.lengthSqr() < 1e-4 ? player.getLookAngle() : fromPlayer.normalize();
+        Vec3 rightRef = new Vec3(-viewDir.z, 0.0, viewDir.x);
+        rightRef = rightRef.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : rightRef.normalize();
+
+        // 蜃楼裂隙悬于目标侧前方 ~2.5 格，略偏右侧高处斜指敌酋咽喉（完美呈现图1侧面剑尖压迫感！）
+        double offsetDist = Math.max(2.1, target.getBbWidth() * 1.45 + 1.4);
+        Vec3 riftPos = neckPos.subtract(viewDir.scale(offsetDist * 0.62))
+                .add(rightRef.scale(offsetDist * 0.82))
+                .add(0.0, 0.45 + 0.08 * Mth.sin(time * 0.14F), 0.0);
+
+        Vec3 aimDir = neckPos.subtract(riftPos).normalize();
+        Vec3 upRef = Math.abs(aimDir.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+        Vec3 side = upRef.cross(aimDir).normalize();
+        Vec3 up = aimDir.cross(side).normalize();
+
+        float open = easeOutBack(Mth.clamp(lockProg, 0.0F, 1.0F));
+        float riftRadius = (1.35F + 0.18F * Math.min(2.5F, target.getBbHeight())) * open;
+        float spinRad = (float) Math.toRadians(time * 0.65F);
+
+        pose.pushPose();
+        pose.translate(riftPos.x - camPos.x, riftPos.y - camPos.y, riftPos.z - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        // A. 「万业蜃楼」焦黑墨枝粉雾裂隙环（垂直于剑尖突刺方向，双面可见！）
+        VertexConsumer riftVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_lock_rift", TEX_MIRAGE_RIFT));
+        emitBillboardQuad(riftVc, m, side, up, riftRadius, spinRad, 255, 255, 255, (int) (242 * lockProg));
+
+        // B. 裂隙正中蓄势探出、高速微颤的「极速炽橙剑尖」（4 面星形立体残影，直指敌酋咽喉！）
+        VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_lock_tip", TEX_MIRAGE_TIP));
+        float tipLen = (1.45F + 0.18F * Mth.sin(time * 0.42F)) * open;
+        float tipHalfW = 0.56F * open;
+        float vibX = 0.025F * Mth.sin(time * 3.1F);
+        float vibY = 0.025F * Mth.cos(time * 3.7F);
+        Vec3 tipBase = side.scale(vibX).add(up.scale(vibY));
+        Vec3 tipHead = tipBase.add(aimDir.scale(tipLen));
+
+        for (int p = 0; p < 4; p++) {
+            float a = (float) (Math.PI * p / 4.0) + time * 0.04F;
+            Vec3 ax = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
+            emitQuadVec(tipVc, m,
+                    tipBase.subtract(ax.scale(tipHalfW)), 0.0F, 0.0F,
+                    tipBase.add(ax.scale(tipHalfW)), 0.0F, 1.0F,
+                    tipHead.add(ax.scale(tipHalfW)), 1.0F, 1.0F,
+                    tipHead.subtract(ax.scale(tipHalfW)), 1.0F, 0.0F,
+                    255, 255, 255, (int) (238 * lockProg));
+        }
+
+        // C. 14 颗绕黑枝裂隙飘散的锐利黑墨飞滴
+        VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_lock_ink", TEX_INK_FLECK));
+        Vec3 toCam = camPos.subtract(riftPos).normalize();
+        Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
+        ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
+        Vec3 iu = toCam.cross(ir).normalize();
+        for (int i = 0; i < 14; i++) {
+            float lf = (time * 0.015F + i * 0.213F) % 1.0F;
+            float ang = i * 2.39996F + lf * 1.4F;
+            float rr = riftRadius * (0.42F + 0.58F * lf);
+            Vec3 pos = side.scale(Mth.cos(ang) * rr).add(up.scale(Mth.sin(ang) * rr)).add(aimDir.scale(0.18 * lf));
+            float sz = 0.036F * (1.0F - 0.5F * lf);
+            emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.4F, sz * 0.72F, 10, 4, 7, (int) (225 * lockProg * Mth.sin(lf * (float) Math.PI)));
+        }
+
+        pose.popPose();
+    }
+
+    // =========================================================================
+    // 0B. 「万业蜃楼 · 破法枭首」瞬杀演出（1:1 上传图2：墨枝裂隙 + 洞穿三层崩碎法宝 + 极速炽橙剑尖！）
+    // =========================================================================
+    private static void renderMirageDecapitation(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                                 MirageStrikeVfx ms, float partial, float time) {
+        float life = (ms.age + partial) / (float) ms.maxAge;
+        if (life >= 1.0F) return;
+
+        // 极速爆发：前 14% 瞬间贯通全长，随后极速残影与碎裂法宝在空中定格一瞬再崩散！
+        float reach = easeOutQuart(Mth.clamp(life / 0.14F, 0.15F, 1.0F));
+        float env = life < 0.16F ? easeOutCubic(life / 0.16F) : (1.0F - easeInQuad((life - 0.16F) / 0.84F));
+        env = Mth.clamp(env, 0.0F, 1.0F);
+
+        Vec3 delta = ms.exitPos.subtract(ms.riftPos);
+        double fullLen = delta.length();
+        if (fullLen < 0.5) return;
+        Vec3 fwd = delta.scale(1.0 / fullLen);
+        Vec3 upRef = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+        Vec3 side = upRef.cross(fwd).normalize();
+        Vec3 up = fwd.cross(side).normalize();
+
+        pose.pushPose();
+        pose.translate(ms.riftPos.x - camPos.x, ms.riftPos.y - camPos.y, ms.riftPos.z - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        // A. 起点「万业蜃楼」墨枝裂隙轰然撕开（大尺寸 + 12 枝立体狂草黑枝！）
+        float riftRad = (2.35F + 0.45F * easeOutQuart(Math.min(1.0F, life * 3.0F)));
+        VertexConsumer riftVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_exec_rift", TEX_MIRAGE_RIFT));
+        emitBillboardQuad(riftVc, m, side, up, riftRad, (float) Math.toRadians(life * 22.0F), 255, 255, 255, (int) (248 * env));
+
+        VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
+        for (int i = 0; i < 12; i++) {
+            float a = (float) (2.0 * Math.PI * i / 12.0 + 0.18F * Mth.sin(i * 4.1F));
+            Vec3 rDir = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
+            Vec3 tDir = side.scale(-Mth.sin(a)).add(up.scale(Mth.cos(a)));
+            double len = (1.35 + 0.55 * Mth.sin(i * 2.7F)) * (0.4 + 0.6 * env);
+            double curl = (i % 2 == 0 ? 1 : -1) * 0.35 * len;
+            Vec3 b0 = rDir.scale(0.55).subtract(tDir.scale(0.075 * env));
+            Vec3 b1 = rDir.scale(0.55).add(tDir.scale(0.075 * env));
+            Vec3 mid0 = rDir.scale(0.55 + len * 0.55).add(tDir.scale(curl * 0.45 - 0.04 * env)).add(fwd.scale(0.28 * len));
+            Vec3 mid1 = rDir.scale(0.55 + len * 0.55).add(tDir.scale(curl * 0.45 + 0.04 * env)).add(fwd.scale(0.28 * len));
+            Vec3 tip = rDir.scale(0.55 + len).add(tDir.scale(curl)).add(fwd.scale(0.68 * len));
+            emitDoubleSidedQuad(barkVc, m, b0, b1, mid1, mid0, 12, 4, 8, 255);
+            emitDoubleSidedQuad(barkVc, m, mid0, mid1, tip, tip, 12, 4, 8, 255);
+        }
+
+        // B. 被极速剑尖一路洞穿崩碎的「三层防御法宝阵盘」（古金法轮 → 青玉天门 → 碧蓝星盾，1:1 图2！）
+        VertexConsumer wardVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_shatter_wards", TEX_SHATTER_WARD));
+        float[][] wards = {
+                // {tAlong, baseRad, r, g, b, tiltSign}
+                {0.20F, 1.85F, 255, 198,  48,  1.0F}, // 第一重：古金法宝金轮
+                {0.37F, 2.15F,  86, 224, 176, -1.0F}, // 第二重：青玉防御牌坊阵
+                {0.54F, 2.38F, 128, 206, 255,  0.8F}, // 第三重：碧蓝穹顶护法宝伞
+        };
+        for (int w = 0; w < wards.length; w++) {
+            float[] wd = wards[w];
+            if (reach < wd[0] * 0.85F) continue;
+            float hitAge = Mth.clamp((life - wd[0] * 0.12F) / 0.88F, 0.0F, 1.0F);
+            float wFade = (1.0F - easeInQuad(hitAge));
+            float wRad = wd[1] * (0.85F + 0.42F * easeOutQuart(hitAge));
+            Vec3 wCenter = fwd.scale(fullLen * wd[0]);
+            // 自然 28° 立体倾角，让三层法宝在侧视与正视下均饱满立体、层层崩碎！
+            Vec3 wSide = side.scale(0.88).add(fwd.scale(0.32 * wd[5])).normalize();
+            Vec3 wUp = up.scale(0.94).add(fwd.scale(0.14 * (w == 1 ? -1.0 : 1.0))).normalize();
+            float spin = (float) Math.toRadians(w * 28.0F + hitAge * 16.0F * wd[5]);
+            float cs = Mth.cos(spin), sn = Mth.sin(spin);
+            Vec3 rx = wSide.scale(cs).add(wUp.scale(sn)).scale(wRad);
+            Vec3 uy = wSide.scale(-sn).add(wUp.scale(cs)).scale(wRad);
+            emitQuadVec(wardVc, m,
+                    wCenter.subtract(rx).subtract(uy), 0, 1,
+                    wCenter.add(rx).subtract(uy), 1, 1,
+                    wCenter.add(rx).add(uy), 1, 0,
+                    wCenter.subtract(rx).add(uy), 0, 0,
+                    (int) wd[2], (int) wd[3], (int) wd[4], (int) (242 * wFade));
+        }
+
+        // C. 6 面星形交叉「极速炽橙剑尖」贯穿残影（从裂隙根部直刺出 exitPos，快到只剩橙金剑尖！）
+        VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_exec_tip", TEX_MIRAGE_TIP));
+        double curLen = fullLen * reach;
+        float spearHalfW = (1.18F - 0.35F * life) * (0.45F + 0.55F * env);
+        Vec3 spearEnd = fwd.scale(curLen);
+        for (int p = 0; p < 6; p++) {
+            float a = (float) (Math.PI * p / 6.0) + time * 0.05F;
+            Vec3 ax = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
+            float hw = spearHalfW * (p % 2 == 0 ? 1.0F : 0.78F);
+            emitQuadVec(tipVc, m,
+                    ax.scale(-hw), 0.0F, 0.0F,
+                    ax.scale(hw), 0.0F, 1.0F,
+                    spearEnd.add(ax.scale(hw * 0.72F)), 1.0F, 1.0F,
+                    spearEnd.subtract(ax.scale(hw * 0.72F)), 1.0F, 0.0F,
+                    255, 255, 255, (int) (245 * env));
+        }
+
+        // D. 36 颗从三层碎盾与枭首点飞溅的黑墨碎屑与法宝残渣
+        VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_exec_ink", TEX_INK_FLECK));
+        Vec3 toCam = camPos.subtract(ms.riftPos.lerp(ms.exitPos, 0.5)).normalize();
+        Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
+        ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
+        Vec3 iu = toCam.cross(ir).normalize();
+        for (int i = 0; i < 36; i++) {
+            float tAlong = 0.14F + 0.76F * ((i * 0.271F) % 1.0F);
+            if (reach < tAlong) continue;
+            float ang = i * 2.39996F;
+            float spread = (0.45F + 2.35F * easeOutQuart(life)) * (0.55F + 0.45F * (i % 3 == 0 ? 1.0F : 0.5F));
+            Vec3 pos = fwd.scale(fullLen * tAlong + life * 1.4F)
+                    .add(side.scale(Mth.cos(ang) * spread))
+                    .add(up.scale(Mth.sin(ang) * spread));
+            float sz = (0.045F + 0.055F * (i % 4 == 0 ? 1.0F : 0.45F)) * (1.0F - 0.5F * life);
+            emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.6F, sz * 0.75F, 10, 4, 7, (int) (230 * env));
+        }
+
+        pose.popPose();
+    }
+
+    // =========================================================================
+    // 1. 背后「此【日】」1024px 血红焦墨分形苍白雷枝巨日
     // =========================================================================
     private static void renderGreatSunBehindPlayer(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                                    Player player, float partial, float time,
@@ -204,9 +445,9 @@ public final class NirvanaWorldEffects {
         double backX = Mth.sin(bodyYawRad);
         double backZ = -Mth.cos(bodyYawRad);
 
-        double cx = px + backX * 2.15;
-        double cy = py + 3.05 + 0.12 * Mth.sin(time * 0.07F);
-        double cz = pz + backZ * 2.15;
+        double cx = px + backX * 2.25;
+        double cy = py + 3.20 + 0.12 * Mth.sin(time * 0.07F);
+        double cz = pz + backZ * 2.25;
 
         Vec3 toCam = camPos.subtract(cx, cy, cz);
         toCam = toCam.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : toCam.normalize();
@@ -215,7 +456,7 @@ public final class NirvanaWorldEffects {
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 up = toCam.cross(right).normalize();
 
-        float maxRadius = isDomain ? 3.55F : 2.85F;
+        float maxRadius = isDomain ? 3.85F : 3.00F;
         float radius = maxRadius * (0.35F + 0.65F * easeOutBack(intensity));
         float spinRad = (float) Math.toRadians(time * (isDomain ? 0.65F : 2.0F));
 
@@ -223,15 +464,12 @@ public final class NirvanaWorldEffects {
         pose.translate(cx - camPos.x, cy - camPos.y, cz - camPos.z);
         Matrix4f m = pose.last().pose();
 
-        // A. 克制的深血暗红天穹底晕（半透明实色，紧贴日体核心，绝不溢出污染地板！）
         VertexConsumer backVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_back", TEX_SOFT_GLOW));
         emitBillboardQuad(backVc, m, right, up, radius * 0.92F, 0.0F, 148, 8, 16, (int) (118 * intensity));
 
-        // B. 核心旋转 1024×1024 血红焦墨螺旋【大日】（自带 22 股有机分形苍白雷枝，绝无生硬直棍！）
         VertexConsumer sunVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_disc", TEX_GREAT_SUN));
         emitBillboardQuad(sunVc, m, right, up, radius, spinRad, 255, 255, 255, (int) (248 * intensity));
 
-        // C. 22 颗细碎锐利飘散国漫黑墨星屑（尺寸精致锋利，彻底杜绝大黑煤球！）
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_ink", TEX_INK_FLECK));
         final int flecks = 22;
         for (int i = 0; i < flecks; i++) {
@@ -248,18 +486,17 @@ public final class NirvanaWorldEffects {
     }
 
     // =========================================================================
-    // 2. 「涅槃日炎柱」国漫水墨咆哮业火洪流（1:1 还原图4，零廉价激光管、零大光斑球！）
+    // 2. 「涅槃日炎柱」国漫水墨咆哮业火洪流（还原图4）
     // =========================================================================
     private static void renderSolarBeam(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                         BeamVfx beam, float partial, float time) {
         float life = (beam.age + partial) / (float) beam.maxAge;
         if (life >= 1.0F) return;
 
-        // 迅猛喷出（前 16% 冲抵全长）→ 剧烈咆哮扩张 → 干脆撕裂消散
         float reach = Mth.clamp(life / 0.16F, 0.18F, 1.0F);
         float env = life < 0.18F ? (life / 0.18F) : (1.0F - (life - 0.18F) / 0.82F);
         env = Mth.clamp(env, 0.0F, 1.0F);
-        float widthMul = (0.85F + 0.50F * beam.power) * (0.35F + 0.85F * Mth.sqrt(env));
+        float widthMul = (0.95F + 0.55F * beam.power) * (0.35F + 0.85F * Mth.sqrt(env));
 
         Vec3 delta = beam.end.subtract(beam.start);
         double fullLen = delta.length();
@@ -274,7 +511,6 @@ public final class NirvanaWorldEffects {
         pose.translate(beam.start.x - camPos.x, beam.start.y - camPos.y, beam.start.z - camPos.z);
         Matrix4f m = pose.last().pose();
 
-        // A. 起点爆裂「漆黑水墨枝网」（16 根多段弯曲分杈焦黑墨枝，还原图4手部黑枝狂暴炸裂！）
         VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
         final int spikes = 16;
         for (int i = 0; i < spikes; i++) {
@@ -292,7 +528,6 @@ public final class NirvanaWorldEffects {
             emitDoubleSidedQuad(barkVc, m, b0, b1, m1, m0, 12, 5, 9, 255);
             emitDoubleSidedQuad(barkVc, m, m0, m1, tip, tip, 12, 5, 9, 255);
 
-            // 每根主墨枝再抽出一根分杈小棘
             Vec3 fBase = m0.add(m1).scale(0.5);
             Vec3 fDir = radial.scale(0.65).add(tan.scale(-curl / spikeLen * 1.1)).add(fwd.scale(0.55)).normalize();
             Vec3 fTip = fBase.add(fDir.scale(spikeLen * 0.45));
@@ -300,8 +535,6 @@ public final class NirvanaWorldEffects {
             emitDoubleSidedQuad(barkVc, m, fBase.subtract(fOff), fBase.add(fOff), fTip, fTip, 12, 5, 9, 255);
         }
 
-        // B. 核心主体：6 面星形交叉「国漫硬边咆哮火浪片」（beam_flame_sheet.png）
-        // 彻底替代廉价几何直管：360° 任何角度看到的都是锯齿喷涌、洋红黑墨根→橙金白热火舌的漫画级火浪！
         VertexConsumer sheetVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_sakuga", TEX_BEAM_SHEET));
         final int planes = 6;
         final int segs = 14;
@@ -315,12 +548,10 @@ public final class NirvanaWorldEffects {
             for (int s = 0; s < segs; s++) {
                 float u0 = s / (float) segs;
                 float u1 = (s + 1) / (float) segs;
-                // 有机火浪横向翻涌起伏 + 沿轴线向前高速流动的动态扭曲
-                float sway0 = 0.22F * widthMul * Mth.sin(u0 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u0 * (float) Math.PI);
-                float sway1 = 0.22F * widthMul * Mth.sin(u1 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u1 * (float) Math.PI);
-                // 随距离呈喇叭状狂暴撑开（模拟图4从掌心窄口轰成冲天宽阔烈焰！）
-                float hw0 = (0.95F + 2.35F * Mth.sqrt(u0)) * sheetScale;
-                float hw1 = (0.95F + 2.35F * Mth.sqrt(u1)) * sheetScale;
+                float sway0 = 0.24F * widthMul * Mth.sin(u0 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u0 * (float) Math.PI);
+                float sway1 = 0.24F * widthMul * Mth.sin(u1 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u1 * (float) Math.PI);
+                float hw0 = (1.05F + 2.55F * Mth.sqrt(u0)) * sheetScale;
+                float hw1 = (1.05F + 2.55F * Mth.sqrt(u1)) * sheetScale;
 
                 Vec3 c0 = fwd.scale(curLen * u0).add(perp.scale(sway0));
                 Vec3 c1 = fwd.scale(curLen * u1).add(perp.scale(sway1));
@@ -336,7 +567,6 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // C. 3 股漆黑水墨撕裂鞭（紧缠洋红根部 0..48% 长度狂飙！）+ 3 股锋利金白高速火丝
         VertexConsumer inkRibbonVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_ink_whips", TEX_BARK));
         for (int k = 0; k < 3; k++) {
             float baseAng = (float) (2.0 * Math.PI * k / 3.0) + time * 0.35F;
@@ -361,7 +591,6 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // D. 沿洪流飞溅撕裂的 32 颗极细锋利水墨碎点（收细尺寸，纯正漫画飞墨感！）
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_ink_shards", TEX_INK_FLECK));
         Vec3 toCamMid = camPos.subtract(beam.start.lerp(beam.end, 0.35)).normalize();
         Vec3 ir = new Vec3(0, 1, 0).cross(toCamMid);
@@ -381,14 +610,13 @@ public final class NirvanaWorldEffects {
     }
 
     // =========================================================================
-    // 3. 国漫狂草水墨 × 炽白业火 3D 挥砍斩痕（锐利疾扫 + 飞溅黑墨星屑，彻底消除糊黄条！）
+    // 3. 国漫狂草水墨 × 炽白业火 3D 挥砍斩痕
     // =========================================================================
     private static void renderSlashArc(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                        SlashVfx slash, float partial) {
         float life = (slash.age + partial) / (float) slash.maxAge;
         if (life >= 1.0F) return;
 
-        // 刀锋前 26% 瞬间鞭甩全弧，随后尾迹顺着斩击方向干净追赶消散（动漫刀光核心质感！）
         float headProg = easeOutQuart(Mth.clamp(life / 0.28F, 0.0F, 1.0F));
         float tailProg = life < 0.22F ? 0.0F : easeInQuad((life - 0.22F) / 0.78F);
         float fade = life < 0.42F ? 1.0F : 1.0F - (life - 0.42F) / 0.58F;
@@ -405,16 +633,14 @@ public final class NirvanaWorldEffects {
         Vec3 planeX = right0.scale(ct).add(up0.scale(st));
         Vec3 planeNormal = up0.scale(ct).subtract(right0.scale(st));
 
-        // 负倾角（斜劈/纵斩）从右向左扫（+64° → -64°）；正倾角（逆撩）从左向右扫（-64° → +64°）
         boolean reverse = slash.tiltDeg > 0.0F;
         float arcFrom = reverse ? -64.0F : 64.0F;
         float arcTo = reverse ? 64.0F : -64.0F;
         float curStartDeg = Mth.lerp(tailProg, arcFrom, arcTo);
         float curEndDeg = Mth.lerp(headProg, arcFrom, arcTo);
 
-        // 半径落在玩家前方 2.15~3.25 格，采用 42° 立体斜切弯月弧面（第一人称与正后第三人称均能完整展现宽阔凌厉水墨弧刀光，绝不侧扁成一根细线！）
-        float rInner = 2.15F * slash.scale;
-        float rOuter = 3.25F * slash.scale;
+        float rInner = 2.35F * slash.scale;
+        float rOuter = 3.75F * slash.scale;
 
         pose.pushPose();
         pose.translate(slash.origin.x - camPos.x, slash.origin.y - camPos.y, slash.origin.z - camPos.z);
@@ -438,11 +664,10 @@ public final class NirvanaWorldEffects {
             Vec3 d0 = fwd.scale(Mth.cos(a0)).add(planeX.scale(Mth.sin(a0)));
             Vec3 d1 = fwd.scale(Mth.cos(a1)).add(planeX.scale(Mth.sin(a1)));
 
-            // 关键 3D 技法：弧面沿切线自然翻转 ~42° 朝向观察者 + 中心弯月拱起（无论平视/俯视都饱满弯曲、锋芒毕露！）
-            float arch0 = 0.24F * s0 * slash.scale;
-            float arch1 = 0.24F * s1 * slash.scale;
-            float band0 = 0.42F * s0 * slash.scale;
-            float band1 = 0.42F * s1 * slash.scale;
+            float arch0 = 0.26F * s0 * slash.scale;
+            float arch1 = 0.26F * s1 * slash.scale;
+            float band0 = 0.46F * s0 * slash.scale;
+            float band1 = 0.46F * s1 * slash.scale;
 
             Vec3 pOut0 = d0.scale(rOut0).add(planeNormal.scale(arch0 + band0 * 0.72F));
             Vec3 pOut1 = d1.scale(rOut1).add(planeNormal.scale(arch1 + band1 * 0.72F));
@@ -457,9 +682,8 @@ public final class NirvanaWorldEffects {
                     255, 255, 255, alpha);
         }
 
-        // 切向飞溅的 14 颗极细锋利黑墨飞滴（小巧锐利，彻底去除大黑点！）
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_ink_flecks", TEX_INK_FLECK));
-        Vec3 toCam = camPos.subtract(slash.origin.add(fwd.scale(2.6))).normalize();
+        Vec3 toCam = camPos.subtract(slash.origin.add(fwd.scale(2.8))).normalize();
         Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
         ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
         Vec3 iu = toCam.cross(ir).normalize();
@@ -534,6 +758,11 @@ public final class NirvanaWorldEffects {
         float c3 = c1 + 1.0F;
         float x = t - 1.0F;
         return 1.0F + c3 * x * x * x + c1 * x * x;
+    }
+
+    private static float easeOutCubic(float t) {
+        float x = 1.0F - Mth.clamp(t, 0.0F, 1.0F);
+        return 1.0F - x * x * x;
     }
 
     private static float easeOutQuart(float t) {

@@ -3,9 +3,14 @@ package com.wanyeyouri.validation;
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
+import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
+import com.wanyeyouri.client.PlayerBladeAnimator;
+import com.wanyeyouri.item.NirvanaTerrainSculptor;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.registry.WanYeItems;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -208,16 +213,29 @@ public final class WanYeArtShot {
                     ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 0.0", CX + 4.0, CY, CZ + 3.0));
                 } else if (stageTicks == 104) {
                     ArtShotSupport.grab(mc, "shot-12-third-person-front");
-                } else if (stageTicks == 112) {
+                } else if (stageTicks == 108) {
+                    // 第三人称展示玩家真人左键重劈全身骨骼动作（扭腰挥臂横扫巨刃！）
+                    float now = mc.level.getGameTime();
+                    PlayerBladeAnimator.triggerAction(mc.player.getId(), PlayerBladeAnimator.ACT_SLASH_0, now, 12.0F);
+                } else if (stageTicks == 113) {
+                    ArtShotSupport.grab(mc, "shot-12b-body-slash");
+                } else if (stageTicks == 118) {
+                    // 第三人称展示玩家真人右键突刺/前指蓄力动作
+                    float now = mc.level.getGameTime();
+                    PlayerBladeAnimator.triggerAction(mc.player.getId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 12.0F);
+                } else if (stageTicks == 121) {
+                    ArtShotSupport.grab(mc, "shot-12c-body-thrust");
+                } else if (stageTicks == 126) {
                     // 物品栏与快捷栏图标
+                    PlayerBladeAnimator.clearAll();
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     mc.options.hideGui = false;
                     setFov(mc, 70);
                     ArtShotSupport.serverCommand(mc, "item replace entity @a hotbar.0 with wanyeyouri:wan_ye_you_ri");
                     mc.setScreen(new InventoryScreen(mc.player));
-                } else if (stageTicks == 122) {
+                } else if (stageTicks == 136) {
                     ArtShotSupport.grab(mc, "shot-13-inventory-icon");
-                } else if (stageTicks == 130 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks == 144 && ArtShotSupport.pendingShots() == 0) {
                     mc.setScreen(null);
                     next(Stage.NIGHT);
                 }
@@ -286,8 +304,60 @@ public final class WanYeArtShot {
                             eye.x, eye.y, eye.z, look.x, look.y, look.z, -26.0F, 1.22F));
                 } else if (stageTicks == 66) {
                     ArtShotSupport.grab(mc, "shot-18-slash-arc");
-                } else if (stageTicks == 74 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks == 74) {
+                    // 4. 展示「万业蜃楼」64格实时索敌锁定效果（召唤铁傀儡 + 侧前方墨枝裂隙探出炽橙剑尖！）
                     NirvanaWorldEffects.clearAll();
+                    NirvanaTargeter.forcePreviewLock(null, 0.0F);
+                    ArtShotSupport.serverCommand(mc, "time set noon");
+                    ArtShotSupport.serverCommand(mc, "summon minecraft:iron_golem 10.5 100.0 -2.5 {NoAI:1b,Rotation:[45f,0f]}");
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    equipBlade(mc);
+                    setFov(mc, 72);
+                    ArtShotSupport.serverCommand(mc, "tp @a 3.0 100.0 5.5 -135.0 -6.0");
+                } else if (stageTicks == 84) {
+                    for (Entity e : mc.level.entitiesForRendering()) {
+                        if (e instanceof IronGolem g) {
+                            NirvanaTargeter.forcePreviewLock(g, 1.0F);
+                            break;
+                        }
+                    }
+                } else if (stageTicks == 88) {
+                    ArtShotSupport.grab(mc, "shot-19-mirage-lock");
+                } else if (stageTicks == 94) {
+                    // 5. 展示「万业蜃楼 · 破法枭首」：极速橙金剑尖穿透三层碎裂防御法宝阵盘！
+                    NirvanaTargeter.forcePreviewLock(null, 0.0F);
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    clearHands(mc);
+                    setFov(mc, 68);
+                    ArtShotSupport.serverCommand(mc, "tp @a 11.5 101.0 7.5 162.0 -8.0");
+                } else if (stageTicks == 102) {
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION, mc.player.getId(),
+                            15.5, 102.6, -2.5,
+                            4.2, 101.5, -2.5,
+                            2.7F, 28.0F));
+                } else if (stageTicks == 106) {
+                    ArtShotSupport.grab(mc, "shot-20-mirage-decapitate");
+                } else if (stageTicks == 114) {
+                    // 6. 展示艺术化地形雕刻（在开阔 +Z 侧搭建一座石质山崖并轰出冒烟焦黑玄武岩熔脉隧道，两侧山体依然巍峨成景！）
+                    NirvanaWorldEffects.clearAll();
+                    ArtShotSupport.serverCommand(mc, "fill -16 100 10 -4 111 16 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -16 112 10 -4 112 16 minecraft:grass_block");
+                    ArtShotSupport.serverCommand(mc, "tp @a -10.0 104.0 -2.0 0.0 8.0");
+                } else if (stageTicks == 118) {
+                    var server = mc.getSingleplayerServer();
+                    if (server != null) {
+                        server.execute(() -> NirvanaTerrainSculptor.carveSolarCanyon(
+                                server.overworld(),
+                                new Vec3(-10.0, 104.5, 8.5),
+                                new Vec3(-10.0, 104.5, 18.0),
+                                1.0F));
+                    }
+                } else if (stageTicks == 130) {
+                    ArtShotSupport.grab(mc, "shot-21-terrain-canyon");
+                } else if (stageTicks == 136 && ArtShotSupport.pendingShots() == 0) {
+                    NirvanaWorldEffects.clearAll();
+                    NirvanaTargeter.forcePreviewLock(null, 0.0F);
                     next(Stage.VERIFY);
                 }
             }
@@ -354,19 +424,13 @@ public final class WanYeArtShot {
 
     private static void prepareShots() {
         SHOTS.clear();
-        // 盔甲架在 (0.5, 100, 0.5)，武器握把在 y≈101.2，日轮中心在 y≈103.5，冠顶在 y≈104.5
-        // 1. 正面全身（正对螺旋日轮面与纯白捧日枯枝笼）
-        SHOTS.add(new Shot("shot-01-front", CX, CY, CZ + 6.4, 180.0F, -14.0F, false, 58, true));
-        // 2. 90° 侧面全身（检验 3D 立体厚度与前后白热弧枝）
-        SHOTS.add(new Shot("shot-02-side", CX + 6.4, CY, CZ, 90.0F, -14.0F, false, 58, true));
-        // 3. 3/4 斜视角全身（检验 3D 纵深与立体捧日笼）
-        SHOTS.add(new Shot("shot-03-quarter", CX + 4.8, CY, CZ + 4.8, 135.0F, -14.0F, false, 58, true));
-        // 4. 背面全身（检验双面完整）
-        SHOTS.add(new Shot("shot-04-back", CX, CY, CZ - 6.0, 0.0F, -15.0F, false, 58, true));
-        // 5. 冠部与悬空日轮特写（FOV 38，近距离检视白枝分杈与螺旋日轮！）
-        SHOTS.add(new Shot("shot-05-crown-close", CX, CY, CZ + 4.8, 180.0F, -25.0F, false, 38, true));
-        // 5b. 同机位延时帧（校验活体枝桠摇曳、流火滚动与万业【日】轮旋转动态！）
-        SHOTS.add(new Shot("shot-05b-crown-motion", CX, CY, CZ + 4.8, 180.0F, -25.0F, false, 38, true));
+        // 盔甲架在 (0.5, 100, 0.5)，加大加长至 5 格巨刃后机位略退，完整取景头尾！
+        SHOTS.add(new Shot("shot-01-front", CX, CY, CZ + 8.6, 180.0F, -18.0F, false, 60, true));
+        SHOTS.add(new Shot("shot-02-side", CX + 8.6, CY, CZ, 90.0F, -18.0F, false, 60, true));
+        SHOTS.add(new Shot("shot-03-quarter", CX + 6.4, CY, CZ + 6.4, 135.0F, -18.0F, false, 60, true));
+        SHOTS.add(new Shot("shot-04-back", CX, CY, CZ - 7.8, 0.0F, -18.0F, false, 60, true));
+        SHOTS.add(new Shot("shot-05-crown-close", CX, CY, CZ + 6.2, 180.0F, -30.0F, false, 40, true));
+        SHOTS.add(new Shot("shot-05b-crown-motion", CX, CY, CZ + 6.2, 180.0F, -30.0F, false, 40, true));
         // 6. 刃身中段与护手枯枝特写（FOV 40，检视直刃纵裂红木纹与狂草黑枝！）
         SHOTS.add(new Shot("shot-06-trunk-close", CX, CY, CZ + 4.2, 180.0F, -6.0F, false, 40, true));
         // 7. 握把与垂落根须微距（检验无缝连接、绝不断节！）
@@ -391,6 +455,9 @@ public final class WanYeArtShot {
                 "textures/item/blade/ink_fleck.png",
                 "textures/item/blade/slash_arc.png",
                 "textures/item/blade/beam_flame_sheet.png",
+                "textures/item/blade/mirage_rift.png",
+                "textures/item/blade/mirage_sword_tip.png",
+                "textures/item/blade/shatter_ward.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();

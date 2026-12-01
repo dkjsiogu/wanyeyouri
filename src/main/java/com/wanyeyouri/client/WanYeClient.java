@@ -38,6 +38,12 @@ public final class WanYeClient {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         WanYeNetworking.setClientHandler(NirvanaWorldEffects::onPayload);
+        WanYeNetworking.setMirageStrikeDispatcher(() -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchMirageStrike(mc.player);
+            }
+        });
     }
 
     @SubscribeEvent

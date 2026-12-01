@@ -10,6 +10,9 @@ authors = "${mod_authors}"
 description = '''${mod_description}'''
 logoFile = "wanyeyouri.png"
 
+[[mixins]]
+config = "wanyeyouri.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"

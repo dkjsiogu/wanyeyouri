@@ -21,6 +21,7 @@ public record NirvanaEffectPayload(
     public static final byte TYPE_SLASH = 0;
     public static final byte TYPE_SOLAR_BEAM = 1;
     public static final byte TYPE_GREAT_SUN = 2;
+    public static final byte TYPE_MIRAGE_DECAPITATION = 3;
 
     public static final Type<NirvanaEffectPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_effect"));

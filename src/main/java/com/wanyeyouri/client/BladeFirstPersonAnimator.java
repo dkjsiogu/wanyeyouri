@@ -93,13 +93,14 @@ public final class BladeFirstPersonAnimator {
             lastRecoilUpdateTime = gameTime;
         }
 
-        // 3. 静持重刃构图：握把稳锚在右下屏幕外缘 (ty=-0.68)，护手枯枝→绯红木干→白枝日轮一气呵成！
-        float tx = 0.60F * s;
-        float ty = -0.68F;
-        float tz = -0.88F;
-        float rx = -26.0F;        // 向前倾探 26°，自然重刃透视感
-        float ry = -24.0F * s;    // 3/4 转向镜头，立体枝笼与清晰【日】轮并存
-        float rz = 16.0F * s;     // 刀尖优雅向中上收束，视野开阔不遮准心
+        // 3. 加大加长后的终极巨刃构图（scale=[0.42,0.50,0.42]）：握把稳锚底缘之外，
+        // 焦黑护手→修长炽红木干→庞大纯白枝笼与万业【日】向前纵深延伸，真正有 5 米神兵的压迫比例！
+        float tx = 0.66F * s;
+        float ty = -0.88F;
+        float tz = -1.10F;
+        float rx = -34.0F;        // 向前倾探 34°，展现修长巨刃纵深透视！
+        float ry = -26.0F * s;    // 3/4 转向镜头，立体枝笼与清晰【日】轮并存
+        float rz = 18.0F * s;     // 刀尖优雅向中上延伸，绝不遮挡准心
 
         // 切刀取出缓入（从下方沉稳提起）
         float equipDrop = equipProcess * equipProcess;
