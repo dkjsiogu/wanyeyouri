@@ -4,11 +4,9 @@ import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
-import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -25,16 +23,16 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 「万业蜃楼」64 格因果索敌锁定器与零延迟动作派发器（借鉴 AxiomZero 索敌架构，视觉完全走《日月同错》万业蜃楼！）。
+ * 「万业蜃楼」跨 7 区块（112 格）静默索敌器与零延迟动作派发器。
  *
- * <p>手持「万业有日涅槃无枝」瞄准 64 格内任何敌对/生灵目标时，自动在目标身侧撕开「万业蜃楼」焦黑墨枝裂隙、
- * 露出蓄势待发的极速炽橙剑尖；轻点右键即触发「万业蜃楼 · 破法枭首」瞬杀，左键空挥也能同步派发裂地剑气斩！</p>
+ * <p>v3.2 修复：彻底修正切存档后 {@code gameTime} 归零导致左键失效的跨世界时间戳残留问题，
+ * 并移除平时移动准心锁敌时的所有叮当提示音，保持静谧克制。</p>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class NirvanaTargeter {
-    /** 跨 6 个区块（96 格）超远距「万业蜃楼」因果锁定！ */
-    public static final double LOCK_RANGE = 96.0D;
-    private static final double MIN_DOT = Math.cos(Math.toRadians(13.0D));
+    /** 跨 7 个区块（112 格）远距「万业蜃楼」索敌范围。 */
+    public static final double LOCK_RANGE = 112.0D;
+    private static final double MIN_DOT = Math.cos(Math.toRadians(13.5D));
 
     @Nullable
     private static Entity lockedTarget = null;
@@ -65,7 +63,7 @@ public final class NirvanaTargeter {
         lockProgress = progress;
     }
 
-    /** 客户端短按右键松手时触发「万业蜃楼 · 破法枭首」（将精确锁定目标 ID 发送给服务端）。 */
+    /** 客户端短按右键松手时触发「万业蜃楼」（携带精确目标 ID 发送给服务端）。 */
     public static void dispatchMirageStrike(LocalPlayer player) {
         if (player == null) return;
         updateLock(player);
@@ -84,8 +82,11 @@ public final class NirvanaTargeter {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return;
+
         long now = mc.level.getGameTime();
-        if (now - lastLeftPacketTick <= 2L) return;
+        long delta = now - lastLeftPacketTick;
+        // 关键修复：delta < 0 说明切换了新存档/世界，绝不能误判为节流拦截！
+        if (delta >= 0L && delta <= 2L) return;
         lastLeftPacketTick = now;
 
         Vec3 eye = player.getEyePosition(1.0F);
@@ -99,10 +100,15 @@ public final class NirvanaTargeter {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || mc.isPaused()) {
+        if (player == null || mc.level == null) {
             lockedTarget = null;
             lockedTargetId = -1;
             lockProgress = 0.0F;
+            lastLeftPacketTick = -100L;
+            BladeFirstPersonAnimator.resetState();
+            return;
+        }
+        if (mc.isPaused()) {
             return;
         }
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
@@ -138,9 +144,8 @@ public final class NirvanaTargeter {
             double dot = to.scale(1.0D / dist).dot(look);
             if (dot < MIN_DOT) continue;
 
-            // 角度偏差权重为主、距离权重为辅，准心附近敌怪瞬间丝滑锁死！
             double anglePenalty = (1.0D - dot) * 90.0D;
-            double score = anglePenalty + dist * 0.035D;
+            double score = anglePenalty + dist * 0.032D;
             if (score < bestScore) {
                 bestScore = score;
                 best = cand;
@@ -151,9 +156,7 @@ public final class NirvanaTargeter {
             if (best.getId() != lockedTargetId) {
                 lockedTargetId = best.getId();
                 lockProgress = 0.28F;
-                // 锁定瞬间播放「万业蜃楼」墨响暗钟提示音
-                player.clientLevel.playLocalSound(player.getX(), player.getY(), player.getZ(),
-                        WanYeSounds.MIRAGE_LOCK.get(), SoundSource.PLAYERS, 0.55F, 0.96F + player.getRandom().nextFloat() * 0.12F, false);
+                // 静默锁定：绝不播放叮当铃声，平时持刃安静克制！
             } else {
                 lockProgress = Math.min(1.0F, lockProgress + 0.16F);
             }

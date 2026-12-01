@@ -41,27 +41,35 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 「万业有日涅槃无枝」《日月同错》终极杀器本体与四大神通（v3.1 跨区块爆山 + 定制国漫音效）：
+ * 「万业有日涅槃无枝」（v3.2 跨存档修复 + 温润火焰音效 + 超级大蓄涤空 + 低调简约文风）：
  * <ul>
- *   <li><b>左键「涅槃三连裂地斩」</b>：真人三段重刃身法 + 狂草水墨斩痕 + 36 格（2.25 区块）因果剑气横扫 + 裂地焦岩大剑沟；</li>
- *   <li><b>右键轻点「万业蜃楼 · 极速枭首」</b>：96 格（6 区块）万业蜃楼墨枝裂隙锁定目标，极速炽橙剑尖撕裂超音速音爆环瞬间枭首并爆穿后方 24 格山体；</li>
- *   <li><b>右键长按蓄力「涅槃日炎柱 · 爆山倒海」</b>：展开背后大日，轰出 72 格（4.5 区块）水墨咆哮业火洪流，近 19 格宽波浪式劈裂整座山峰；</li>
- *   <li><b>潜行 + 右键「此【日】」领域</b>：显化 12 秒遮天血红分形苍白雷枝大日，古刹金钟共鸣、震裂周身 10 格焦岩大地并焚灭逼近敌怪。</li>
+ *   <li><b>左键「斩」</b>：72 格（4.5 区块）爆山裂地三连斩（达到原右键蓄力级规模）；</li>
+ *   <li><b>右键轻点「蜃楼」</b>：112 格（7 区块）静默索敌，极速火锋贯穿目标并击穿后方 40 格山体；</li>
+ *   <li><b>右键蓄力「日炎」</b>：加长加粗至 112 格（7 区块）× 27 格宽烈焰巨峡；</li>
+ *   <li><b>右键长蓄 ≥ 52 tick「涤空」</b>：148 格（9.25 区块）× 48 格宽遮天日炎，直接将前方彻底打空；</li>
+ *   <li><b>潜行 + 右键「显日」</b>：背后显化 12 秒大日领域。</li>
  * </ul>
  */
 public class NirvanaBladeItem extends SwordItem {
-    /** 基础攻击力 20 + 下界合金档 4 = 24（配合因果破法重斩 38 真伤），攻速 1.25 重刃霸气手感。 */
     public static final float ATTACK_DAMAGE = 20.0F;
     public static final float ATTACK_SPEED = -2.75F;
 
-    public static final int FULL_CHARGE_TICKS = 22;
+    /** 普通蓄力触发与满蓄阈值（ticks）。 */
     public static final int MIN_BEAM_TICKS = 9;
+    public static final int FULL_CHARGE_TICKS = 22;
+    /** 超级大蓄「涤空」就绪阈值（约 2.6 秒长按）。 */
+    public static final int SUPER_CHARGE_TICKS = 52;
 
-    /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），保证动作、斩痕、剑气严丝合缝且不重复触发。 */
+    /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），退出世界自动清理且兼容新存档 gameTime 归零。 */
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
 
     public NirvanaBladeItem(Item.Properties properties) {
         super(Tiers.NETHERITE, properties);
+    }
+
+    /** 退出世界/关服时清空服务端静态状态，杜绝旧存档时间戳污染新存档。 */
+    public static void clearRuntimeState() {
+        COMBO_STATE.clear();
     }
 
     public static ItemAttributeModifiers createBladeAttributes() {
@@ -78,11 +86,22 @@ public class NirvanaBladeItem extends SwordItem {
         return UseAnim.SPEAR;
     }
 
+    /** 平时持刃仅偶尔响起微弱温暖的木心炭火燃烧声，绝无嘈杂叮当。 */
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
+        if (level.isClientSide && isSelected && entity instanceof Player player && !player.isUsingItem()) {
+            if (level.getGameTime() % 95L == 0L && level.random.nextFloat() < 0.72F) {
+                level.playLocalSound(player.getX(), player.getY() + 1.1, player.getZ(),
+                        SoundEvents.CAMPFIRE_CRACKLE, SoundSource.PLAYERS, 0.22F,
+                        0.82F + level.random.nextFloat() * 0.16F, false);
+            }
+        }
+    }
+
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (player.isShiftKeyDown()) {
-            // 潜行 + 右键：显化「此【日】」领域（12 秒遮天血红苍白雷枝大日 + 震裂脚下焦土）
             if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
                 int duration = 240;
                 NirvanaDomainHandler.activateDomain(sp, duration);
@@ -92,10 +111,10 @@ public class NirvanaBladeItem extends SwordItem {
                 sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, duration, 1, false, false));
                 sp.displayClientMessage(
                         Component.translatable("message.wanyeyouri.great_sun")
-                                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
+                                .withStyle(ChatFormatting.GOLD),
                         true);
                 level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                        WanYeSounds.GREAT_SUN_DOMAIN.get(), SoundSource.PLAYERS, 1.45F, 1.0F);
+                        WanYeSounds.GREAT_SUN_DOMAIN.get(), SoundSource.PLAYERS, 0.95F, 1.0F);
                 WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                         NirvanaEffectPayload.TYPE_GREAT_SUN, sp.getId(),
                         sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0,
@@ -107,11 +126,10 @@ public class NirvanaBladeItem extends SwordItem {
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
 
-        // 右键按下进入蓄势：短按松手触发「万业蜃楼 · 瞬杀枭首」，长按 ≥ 9 tick 松手轰出「涅槃日炎柱 · 爆山倒海」！
         player.startUsingItem(hand);
         if (!level.isClientSide) {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                    WanYeSounds.SOLAR_CHARGE.get(), SoundSource.PLAYERS, 0.95F, 1.0F);
+                    WanYeSounds.SOLAR_CHARGE.get(), SoundSource.PLAYERS, 0.62F, 1.0F);
         }
         return InteractionResultHolder.consume(stack);
     }
@@ -119,11 +137,35 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remainingUseDuration) {
         int used = getUseDuration(stack, entity) - remainingUseDuration;
-        if (!level.isClientSide && used == FULL_CHARGE_TICKS) {
+        if (level.isClientSide) {
+            return;
+        }
+        // 蓄力过程纯火焰燃烧呼吸，无叮当提示音
+        if (used > 8 && used % 12 == 0) {
             level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
-                    SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.9F, 0.52F);
+                    SoundEvents.CAMPFIRE_CRACKLE, SoundSource.PLAYERS, 0.55F, 0.85F);
+            if (level instanceof ServerLevel sLevel) {
+                int cnt = used >= SUPER_CHARGE_TICKS ? 12 : 5;
+                sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
+                        entity.getX(), entity.getY() + 1.4, entity.getZ(), cnt, 0.85, 0.9, 0.85, 0.08);
+            }
+        }
+        if (used == FULL_CHARGE_TICKS) {
             level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
-                    SoundEvents.BLAZE_AMBIENT, SoundSource.PLAYERS, 1.0F, 1.25F);
+                    SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.45F, 0.72F);
+        } else if (used == SUPER_CHARGE_TICKS) {
+            // 超级大蓄就绪：深沉烈火涌动 + 极简提示
+            level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
+                    WanYeSounds.SOLAR_READY.get(), SoundSource.PLAYERS, 0.95F, 0.96F);
+            if (entity instanceof ServerPlayer sp) {
+                sp.displayClientMessage(
+                        Component.translatable("message.wanyeyouri.super_ready").withStyle(ChatFormatting.GOLD),
+                        true);
+            }
+            if (level instanceof ServerLevel sLevel) {
+                sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
+                        entity.getX(), entity.getY() + 1.6, entity.getZ(), 28, 1.4, 1.2, 1.4, 0.16);
+            }
         }
     }
 
@@ -134,23 +176,29 @@ public class NirvanaBladeItem extends SwordItem {
         }
         int used = getUseDuration(stack, entity) - timeLeft;
         if (used < MIN_BEAM_TICKS) {
-            // 短按松手：经端侧安全桥接由客户端携带精确锁定的目标 ID 派发「万业蜃楼 · 破法枭首」！
             if (level.isClientSide) {
                 WanYeNetworking.triggerClientMirageStrike();
             }
             return;
         }
 
-        float power = Mth.clamp((float) used / (float) FULL_CHARGE_TICKS, 0.45F, 1.0F);
         if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
-            fireSolarBeam(sLevel, sp, power);
-            if (!sp.isCreative()) {
-                sp.getCooldowns().addCooldown(this, 45);
+            if (used >= SUPER_CHARGE_TICKS) {
+                fireSuperOverchargeBeam(sLevel, sp);
+                if (!sp.isCreative()) {
+                    sp.getCooldowns().addCooldown(this, 85);
+                }
+            } else {
+                float power = Mth.clamp((float) used / (float) FULL_CHARGE_TICKS, 0.50F, 1.15F);
+                fireSolarBeam(sLevel, sp, power);
+                if (!sp.isCreative()) {
+                    sp.getCooldowns().addCooldown(this, 45);
+                }
             }
         }
     }
 
-    /** 处理客户端发来的空挥重斩 / 万业蜃楼破法枭首指令。 */
+    /** 处理客户端发来的左键空挥重斩 / 万业蜃楼指令。 */
     public static void handleActionPacket(ServerPlayer sp, NirvanaActionPayload p) {
         if (!sp.getMainHandItem().is(WanYeItems.blade()) && !sp.getOffhandItem().is(WanYeItems.blade())) {
             return;
@@ -161,26 +209,24 @@ public class NirvanaBladeItem extends SwordItem {
         look = look.lengthSqr() < 1e-4 ? sp.getLookAngle().normalize() : look.normalize();
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
-            performHeavyComboSlash(level, sp, eye, look, 1.15F);
+            performHeavyComboSlash(level, sp, eye, look, 1.45F);
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
-            performMirageDecapitation(level, sp, p.targetEntityId(), eye, look);
+            performMirageStrike(level, sp, p.targetEntityId(), eye, look);
         }
     }
 
-    /**
-     * 「万业蜃楼 · 瞬杀枭首」：96 格（6 区块）索敌，目标身侧撕开万业蜃楼墨枝裂隙，极速炽橙剑尖拉出黑墨音爆环瞬杀枭首并轰穿后方山体！
-     */
-    private static void performMirageDecapitation(ServerLevel level, ServerPlayer player, int hintId,
-                                                  Vec3 eye, Vec3 look) {
+    /** 「万业蜃楼」：112 格（7 区块）索敌，火锋贯穿目标并凿穿后方 40 格山体。 */
+    private static void performMirageStrike(ServerLevel level, ServerPlayer player, int hintId,
+                                            Vec3 eye, Vec3 look) {
         Entity target = null;
         if (hintId >= 0) {
             Entity found = level.getEntity(hintId);
-            if (found != null && found != player && found.isAlive() && found.distanceToSqr(player) <= 104.0 * 104.0) {
+            if (found != null && found != player && found.isAlive() && found.distanceToSqr(player) <= 120.0 * 120.0) {
                 target = NirvanaCausalEngine.resolveRoot(found);
             }
         }
         if (target == null) {
-            target = findFallbackRayTarget(level, player, eye, look, 96.0);
+            target = findFallbackRayTarget(level, player, eye, look, 112.0);
         }
 
         Vec3 targetCenter;
@@ -192,9 +238,9 @@ public class NirvanaBladeItem extends SwordItem {
             Vec3 toTarget = targetCenter.subtract(eye);
             thrustDir = toTarget.lengthSqr() < 1e-4 ? look : toTarget.normalize();
         } else {
-            HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(36.0)),
+            HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(48.0)),
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-            targetCenter = hit.getType() == HitResult.Type.MISS ? eye.add(look.scale(22.0)) : hit.getLocation();
+            targetCenter = hit.getType() == HitResult.Type.MISS ? eye.add(look.scale(26.0)) : hit.getLocation();
             thrustDir = look;
         }
 
@@ -202,37 +248,28 @@ public class NirvanaBladeItem extends SwordItem {
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 riftPos = targetCenter.subtract(thrustDir.scale(5.4)).add(right.scale(1.1)).add(0.0, 0.65, 0.0);
         Vec3 pierceDir = targetCenter.subtract(riftPos).normalize();
-        Vec3 exitPos = targetCenter.add(pierceDir.scale(12.5));
+        Vec3 exitPos = targetCenter.add(pierceDir.scale(14.5));
 
-        // 1) 执行因果瞬杀枭首（主目标 + 穿刺路径上一切敌对实体）
         if (target != null) {
-            String name = target.getDisplayName().getString();
             NirvanaCausalEngine.executeMirageDecapitation(level, player, target);
-            player.displayClientMessage(
-                    Component.translatable("message.wanyeyouri.mirage_decapitate", name)
-                            .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
-                    true);
         }
-        for (int s = 1; s <= 16; s++) {
-            Vec3 p = riftPos.lerp(exitPos.add(pierceDir.scale(10.0)), s / 16.0);
-            AABB box = new AABB(p.x - 2.2, p.y - 2.2, p.z - 2.2, p.x + 2.2, p.y + 2.2, p.z + 2.2);
+        for (int s = 1; s <= 18; s++) {
+            Vec3 p = riftPos.lerp(exitPos.add(pierceDir.scale(14.0)), s / 18.0);
+            AABB box = new AABB(p.x - 2.6, p.y - 2.6, p.z - 2.6, p.x + 2.6, p.y + 2.6, p.z + 2.6);
             for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, box,
                     e -> e != player && e.isAlive())) {
                 NirvanaCausalEngine.executeMirageDecapitation(level, player, other);
             }
         }
 
-        // 2) 轰穿后方 24 格（1.5 区块）山体，留下冒烟焦黑穿山隧道
         NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir);
 
-        // 3) 专属电影级「万业蜃楼 · 超音速枭首」定制音效（在玩家与落点双点共鸣，远距也震撼！）
+        // 单点干脆火锋爆燃音效（不再双点叠加刺耳！）
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 1.35F, 1.0F);
-        level.playSound(null, targetCenter.x, targetCenter.y, targetCenter.z,
-                WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 1.65F, 0.94F);
+                WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 0.88F, 0.98F);
 
         level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
-                targetCenter.x, targetCenter.y, targetCenter.z, 22, 0.7, 0.7, 0.7, 0.18);
+                targetCenter.x, targetCenter.y, targetCenter.z, 18, 0.7, 0.7, 0.7, 0.16);
 
         WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION, player.getId(),
@@ -241,27 +278,66 @@ public class NirvanaBladeItem extends SwordItem {
                 targetHeight, 22.0F));
     }
 
-    /** 发射 72 格（4.5 区块）爆山倒海的「涅槃日炎柱」：波浪式劈裂整座山峰，沿途生灵尽数因果歼灭！ */
+    /** 普通蓄力「日炎」（加长加粗至 112 格 / 7 区块 × 宽达 27 格！）。 */
     private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
-        double maxDist = 42.0 + 32.0 * power; // 最多 74 格（横跨 4.6 个区块，直穿整座高山！）
-        Vec3 start = eye.add(look.scale(1.45)).add(right.scale(0.35)).add(0.0, -0.18, 0.0);
+        double maxDist = 66.0 + 44.0 * power; // 最多 ~116 格（横跨 7 区块！）
+        Vec3 start = eye.add(look.scale(1.55)).add(right.scale(0.35)).add(0.0, -0.18, 0.0);
         Vec3 end = eye.add(look.scale(maxDist));
 
-        // 1) 跨区块爆山雕刻：半径 4.8 → 9.2 格（近 19 格宽！），分 7 tick 波浪式炸开山体！
         NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power);
 
-        // 2) 巨幅穿透因果伤害判定
         double beamLen = start.distanceTo(end);
-        double radius = 5.5 + 3.8 * power;
-        float dmg = 95.0F + 145.0F * power;
-        Set<LivingEntity> hitSet = new HashSet<>();
+        double radius = 8.0 + 5.5 * power;
+        float dmg = 130.0F + 170.0F * power;
+        sweepBeamDamage(level, player, start, end, look, beamLen, radius, dmg, 2.2, 4);
 
-        int samples = Math.max(12, (int) Math.ceil(beamLen / 2.2));
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                WanYeSounds.SOLAR_BEAM.get(), SoundSource.PLAYERS, 1.25F, 0.96F);
+
+        WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
+                NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
+                start.x, start.y, start.z,
+                end.x, end.y, end.z,
+                power * 1.25F, 28.0F));
+    }
+
+    /** 超级大蓄「涤空」：纵深 148 格（9.25 区块）× 横宽 48 格，直接将前方整片山峦彻底打空！ */
+    private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+        Vec3 right = new Vec3(-look.z, 0.0, look.x);
+        right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
+
+        double maxDist = 148.0; // 横跨 9+ 个区块！
+        Vec3 start = eye.add(look.scale(1.85)).add(right.scale(0.25)).add(0.0, -0.15, 0.0);
+        Vec3 end = eye.add(look.scale(maxDist));
+
+        NirvanaTerrainSculptor.carveAnnihilationVoid(level, start, end);
+
+        double beamLen = start.distanceTo(end);
+        sweepBeamDamage(level, player, start, end, look, beamLen, 24.0, 666.0F, 3.2, 3);
+
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                WanYeSounds.SOLAR_OVERCHARGE.get(), SoundSource.PLAYERS, 1.45F, 0.94F);
+
+        // power = 2.4F 触发客户端「超级大蓄遮天洪流」巨型双层作画视觉与马赫音爆环！
+        WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
+                NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
+                start.x, start.y, start.z,
+                end.x, end.y, end.z,
+                2.4F, 40.0F));
+    }
+
+    private static void sweepBeamDamage(ServerLevel level, ServerPlayer player, Vec3 start, Vec3 end,
+                                        Vec3 look, double beamLen, double radius, float dmg,
+                                        double kbScale, int particleStride) {
+        Set<LivingEntity> hitSet = new HashSet<>();
+        int samples = Math.max(14, (int) Math.ceil(beamLen / 3.0));
         for (int i = 1; i <= samples; i++) {
             double t = i / (double) samples;
             Vec3 p = start.lerp(end, t);
@@ -270,39 +346,27 @@ public class NirvanaBladeItem extends SwordItem {
                     ent -> ent != player && ent.isAlive())) {
                 if (hitSet.add(target)) {
                     NirvanaCausalEngine.dealCausalStrike(level, player, target, dmg);
-                    Vec3 kb = look.scale(1.8 + 1.2 * power).add(0.0, 0.75, 0.0);
+                    Vec3 kb = look.scale(kbScale).add(0.0, 0.9, 0.0);
                     target.push(kb.x, kb.y, kb.z);
                     target.hurtMarked = true;
                 }
             }
-            if (i % 3 == 0) {
+            if (i % particleStride == 0) {
                 level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
-                        p.x, p.y, p.z, 4, 1.2, 1.2, 1.2, 0.16);
+                        p.x, p.y, p.z, 5, 1.8, 1.8, 1.8, 0.16);
             }
         }
-
-        // 专属「涅槃日炎柱 · 爆山轰鸣」地震级定制音效！
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                WanYeSounds.SOLAR_BEAM.get(), SoundSource.PLAYERS, 1.65F, 0.96F);
-
-        WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
-                NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
-                start.x, start.y, start.z,
-                end.x, end.y, end.z,
-                power, 24.0F));
     }
 
     @Override
     public boolean hurtEnemy(ItemStack stack, LivingEntity target, LivingEntity attacker) {
         target.igniteForSeconds(8);
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
-            NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 24.0F);
+            NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 32.0F);
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                     target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(),
                     10, 0.35, 0.40, 0.35, 0.12);
-            sLevel.playSound(null, target.getX(), target.getY(), target.getZ(),
-                    SoundEvents.BLAZE_HURT, SoundSource.PLAYERS, 0.85F, 0.85F);
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.25F);
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F);
         }
         return super.hurtEnemy(stack, target, attacker);
     }
@@ -310,19 +374,23 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND && sp.level() instanceof ServerLevel sLevel) {
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.15F);
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F);
         }
         return false;
     }
 
-    /** 左键三段「裂地重斩」：统一节流（3 tick 内不重复）+ 14 格因果剑气横扫 + 裂地焦岩剑沟 + 真人三段动作同步！ */
+    /**
+     * 左键三连斩（v3.2：彻底修复切新存档 gameTime 归零导致失效的 Bug，范围扩至 72 格 / 4.5 区块爆山级！）。
+     */
     private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look, float scale) {
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
-        if (now - st[1] <= 3L) {
+        long delta = now - st[1];
+        // 关键修复：delta < 0 代表进入了新存档/新世界，立即放行并重置连击，绝不再吞掉左键！
+        if (delta >= 0L && delta <= 3L) {
             return;
         }
-        int combo = (now - st[1] > 42L) ? 0 : (int) ((st[0] + 1L) % 3L);
+        int combo = (delta < 0L || delta > 42L) ? 0 : (int) ((st[0] + 1L) % 3L);
         st[0] = combo;
         st[1] = now;
 
@@ -332,31 +400,32 @@ public class NirvanaBladeItem extends SwordItem {
             default -> -26.0F;
         };
 
-        // 1) 前方 36 格（跨 2+ 区块）大范围因果剑气横扫（摧枯拉朽！）
+        // 1) 72 格（4.5 区块）广域剑气横扫（已达原右键蓄力级别覆盖范围！）
         Vec3 slashOrigin = eye.add(0, -0.18, 0);
         Set<LivingEntity> hitSet = new HashSet<>();
-        for (int s = 1; s <= 12; s++) {
-            double d = 2.0 + s * 2.85;
+        for (int s = 1; s <= 18; s++) {
+            double d = 2.4 + s * 3.85;
             Vec3 p = slashOrigin.add(look.scale(d));
-            double r = 2.2 + s * 0.36;
+            double r = 4.2 + s * 0.42;
             AABB box = new AABB(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
                     ent -> ent != sp && ent.isAlive())) {
                 if (hitSet.add(e)) {
-                    NirvanaCausalEngine.dealCausalStrike(level, sp, e, combo == 2 ? 68.0F : 46.0F);
-                    Vec3 kb = look.scale(1.15).add(0, combo == 1 ? 0.65 : 0.35, 0);
+                    NirvanaCausalEngine.dealCausalStrike(level, sp, e, combo == 2 ? 96.0F : 68.0F);
+                    Vec3 kb = look.scale(1.45).add(0, combo == 1 ? 0.72 : 0.42, 0);
                     e.push(kb.x, kb.y, kb.z);
                     e.hurtMarked = true;
                 }
             }
         }
 
-        // 2) 跨区块艺术化裂地剑沟（36 格纵深焦岩熔脉剑痕！）
+        // 2) 72 格跨区块爆山剑峡雕刻
         NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt);
 
-        // 3) 专属重刃破空定制音效 + 广播 3D 水墨斩痕与真人三段挥砍动作
+        // 3) 温润厚重烈焰破风音效 + 放大版 3D 水墨炽焰斩痕
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 1.25F, combo == 2 ? 0.84F : (combo == 1 ? 1.08F : 0.96F));
+                WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.82F,
+                combo == 2 ? 0.86F : (combo == 1 ? 1.05F : 0.96F));
 
         WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_SLASH, sp.getId(),
@@ -369,7 +438,7 @@ public class NirvanaBladeItem extends SwordItem {
         AABB search = player.getBoundingBox().inflate(range);
         Entity best = null;
         double bestScore = Double.MAX_VALUE;
-        double minDot = Math.cos(Math.toRadians(13.0));
+        double minDot = Math.cos(Math.toRadians(13.5));
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, search,
                 ent -> ent != player && ent.isAlive())) {
             Vec3 to = e.getBoundingBox().getCenter().subtract(eye);
@@ -377,7 +446,7 @@ public class NirvanaBladeItem extends SwordItem {
             if (dist < 1.2 || dist > range) continue;
             double dot = to.scale(1.0 / dist).dot(look);
             if (dot < minDot) continue;
-            double score = (1.0 - dot) * 90.0 + dist * 0.035;
+            double score = (1.0 - dot) * 90.0 + dist * 0.032;
             if (score < bestScore) {
                 bestScore = score;
                 best = e;
@@ -389,13 +458,13 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("item.wanyeyouri.wan_ye_you_ri.desc.0")
-                .withStyle(ChatFormatting.GRAY));
+                .withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable("item.wanyeyouri.wan_ye_you_ri.desc.1")
                 .withStyle(ChatFormatting.GOLD));
         tooltip.add(Component.translatable("item.wanyeyouri.wan_ye_you_ri.desc.2")
-                .withStyle(ChatFormatting.RED));
+                .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.wanyeyouri.wan_ye_you_ri.desc.3")
-                .withStyle(ChatFormatting.LIGHT_PURPLE));
+                .withStyle(ChatFormatting.GRAY));
     }
 
     @Override

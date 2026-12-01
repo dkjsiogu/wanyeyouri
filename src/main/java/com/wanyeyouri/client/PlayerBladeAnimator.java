@@ -68,14 +68,14 @@ public final class PlayerBladeAnimator {
         float headPitchRad = headPitch * ((float) Math.PI / 180.0F);
         float now = entity.level() != null ? entity.level().getGameTime() + (ageInTicks - entity.tickCount) : ageInTicks;
 
-        // 1. 先检查是否处于瞬发技能/三段挥砍骨骼动作中
+        // 1. 先检查是否处于瞬发技能/三段挥砍骨骼动作中（p < 0 说明切换了新世界，直接清理！）
         ActionState st = ACTIONS.get(entity.getId());
         if (st != null && st.action != ACT_NONE) {
             float p = (now - st.startTick) / st.duration;
             if (p >= 0.0F && p < 1.0F) {
                 applyTriggeredAction(model, mainArm, offArm, s, st.action, p, headPitchRad);
                 return;
-            } else if (p >= 1.0F) {
+            } else {
                 st.action = ACT_NONE;
             }
         }

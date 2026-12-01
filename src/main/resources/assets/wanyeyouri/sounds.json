@@ -2,38 +2,50 @@
   "blade_slash": {
     "subtitle": "subtitle.wanyeyouri.blade_slash",
     "sounds": [
-      { "name": "wanyeyouri:blade_slash_1", "volume": 1.0, "pitch": 1.0 },
-      { "name": "wanyeyouri:blade_slash_2", "volume": 1.0, "pitch": 1.0 }
+      { "name": "wanyeyouri:blade_slash_1", "volume": 0.90, "pitch": 1.0 },
+      { "name": "wanyeyouri:blade_slash_2", "volume": 0.90, "pitch": 1.0 }
     ]
   },
   "mirage_lock": {
     "subtitle": "subtitle.wanyeyouri.mirage_lock",
     "sounds": [
-      { "name": "wanyeyouri:mirage_lock", "volume": 0.72, "pitch": 1.0 }
+      { "name": "wanyeyouri:mirage_lock", "volume": 0.45, "pitch": 1.0 }
     ]
   },
   "mirage_decapitate": {
     "subtitle": "subtitle.wanyeyouri.mirage_decapitate",
     "sounds": [
-      { "name": "wanyeyouri:mirage_decapitate", "volume": 1.0, "pitch": 1.0 }
+      { "name": "wanyeyouri:mirage_decapitate", "volume": 0.95, "pitch": 1.0 }
     ]
   },
   "solar_charge": {
     "subtitle": "subtitle.wanyeyouri.solar_charge",
     "sounds": [
-      { "name": "wanyeyouri:solar_charge", "volume": 0.9, "pitch": 1.0 }
+      { "name": "wanyeyouri:solar_charge", "volume": 0.78, "pitch": 1.0 }
+    ]
+  },
+  "solar_ready": {
+    "subtitle": "subtitle.wanyeyouri.solar_ready",
+    "sounds": [
+      { "name": "wanyeyouri:solar_ready", "volume": 0.95, "pitch": 1.0 }
     ]
   },
   "solar_beam": {
     "subtitle": "subtitle.wanyeyouri.solar_beam",
     "sounds": [
-      { "name": "wanyeyouri:solar_beam", "volume": 1.0, "pitch": 1.0 }
+      { "name": "wanyeyouri:solar_beam", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
+  },
+  "solar_overcharge": {
+    "subtitle": "subtitle.wanyeyouri.solar_overcharge",
+    "sounds": [
+      { "name": "wanyeyouri:solar_overcharge", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 96 }
     ]
   },
   "great_sun_domain": {
     "subtitle": "subtitle.wanyeyouri.great_sun_domain",
     "sounds": [
-      { "name": "wanyeyouri:great_sun_domain", "volume": 1.0, "pitch": 1.0 }
+      { "name": "wanyeyouri:great_sun_domain", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 48 }
     ]
   }
 }

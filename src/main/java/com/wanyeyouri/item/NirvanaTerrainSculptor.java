@@ -15,27 +15,26 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 
 /**
- * 「万业有日涅槃无枝」跨区块爆山级地形雕刻引擎（分帧推进零卡顿，摧山倒海且留存壮阔焦岩山崖构图！）。
+ * 「万业有日涅槃无枝」v3.2 零重叠高性能跨区块地形雕刻引擎。
  *
+ * <p>采用严格非重叠纵向分片 {@code [d0, d1)} + {@link BlockPos.MutableBlockPos} 零分配扫描 +
+ * {@code UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE} 无级联更新，即便单次清空十几万方块依然 60 FPS 丝滑不卡服：</p>
  * <ul>
- *   <li><b>左键「裂地三连斩」</b>：横贯 <b>36 格（2.25 区块）</b>，沿挥砍平面切出 3~4 格宽、4~6 格深的焦黑玄武岩熔脉大剑沟；</li>
- *   <li><b>右键轻点「万业蜃楼 · 瞬杀枭首」</b>：极速炽橙剑尖洞穿目标后继续贯透后方山体 <b>24 格（1.5 区块）</b>，半径 3.4 格冒烟焦黑穿山隧道；</li>
- *   <li><b>右键蓄力「涅槃日炎柱 · 爆山倒海」</b>：纵深 <b>72 格（4.5 区块）</b>、半径 <b>4.8 → 9.2 格（近 19 格宽！）</b>，分 7 tick 随业火洪流向前波浪式爆裂整座山峰，留下一条冒烟熔岩玄武岩巨型峡谷！</li>
+ *   <li><b>左键「三连斩」</b>：72 格（4.5 区块）× 宽 11~22 格 × 厚 7~10 格，达到原先右键蓄力爆山级威能；</li>
+ *   <li><b>右键轻点「万业蜃楼」</b>：40 格（2.5 区块）× 半径 3.4~5.0 格穿山焦道；</li>
+ *   <li><b>右键普通蓄力「日炎」</b>：加长加粗至 112 格（7 区块）× 半径 6.4~13.5 格（宽达 27 格！）；</li>
+ *   <li><b>右键超级大蓄「涤空」</b>：148 格（9.25 区块）× 宽达 48 格（顶高延伸至 +41 格清空山巅无浮空残顶），直接将前方山峦彻底打空！</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public final class NirvanaTerrainSculptor {
-    /** 快速无邻居级联更新标记：保证单次爆山万级方块雕刻依然 60 FPS 丝滑不卡服！ */
     private static final int FAST_AIR_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
     private interface CarveJob {
-        /** 推进一个 tick；返回 true 表示全部雕刻完成。 */
         boolean step();
     }
 
@@ -55,7 +54,12 @@ public final class NirvanaTerrainSculptor {
         }
     }
 
-    /** 供审图场景或测试一次性立即执行完当前所有排队的爆山任务。 */
+    /** 退出世界/关服时清空队列，防止残留跨世界引用。 */
+    public static void clearAll() {
+        ACTIVE_JOBS.clear();
+    }
+
+    /** 供审图或测试立即推进完当前所有地形雕刻队列。 */
     public static void flushAllNow() {
         while (!ACTIVE_JOBS.isEmpty()) {
             ACTIVE_JOBS.removeIf(CarveJob::step);
@@ -63,7 +67,7 @@ public final class NirvanaTerrainSculptor {
     }
 
     /**
-     * 左键「裂地三连斩」：跨 2+ 区块（36 格）的大范围裂地焦岩剑沟（分 3 tick 随剑气向前切开！）。
+     * 左键「三连斩」：72 格（4.5 区块）爆山级斜切焦岩剑峡（宽 11→22 格，厚 7→10 格，分 6 tick 波浪推进）。
      */
     public static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tiltDeg) {
         Vec3 fwd = look.normalize();
@@ -74,200 +78,243 @@ public final class NirvanaTerrainSculptor {
         Vec3 planeX = right0.scale(Mth.cos(tiltRad)).add(up0.scale(Mth.sin(tiltRad)));
         Vec3 planeN = up0.scale(Mth.cos(tiltRad)).subtract(right0.scale(Mth.sin(tiltRad)));
 
-        final int totalSlices = 3;
-        final double totalDist = 36.0;
+        final int totalSlices = 6;
+        final double startDist = 2.2;
+        final double totalDist = 72.0;
         ACTIVE_JOBS.add(new CarveJob() {
             int slice = 0;
 
             @Override
             public boolean step() {
-                double dStart = 2.4 + (totalDist - 2.4) * (slice / (double) totalSlices);
-                double dEnd = 2.4 + (totalDist - 2.4) * ((slice + 1) / (double) totalSlices);
-                carveSlashSegment(level, origin, fwd, planeX, planeN, dStart, dEnd);
+                double d0 = Mth.lerp(slice / (double) totalSlices, startDist, totalDist);
+                double d1 = Mth.lerp((slice + 1) / (double) totalSlices, startDist, totalDist);
+                carveSlashSlice(level, origin, fwd, planeX, planeN, startDist, totalDist, d0, d1);
                 slice++;
                 return slice >= totalSlices;
             }
         });
     }
 
-    private static void carveSlashSegment(ServerLevel level, Vec3 origin, Vec3 fwd, Vec3 planeX, Vec3 planeN,
-                                          double dStart, double dEnd) {
+    private static void carveSlashSlice(ServerLevel level, Vec3 origin, Vec3 fwd, Vec3 planeX, Vec3 planeN,
+                                        double startDist, double totalDist, double d0, double d1) {
         RandomSource rng = level.random;
-        Set<BlockPos> carved = new HashSet<>();
-        Set<BlockPos> rimCandidates = new HashSet<>();
-        int debrisSpawned = 0;
+        double fracEnd = Mth.clamp((d1 - startDist) / Math.max(1.0, totalDist - startDist), 0.0, 1.0);
+        double latMax = Mth.lerp(Math.sqrt(fracEnd), 5.5, 11.4) + 1.5;
+        double normMax = Mth.lerp(Math.sqrt(fracEnd), 3.6, 5.2) + 1.5;
 
-        int steps = Math.max(8, (int) ((dEnd - dStart) * 1.4));
-        for (int i = 0; i <= steps; i++) {
-            double dist = Mth.lerp(i / (double) steps, dStart, dEnd);
-            double span = 1.6 + dist * 0.22; // 远端扇形剑气展开至 9 格宽！
-            int latSamples = Math.min(12, Math.max(5, (int) (span * 1.4)));
-            for (int w = -latSamples; w <= latSamples; w++) {
-                double lat = (w / (double) latSamples) * span;
-                for (int thick = -2; thick <= 1; thick++) {
-                    Vec3 p = origin.add(fwd.scale(dist)).add(planeX.scale(lat)).add(planeN.scale(thick * 0.85));
-                    BlockPos pos = BlockPos.containing(p);
-                    if (!carved.add(pos)) continue;
-                    BlockState state = level.getBlockState(pos);
-                    if (!isCarvable(level, pos, state)) continue;
+        double rx = latMax * Math.abs(planeX.x) + normMax * Math.abs(planeN.x) + 1.0;
+        double ry = latMax * Math.abs(planeX.y) + normMax * Math.abs(planeN.y) + 1.0;
+        double rz = latMax * Math.abs(planeX.z) + normMax * Math.abs(planeN.z) + 1.0;
 
-                    if (debrisSpawned < 6 && rng.nextFloat() < 0.03F && isSolidBlock(level, pos, state)) {
-                        launchDebris(level, pos, state, fwd.scale(0.38).add(planeN.scale(0.45)).add(0, 0.42, 0));
-                        debrisSpawned++;
-                    } else {
-                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
-                    }
-                    if (thick == -2 || thick == 1 || Math.abs(w) == latSamples) {
-                        rimCandidates.add(pos.below());
-                        rimCandidates.add(pos.above());
-                        rimCandidates.add(pos.north());
-                        rimCandidates.add(pos.south());
-                        rimCandidates.add(pos.east());
-                        rimCandidates.add(pos.west());
+        Vec3 c0 = origin.add(fwd.scale(d0));
+        Vec3 c1 = origin.add(fwd.scale(d1));
+        int minX = Mth.floor(Math.min(c0.x, c1.x) - rx);
+        int maxX = Mth.ceil(Math.max(c0.x, c1.x) + rx);
+        int minY = Math.max(level.getMinBuildHeight() + 2, Mth.floor(Math.min(c0.y, c1.y) - ry));
+        int maxY = Math.min(level.getMaxBuildHeight() - 1, Mth.ceil(Math.max(c0.y, c1.y) + ry));
+        int minZ = Mth.floor(Math.min(c0.z, c1.z) - rz);
+        int maxZ = Mth.ceil(Math.max(c0.z, c1.z) + rz);
+
+        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
+        int debris = 0;
+
+        for (int x = minX; x <= maxX; x++) {
+            double vx0 = (x + 0.5) - origin.x;
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                double vz0 = (z + 0.5) - origin.z;
+                for (int y = minY; y <= maxY; y++) {
+                    double vy0 = (y + 0.5) - origin.y;
+                    double along = vx0 * fwd.x + vy0 * fwd.y + vz0 * fwd.z;
+                    if (along < d0 || along >= d1) continue;
+
+                    double frac = Mth.clamp((along - startDist) / Math.max(1.0, totalDist - startDist), 0.0, 1.0);
+                    double latHalf = Mth.lerp(Math.sqrt(frac), 5.4, 11.2);
+                    double normHalf = Mth.lerp(Math.sqrt(frac), 3.6, 5.2);
+
+                    double lat = vx0 * planeX.x + vy0 * planeX.y + vz0 * planeX.z;
+                    double norm = vx0 * planeN.x + vy0 * planeN.y + vz0 * planeN.z;
+                    double aLat = lat / latHalf;
+                    double aNorm = norm / normHalf;
+                    double ell = aLat * aLat + aNorm * aNorm;
+                    if (ell > 1.32) continue;
+
+                    mPos.set(x, y, z);
+                    BlockState state = level.getBlockState(mPos);
+                    if (!isCarvable(level, mPos, state)) continue;
+
+                    if (ell <= 1.0) {
+                        if (debris < 5 && rng.nextFloat() < 0.004F && isSolidBlock(level, mPos, state)) {
+                            launchDebris(level, mPos.immutable(), state, fwd.scale(0.45).add(planeN.scale(0.35)).add(0, 0.48, 0));
+                            debris++;
+                        } else {
+                            level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
+                        }
+                    } else if (isSolidBlock(level, mPos, state)) {
+                        scorchSingleBlock(level, mPos, abovePos, rng, 0.44F, 0.18F, 0.12F);
                     }
                 }
             }
         }
-        scorchRim(level, rimCandidates, 0.36F, 0.14F, 0.14F);
     }
 
     /**
-     * 「万业蜃楼 · 瞬杀枭首」：极速剑尖洞穿目标后继续爆穿后方 24 格（1.5 区块）山体，半径 3.0 → 4.0 格！
+     * 「万业蜃楼」：极速火锋贯穿目标后继续爆穿后方 40 格（2.5 区块）山体（半径 3.4 → 5.0 格）。
      */
     public static void carveMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 impactPos, Vec3 dir) {
         Vec3 fwd = dir.normalize();
-        double totalLen = Math.min(34.0, riftPos.distanceTo(impactPos) + 22.0);
-        final int totalSlices = 4;
-        ACTIVE_JOBS.add(new CarveJob() {
-            int slice = 0;
-
-            @Override
-            public boolean step() {
-                double t0 = slice / (double) totalSlices;
-                double t1 = (slice + 1) / (double) totalSlices;
-                carveTunnelSlice(level, riftPos, fwd, totalLen, t0, t1, 2.8, 4.1, 8, 0.48F, 0.18F, 0.15F);
-                slice++;
-                return slice >= totalSlices;
-            }
-        });
+        double totalLen = Math.min(48.0, riftPos.distanceTo(impactPos) + 34.0);
+        scheduleTunnel(level, riftPos, fwd, totalLen, 5, 3.4, 5.0, 0.92, 1.08, 6, 0.50F, 0.20F, 0.14F);
     }
 
     /**
-     * 右键蓄力「涅槃日炎柱 · 爆山倒海」：纵深 72 格（4.5 区块）、半径 4.8 → 9.2 格（近 19 格宽！），
-     * 分 7 tick 随业火洪流波浪式劈开整座山峰，留下焦黑玄武岩与熔岩脉纹巨峡！
+     * 右键普通蓄力「日炎」（加长加粗！）：纵深 112 格（7 区块）、半径 6.4 → 13.5 格（宽达 27 格！），分 10 tick 劈开连绵山脉。
      */
     public static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power) {
         Vec3 delta = end.subtract(start);
-        double totalLen = Math.min(76.0, delta.length());
+        double totalLen = Math.min(116.0, delta.length());
         if (totalLen < 2.0) return;
         Vec3 fwd = delta.normalize();
-        double rStart = 4.6 * (0.82 + 0.22 * power);
-        double rEnd = 9.2 * (0.82 + 0.22 * power);
+        double scale = 0.85 + 0.22 * power;
+        scheduleTunnel(level, start, fwd, totalLen, 10, 6.2 * scale, 13.2 * scale, 0.80, 1.12, 8, 0.54F, 0.24F, 0.14F);
+    }
 
-        final int totalSlices = 7;
+    /**
+     * 右键超级大蓄「涤空」：纵深 148 格（9.25 区块）、横宽达 48 格（半径 14 → 24 格）、顶高向上延伸至 +41 格清空山巅，
+     * 分 16 tick 零重叠波浪式彻底把前方打空，留下一片冒烟焦岩与熔岩脉纹残床！
+     */
+    public static void carveAnnihilationVoid(ServerLevel level, Vec3 start, Vec3 end) {
+        Vec3 delta = end.subtract(start);
+        double totalLen = Math.min(152.0, delta.length());
+        if (totalLen < 4.0) return;
+        Vec3 fwd = delta.normalize();
+        scheduleTunnel(level, start, fwd, totalLen, 16, 14.0, 24.0, 0.58, 1.18, 6, 0.52F, 0.22F, 0.08F);
+    }
+
+    private static void scheduleTunnel(ServerLevel level, Vec3 origin, Vec3 fwd, double totalLen, int totalSlices,
+                                       double rStart, double rEnd, double yScaleUp, double yScaleDown,
+                                       int maxDebrisPerSlice, float charChance, float magmaChance, float fireChance) {
         ACTIVE_JOBS.add(new CarveJob() {
             int slice = 0;
 
             @Override
             public boolean step() {
-                double t0 = slice / (double) totalSlices;
-                double t1 = (slice + 1) / (double) totalSlices;
-                carveTunnelSlice(level, start, fwd, totalLen, t0, t1, rStart, rEnd, 10, 0.56F, 0.24F, 0.16F);
+                double d0 = totalLen * (slice / (double) totalSlices);
+                double d1 = totalLen * ((slice + 1) / (double) totalSlices);
+                carveTunnelSliceFast(level, origin, fwd, totalLen, d0, d1,
+                        rStart, rEnd, yScaleUp, yScaleDown, maxDebrisPerSlice, charChance, magmaChance, fireChance);
                 slice++;
                 return slice >= totalSlices;
             }
         });
     }
 
-    private static void carveTunnelSlice(ServerLevel level, Vec3 origin, Vec3 fwd, double totalLen,
-                                         double tStart, double tEnd, double rStart, double rEnd,
-                                         int maxDebris, float charChance, float magmaChance, float fireChance) {
+    private static void carveTunnelSliceFast(ServerLevel level, Vec3 origin, Vec3 fwd, double totalLen,
+                                             double d0, double d1, double rStart, double rEnd,
+                                             double yScaleUp, double yScaleDown, int maxDebris,
+                                             float charChance, float magmaChance, float fireChance) {
         RandomSource rng = level.random;
-        Set<BlockPos> rimCandidates = new HashSet<>();
-        int debrisSpawned = 0;
+        double fracEnd = Mth.clamp(d1 / Math.max(1.0, totalLen), 0.0, 1.0);
+        double rMax = Mth.lerp(Math.sqrt(fracEnd), rStart, rEnd) + 1.5;
+        double rUp = rMax / yScaleUp;
+        double rDn = rMax / yScaleDown;
 
-        double segLen = totalLen * (tEnd - tStart);
-        // 步距与半径匹配，确保零漏块且性能极快
-        int steps = Math.max(4, (int) Math.ceil(segLen / 1.45));
-        for (int i = 0; i <= steps; i++) {
-            double frac = Mth.lerp(i / (double) steps, tStart, tEnd);
-            Vec3 center = origin.add(fwd.scale(totalLen * frac));
-            double radius = Mth.lerp(Math.sqrt(frac), rStart, rEnd);
-            double rInnerSq = (radius - 0.35) * (radius - 0.35);
-            double rOuterSq = (radius + 1.15) * (radius + 1.15);
-            int rCeil = Mth.ceil(radius + 1.15);
-            BlockPos cPos = BlockPos.containing(center);
-            if (!level.isLoaded(cPos)) continue;
+        Vec3 c0 = origin.add(fwd.scale(d0));
+        Vec3 c1 = origin.add(fwd.scale(d1));
+        int minX = Mth.floor(Math.min(c0.x, c1.x) - rMax);
+        int maxX = Mth.ceil(Math.max(c0.x, c1.x) + rMax);
+        int minY = Math.max(level.getMinBuildHeight() + 2, Mth.floor(Math.min(c0.y, c1.y) - rDn));
+        int maxY = Math.min(level.getMaxBuildHeight() - 1, Mth.ceil(Math.max(c0.y, c1.y) + rUp));
+        int minZ = Mth.floor(Math.min(c0.z, c1.z) - rMax);
+        int maxZ = Mth.ceil(Math.max(c0.z, c1.z) + rMax);
 
-            for (int dx = -rCeil; dx <= rCeil; dx++) {
-                for (int dy = -rCeil; dy <= rCeil; dy++) {
-                    // 略微压扁上下、拉宽横向，劈山峡谷更有气势且不轻易挖穿基岩
-                    double yScale = dy < 0 ? 1.12 : 0.94;
-                    for (int dz = -rCeil; dz <= rCeil; dz++) {
-                        double d2 = dx * dx + (dy * yScale) * (dy * yScale) + dz * dz;
-                        if (d2 > rOuterSq) continue;
-                        BlockPos pos = cPos.offset(dx, dy, dz);
-                        BlockState state = level.getBlockState(pos);
-                        if (!isCarvable(level, pos, state)) continue;
+        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
+        int debris = 0;
 
-                        if (d2 <= rInnerSq) {
-                            if (debrisSpawned < maxDebris && rng.nextFloat() < 0.008F && isSolidBlock(level, pos, state)) {
-                                Vec3 out = Vec3.atCenterOf(pos).subtract(center);
-                                if (out.lengthSqr() < 1e-3) out = new Vec3(0, 1, 0);
-                                out = out.normalize().scale(0.55 + rng.nextDouble() * 0.45).add(fwd.scale(0.40)).add(0, 0.55, 0);
-                                launchDebris(level, pos, state, out);
-                                debrisSpawned++;
-                            } else {
-                                level.setBlock(pos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
-                            }
+        for (int x = minX; x <= maxX; x++) {
+            double vx = (x + 0.5) - origin.x;
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                double vz = (z + 0.5) - origin.z;
+                for (int y = minY; y <= maxY; y++) {
+                    double vy = (y + 0.5) - origin.y;
+                    double along = vx * fwd.x + vy * fwd.y + vz * fwd.z;
+                    if (along < d0 || along >= d1) continue;
+
+                    double frac = Mth.clamp(along / Math.max(1.0, totalLen), 0.0, 1.0);
+                    double radius = Mth.lerp(Math.sqrt(frac), rStart, rEnd);
+                    double dx = vx - fwd.x * along;
+                    double dy = vy - fwd.y * along;
+                    double dz = vz - fwd.z * along;
+                    double ys = dy >= 0.0 ? yScaleUp : yScaleDown;
+                    double d2 = dx * dx + (dy * ys) * (dy * ys) + dz * dz;
+
+                    double rOut = radius + 1.35;
+                    if (d2 > rOut * rOut) continue;
+
+                    mPos.set(x, y, z);
+                    BlockState state = level.getBlockState(mPos);
+                    if (!isCarvable(level, mPos, state)) continue;
+
+                    if (d2 <= radius * radius) {
+                        if (debris < maxDebris && rng.nextFloat() < 0.0022F && isSolidBlock(level, mPos, state)) {
+                            Vec3 out = new Vec3(dx, Math.max(0.25, dy), dz);
+                            if (out.lengthSqr() < 1e-3) out = new Vec3(0, 1, 0);
+                            out = out.normalize().scale(0.65 + rng.nextDouble() * 0.45).add(fwd.scale(0.42)).add(0, 0.58, 0);
+                            launchDebris(level, mPos.immutable(), state, out);
+                            debris++;
                         } else {
-                            rimCandidates.add(pos);
+                            level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
                         }
+                    } else if (isSolidBlock(level, mPos, state)) {
+                        scorchSingleBlock(level, mPos, abovePos, rng, charChance, magmaChance, fireChance);
                     }
                 }
             }
         }
-        scorchRim(level, rimCandidates, charChance, magmaChance, fireChance);
     }
 
-    /** 潜行+右键「此【日】」领域降临：脚下震裂 10 格焦黑玄武岩与隐现岩浆脉纹。 */
+    /** 潜行+右键「此【日】」领域显化：脚下焦化 10 格玄武岩与熔脉地面。 */
     public static void scorchDomainGround(ServerLevel level, Vec3 center) {
         BlockPos base = BlockPos.containing(center.x, center.y - 0.5, center.z);
-        Set<BlockPos> rim = new HashSet<>();
+        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
+        RandomSource rng = level.random;
         for (int dx = -10; dx <= 10; dx++) {
             for (int dz = -10; dz <= 10; dz++) {
                 double d = Math.hypot(dx, dz);
                 if (d < 2.2 || d > 10.0) continue;
+                int x = base.getX() + dx;
+                int z = base.getZ() + dz;
+                if (!level.hasChunk(x >> 4, z >> 4)) continue;
                 for (int dy = -2; dy <= 2; dy++) {
-                    BlockPos p = base.offset(dx, dy, dz);
-                    BlockState st = level.getBlockState(p);
-                    if (isCarvable(level, p, st) && isSolidBlock(level, p, st) && level.getBlockState(p.above()).isAir()) {
-                        rim.add(p);
+                    mPos.set(x, base.getY() + dy, z);
+                    BlockState st = level.getBlockState(mPos);
+                    if (isCarvable(level, mPos, st) && isSolidBlock(level, mPos, st)
+                            && level.getBlockState(abovePos.set(x, mPos.getY() + 1, z)).isAir()) {
+                        scorchSingleBlock(level, mPos, abovePos, rng, 0.34F, 0.13F, 0.06F);
                         break;
                     }
                 }
             }
         }
-        scorchRim(level, rim, 0.34F, 0.13F, 0.07F);
     }
 
-    private static void scorchRim(ServerLevel level, Set<BlockPos> candidates,
-                                  float charChance, float magmaChance, float fireChance) {
-        RandomSource rng = level.random;
-        for (BlockPos pos : candidates) {
-            BlockState st = level.getBlockState(pos);
-            if (!isCarvable(level, pos, st) || !isSolidBlock(level, pos, st)) continue;
-            float roll = rng.nextFloat();
-            if (roll < magmaChance) {
-                level.setBlock(pos, Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
-            } else if (roll < charChance) {
-                level.setBlock(pos, (rng.nextBoolean() ? Blocks.BLACKSTONE : Blocks.BASALT).defaultBlockState(), Block.UPDATE_CLIENTS);
-            }
-            if (rng.nextFloat() < fireChance) {
-                BlockPos above = pos.above();
-                if (level.getBlockState(above).isAir()) {
-                    level.setBlock(above, Blocks.FIRE.defaultBlockState(), Block.UPDATE_CLIENTS);
-                }
+    private static void scorchSingleBlock(ServerLevel level, BlockPos.MutableBlockPos pos,
+                                          BlockPos.MutableBlockPos abovePos, RandomSource rng,
+                                          float charChance, float magmaChance, float fireChance) {
+        float roll = rng.nextFloat();
+        if (roll < magmaChance) {
+            level.setBlock(pos, Blocks.MAGMA_BLOCK.defaultBlockState(), FAST_AIR_FLAGS);
+        } else if (roll < charChance) {
+            level.setBlock(pos, (rng.nextBoolean() ? Blocks.BLACKSTONE : Blocks.BASALT).defaultBlockState(), FAST_AIR_FLAGS);
+        }
+        if (rng.nextFloat() < fireChance) {
+            abovePos.set(pos.getX(), pos.getY() + 1, pos.getZ());
+            if (level.getBlockState(abovePos).isAir()) {
+                level.setBlock(abovePos, Blocks.FIRE.defaultBlockState(), FAST_AIR_FLAGS);
             }
         }
     }
@@ -278,8 +325,8 @@ public final class NirvanaTerrainSculptor {
 
     private static boolean isCarvable(ServerLevel level, BlockPos pos, BlockState state) {
         if (state.isAir()) return false;
-        if (state.getDestroySpeed(level, pos) < 0.0F) return false; // 绝不破坏基岩/传送门/命令方块
-        if (state.hasBlockEntity()) return false; // 保护箱子/容器，防止玩家误毁储物
+        if (state.getDestroySpeed(level, pos) < 0.0F) return false;
+        if (state.hasBlockEntity()) return false;
         return !state.is(Blocks.OBSIDIAN) && !state.is(Blocks.CRYING_OBSIDIAN);
     }
 

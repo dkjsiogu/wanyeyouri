@@ -34,6 +34,18 @@ public final class BladeFirstPersonAnimator {
     private BladeFirstPersonAnimator() {
     }
 
+    /** 切换存档或退出世界时彻底清零客户端动画时钟，防止跨世界时间回退错乱。 */
+    public static void resetState() {
+        comboIndex = 0;
+        prevSwinging = false;
+        prevSwingTime = 99;
+        lastSwingGameTime = -1000L;
+        animStartTime = -1000.0F;
+        wasCharging = false;
+        releaseRecoil = 0.0F;
+        lastRecoilUpdateTime = -1L;
+    }
+
     /** 允许审图驱动指定下一击连斩序号并清零动画时钟。 */
     public static void setComboForShot(int combo) {
         comboIndex = Math.floorMod(combo, 3);
@@ -53,13 +65,24 @@ public final class BladeFirstPersonAnimator {
         long gameTime = player.level().getGameTime();
         float time = gameTime + partialTick;
 
+        // 切存档保护：若新世界 gameTime 小于旧时间戳，立刻归零时钟
+        if (gameTime < lastSwingGameTime || time < animStartTime) {
+            lastSwingGameTime = -1000L;
+            animStartTime = -1000.0F;
+        }
+        if (gameTime < lastRecoilUpdateTime) {
+            lastRecoilUpdateTime = -1L;
+            releaseRecoil = 0.0F;
+        }
+
         // 1. 零延迟侦测新一次挥砍（player.swinging 置 true 或 swingTime 重置回 <=0 瞬间立即启动！）
         boolean curSwinging = player.swinging;
         int curSwingTime = player.swingTime;
         boolean newSwing = (curSwinging && (!prevSwinging || curSwingTime < prevSwingTime))
                 || (swingProcess > 0.001F && !prevSwinging);
         if (newSwing) {
-            if (gameTime - lastSwingGameTime > 42L) {
+            long diff = gameTime - lastSwingGameTime;
+            if (diff < 0L || diff > 42L) {
                 comboIndex = 0;
             } else {
                 comboIndex = (comboIndex + 1) % 3;
@@ -73,16 +96,19 @@ public final class BladeFirstPersonAnimator {
         float customSwingP = (time - animStartTime) / SWING_DURATION_TICKS;
         boolean inSwing = customSwingP >= 0.0F && customSwingP < 1.0F;
 
-        // 2. 侦测右键蓄力与释放后坐力
+        // 2. 侦测右键蓄力（含超级大蓄二段共鸣）与释放后坐力
         boolean charging = player.isUsingItem()
                 && player.getUseItem().is(WanYeItems.blade())
                 && player.getUsedItemHand() == (arm == player.getMainArm()
                         ? net.minecraft.world.InteractionHand.MAIN_HAND
                         : net.minecraft.world.InteractionHand.OFF_HAND);
         float charge = 0.0F;
+        float superCharge = 0.0F;
         if (charging) {
             float used = player.getTicksUsingItem() + partialTick;
             charge = Mth.clamp(used / (float) NirvanaBladeItem.FULL_CHARGE_TICKS, 0.0F, 1.0F);
+            superCharge = Mth.clamp((used - NirvanaBladeItem.FULL_CHARGE_TICKS)
+                    / (float) (NirvanaBladeItem.SUPER_CHARGE_TICKS - NirvanaBladeItem.FULL_CHARGE_TICKS), 0.0F, 1.0F);
             wasCharging = true;
         } else if (wasCharging) {
             releaseRecoil = 1.0F;
@@ -127,18 +153,19 @@ public final class BladeFirstPersonAnimator {
             rz += d[5] * s;
         }
 
-        // 5. 右键蓄力「涅槃日炎柱」：沉腕前指 56°，刀尖万业【日】直指目标并高频共鸣震颤！
+        // 5. 右键蓄力「日炎 / 超级大蓄」：沉腕前指，进入超级大蓄后震颤加剧、刃势拉满！
         if (charge > 0.001F) {
             float c = easeOutCubic(charge);
-            tx += -0.22F * c * s;
-            ty += 0.02F * c;      // 握把仍稳固在底边之下，绝不浮空！
-            tz += -0.06F * c;
-            rx += -34.0F * c;     // 总前倾达 -60°，如巨枪般直指准心方向！
-            ry += 16.0F * c * s;
-            rz += 8.0F * c * s;
+            float sc = easeOutCubic(superCharge);
+            tx += (-0.22F * c - 0.06F * sc) * s;
+            ty += 0.02F * c + 0.03F * sc;
+            tz += -0.06F * c - 0.08F * sc;
+            rx += -34.0F * c - 8.0F * sc;
+            ry += (16.0F * c + 5.0F * sc) * s;
+            rz += (8.0F * c + 4.0F * sc) * s;
 
             if (charge > 0.35F) {
-                float vib = (charge - 0.35F) / 0.65F;
+                float vib = (charge - 0.35F) / 0.65F + superCharge * 1.15F;
                 tx += 0.009F * vib * Mth.sin(time * 2.9F);
                 ty += 0.007F * vib * Mth.cos(time * 3.4F);
             }

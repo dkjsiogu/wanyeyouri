@@ -9,6 +9,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.Iterator;
@@ -28,6 +29,14 @@ public final class NirvanaDomainHandler {
 
     public static void activateDomain(ServerPlayer player, int durationTicks) {
         ACTIVE_DOMAINS.put(player.getUUID(), durationTicks);
+    }
+
+    /** 退出世界/关服时统一清空服务端所有静态运行时状态，绝不污染下一次新存档！ */
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        ACTIVE_DOMAINS.clear();
+        NirvanaBladeItem.clearRuntimeState();
+        NirvanaTerrainSculptor.clearAll();
     }
 
     @SubscribeEvent

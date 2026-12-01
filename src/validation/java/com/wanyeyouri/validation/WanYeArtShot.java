@@ -6,7 +6,9 @@ import com.wanyeyouri.client.BladeItemRenderer;
 import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
 import com.wanyeyouri.client.PlayerBladeAnimator;
+import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.item.NirvanaTerrainSculptor;
+import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.world.entity.animal.IronGolem;
@@ -66,6 +68,8 @@ public final class WanYeArtShot {
     private static int shotIndex;
     private static boolean standVerified;
     private static boolean frameVerified;
+    private static boolean leftClickVerified;
+    private static boolean superVoidVerified;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
     private WanYeArtShot() {
@@ -371,7 +375,79 @@ public final class WanYeArtShot {
                     }
                 } else if (stageTicks == 134) {
                     ArtShotSupport.grab(mc, "shot-21-terrain-canyon");
-                } else if (stageTicks == 140 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks == 140) {
+                    // 7. 展示「超级大蓄 · 涤空」遮天双层日炎洪流 + 3 道巨型马赫音爆环（侧视远景拍全！）
+                    NirvanaWorldEffects.clearAll();
+                    setFov(mc, 76);
+                    ArtShotSupport.serverCommand(mc, "time set 13000");
+                    ArtShotSupport.serverCommand(mc, "fill -16 114 -7 -14 114 -5 minecraft:air");
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f -145.0 -14.0", CX + 8.0, CY, CZ + 18.0));
+                } else if (stageTicks == 146) {
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_SOLAR_BEAM, mc.player.getId(),
+                            CX + 0.2, CY + 2.2, CZ + 0.2,
+                            CX + 56.0, CY + 30.0, CZ - 28.0, 2.4F, 40.0F));
+                } else if (stageTicks == 152) {
+                    ArtShotSupport.grab(mc, "shot-22-super-overcharge-beam");
+                } else if (stageTicks == 158) {
+                    // 8. 实机验证左键新世界恢复 + 超级大蓄「涤空」把整座跨 3 区块巨峰彻底打空！
+                    NirvanaWorldEffects.clearAll();
+                    ArtShotSupport.serverCommand(mc, "time set noon");
+                    setFov(mc, 76);
+                    ArtShotSupport.serverCommand(mc, "fill -34 100 16 4 114 58 minecraft:air");
+                    ArtShotSupport.serverCommand(mc, "fill -34 115 16 4 128 58 minecraft:air");
+                    ArtShotSupport.serverCommand(mc, "fill -32 99 18 2 99 54 minecraft:deepslate");
+                    ArtShotSupport.serverCommand(mc, "fill -32 100 18 2 108 54 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -28 109 21 -2 116 51 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -24 117 25 -6 122 47 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -24 123 25 -6 123 47 minecraft:grass_block");
+                    ArtShotSupport.serverCommand(mc, "fill -16 114 -7 -14 114 -5 minecraft:barrier");
+                    equipBlade(mc);
+                    ArtShotSupport.serverCommand(mc, "tp @a -15.0 115.0 -5.5 0.0 14.0");
+                } else if (stageTicks == 165) {
+                    var server = mc.getSingleplayerServer();
+                    if (server != null) {
+                        server.execute(() -> {
+                            var sp = server.getPlayerList().getPlayers().isEmpty()
+                                    ? null : server.getPlayerList().getPlayers().get(0);
+                            var level = server.overworld();
+                            // 实测新存档重置后的左键派发：必须立即可触发并切开山体！
+                            if (sp != null) {
+                                NirvanaBladeItem.clearRuntimeState();
+                                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                                        NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
+                                        -15.0, 116.6, -5.5, 0.0, -0.22, 0.975));
+                                NirvanaTerrainSculptor.flushAllNow();
+                                // 检查山体前缘是否已被左键剑气切开
+                                int carvedByLeft = 0;
+                                for (int z = 19; z <= 35; z++) {
+                                    if (level.getBlockState(new net.minecraft.core.BlockPos(-15, 108, z)).isAir()) {
+                                        carvedByLeft++;
+                                    }
+                                }
+                                leftClickVerified = carvedByLeft >= 12;
+                            }
+                            // 再释放超级大蓄「涤空」，把整座 35 宽 × 25 高 × 37 深山峰前方彻底打空！
+                            NirvanaTerrainSculptor.carveAnnihilationVoid(
+                                    level,
+                                    new Vec3(-15.0, 106.0, 16.0),
+                                    new Vec3(-15.0, 107.0, 120.0));
+                            NirvanaTerrainSculptor.flushAllNow();
+                            int wiped = 0;
+                            for (int x = -28; x <= -2; x += 2) {
+                                for (int z = 20; z <= 52; z += 2) {
+                                    if (level.getBlockState(new net.minecraft.core.BlockPos(x, 112, z)).isAir()) {
+                                        wiped++;
+                                    }
+                                }
+                            }
+                            superVoidVerified = wiped >= 180;
+                        });
+                    }
+                } else if (stageTicks == 176) {
+                    clearHands(mc);
+                    ArtShotSupport.grab(mc, "shot-23-super-overcharge-void");
+                } else if (stageTicks == 184 && ArtShotSupport.pendingShots() == 0) {
                     NirvanaWorldEffects.clearAll();
                     NirvanaTargeter.forcePreviewLock(null, 0.0F);
                     next(Stage.VERIFY);
@@ -493,7 +569,9 @@ public final class WanYeArtShot {
                 "sounds/mirage_lock.ogg",
                 "sounds/mirage_decapitate.ogg",
                 "sounds/solar_charge.ogg",
+                "sounds/solar_ready.ogg",
                 "sounds/solar_beam.ogg",
+                "sounds/solar_overcharge.ogg",
                 "sounds/great_sun_domain.ogg",
         };
         int missSfx = 0;
@@ -512,6 +590,8 @@ public final class WanYeArtShot {
     private static void runFinalChecks(Minecraft mc) {
         ArtShotSupport.check(SCENARIO, "stand_equipped", standVerified, "armor stand holds blade=" + standVerified);
         ArtShotSupport.check(SCENARIO, "frame_equipped", frameVerified, "item frame holds blade=" + frameVerified);
+        ArtShotSupport.check(SCENARIO, "left_click_new_world_ok", leftClickVerified, "left-click slash carved mountain after reset=" + leftClickVerified);
+        ArtShotSupport.check(SCENARIO, "super_overcharge_void_ok", superVoidVerified, "super overcharge wiped mountain empty=" + superVoidVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
 

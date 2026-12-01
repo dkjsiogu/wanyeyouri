@@ -9,28 +9,30 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 「万业有日涅槃无枝」定制国漫电影级音效注册表。
+ * 「万业有日涅槃无枝」定制业火与爆裂音效注册表（v3.2）。
  */
 public final class WanYeSounds {
     public static final DeferredRegister<SoundEvent> SOUNDS =
             DeferredRegister.create(Registries.SOUND_EVENT, WanYeYouRi.MOD_ID);
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> BLADE_SLASH = reg("blade_slash");
-    public static final DeferredHolder<SoundEvent, SoundEvent> MIRAGE_LOCK = reg("mirage_lock");
-    public static final DeferredHolder<SoundEvent, SoundEvent> MIRAGE_DECAPITATE = reg("mirage_decapitate");
-    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_CHARGE = reg("solar_charge");
-    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_BEAM = reg("solar_beam");
-    public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_SUN_DOMAIN = reg("great_sun_domain");
+    public static final DeferredHolder<SoundEvent, SoundEvent> BLADE_SLASH = register("blade_slash");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MIRAGE_LOCK = register("mirage_lock");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MIRAGE_DECAPITATE = register("mirage_decapitate");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_CHARGE = register("solar_charge");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_READY = register("solar_ready");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_BEAM = register("solar_beam");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_OVERCHARGE = register("solar_overcharge");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_SUN_DOMAIN = register("great_sun_domain");
 
     private WanYeSounds() {
     }
 
-    private static DeferredHolder<SoundEvent, SoundEvent> reg(String id) {
-        ResourceLocation loc = ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, id);
-        return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(loc));
+    private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, name);
+        return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(id));
     }
 
-    public static void register(IEventBus modBus) {
-        SOUNDS.register(modBus);
+    public static void register(IEventBus bus) {
+        SOUNDS.register(bus);
     }
 }
