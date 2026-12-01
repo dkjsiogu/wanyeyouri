@@ -1,0 +1,87 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.120'
+}
+
+version = mod_version
+group = mod_group_id
+base { archivesName = mod_id }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+}
+
+// 验收驱动是独立 source set：只在 runClient 验证时进 classpath，不进发行 jar。
+sourceSets {
+    validation {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+// 纯编译任务挂在 check 上：普通 build 也能发现驱动代码的语法/类型错误。
+tasks.register('compileValidationJavaGuard') {
+    group = 'verification'
+    description = 'Compiles the validation source set so build catches art-shot driver compile errors.'
+    dependsOn tasks.named('compileValidationJava')
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client {
+            client()
+            // 只转发本模组命名空间下的系统属性：驱动据此决定跑哪个实机场景。
+            for (String key : System.getProperties().stringPropertyNames().findAll { it.startsWith('wanyeyouri.') }.sort()) {
+                systemProperty key, System.getProperty(key)
+            }
+            systemProperty 'wanyeyouri.projectDir', project.projectDir.absolutePath
+            def reviewWidth = System.getProperty('wanyeyouri.reviewWidth', '1600')
+            def reviewHeight = System.getProperty('wanyeyouri.reviewHeight', '900')
+            programArguments.addAll '--width', reviewWidth, '--height', reviewHeight
+            def quickPlayWorld = System.getProperty('wanyeyouri.quickPlaySingleplayer', '')
+            if (quickPlayWorld != null && !quickPlayWorld.isBlank()) {
+                programArguments.addAll '--quickPlaySingleplayer', quickPlayWorld
+            }
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.validation)
+        }
+    }
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand replaceProperties
+    }
+}

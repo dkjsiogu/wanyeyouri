@@ -1,0 +1,30 @@
+{
+  "note": "v56 机位守卫基线：由 tools/art/shot-pose-baseline.cjs 从一次实机 run 记录；shot_pose_stable 在后续 run 里比对（位置 ≤8px、比例尺 ≤5%）。GROUND 用掉落物实体锚点（自旋轴）而不是盘心：盘心随自转绕轴移动（随机量）。记录时 art-09 盘心读数 (479.7,318.9) pxPerUnit=8.93（仅诊断）。",
+  "tolerancePx": 8,
+  "toleranceScale": 0.05,
+  "pins": [
+    {
+      "shot": "art-07-sun-close",
+      "ctx": "THIRD_PERSON_RIGHT_HAND",
+      "x": 657.22797,
+      "y": 478.3518,
+      "pxPerUnit": 10.113298
+    },
+    {
+      "shot": "art-09-dropped-item",
+      "ctx": "GROUND",
+      "x": 604.6219,
+      "y": 515.3965,
+      "pxPerUnit": 2.61972,
+      "anchorX": 604.6219,
+      "anchorY": 515.3965
+    },
+    {
+      "shot": "art-10-item-frame",
+      "ctx": "FIXED",
+      "x": 800.0001,
+      "y": 131.86775,
+      "pxPerUnit": 5.8141174
+    }
+  ]
+}

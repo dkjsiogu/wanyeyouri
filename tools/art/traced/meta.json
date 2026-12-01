@@ -1,0 +1,234 @@
+{
+  "generated": "2026-10-13T11:19:14.479Z",
+  "note": "参考 → 描摹贴图 + 轮廓（缺文件即失败，无静默回落）",
+  "jobs": {
+    "column": {
+      "src": "crop-04-weapon-vertical.png",
+      "refSpan": [
+        0,
+        42.6
+      ],
+      "model": [
+        0,
+        27
+      ],
+      "tex": [
+        76,
+        256
+      ],
+      "mask": {
+        "kind": "paper",
+        "gradTol": -1
+      },
+      "coverage": 0.8773,
+      "fgPx": 649145,
+      "bgFrac": 0.198,
+      "pxPerUnit": 29.74,
+      "outlineBands": 104,
+      "outlineFile": "tools/art/traced/column-outline.json",
+      "despeckle": {
+        "minPx": 6,
+        "dropped": 3,
+        "droppedPx": 7
+      },
+      "texFill": null,
+      "texFeather": null,
+      "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/traced_column.png",
+      "axis": null,
+      "xRange": [
+        153,
+        392
+      ],
+      "rows": [
+        463,
+        1266
+      ]
+    },
+    "crown": {
+      "src": "crop-05-flame-crown.png",
+      "refSpan": [
+        22,
+        43
+      ],
+      "model": [
+        22,
+        43
+      ],
+      "tex": [
+        209,
+        480
+      ],
+      "mask": {
+        "kind": "haze",
+        "gradTol": 24
+      },
+      "coverage": 0.4663,
+      "fgPx": 168346,
+      "bgFrac": 0.41,
+      "pxPerUnit": 42.86,
+      "outlineBands": 23,
+      "outlineFile": "tools/art/traced/crown-outline.json",
+      "despeckle": {
+        "minPx": 12,
+        "dropped": 16,
+        "droppedPx": 54
+      },
+      "texFill": null,
+      "texFeather": 4,
+      "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/traced_crown.png",
+      "axis": null,
+      "xRange": [
+        46,
+        436
+      ],
+      "rows": [
+        0,
+        899
+      ]
+    },
+    "side": {
+      "src": "crop-09-blade-side.png",
+      "refSpan": [
+        0,
+        42.6
+      ],
+      "model": [
+        4,
+        27
+      ],
+      "tex": [
+        64,
+        256
+      ],
+      "mask": {
+        "kind": "haze",
+        "gradTol": 20
+      },
+      "coverage": 0.587,
+      "fgPx": 388389,
+      "bgFrac": 0.514,
+      "pxPerUnit": 55.26,
+      "outlineBands": 20,
+      "outlineFile": "tools/art/traced/side-outline.json",
+      "despeckle": {
+        "minPx": 20,
+        "dropped": 106,
+        "droppedPx": 282
+      },
+      "texFill": {
+        "from": "traced_column",
+        "darken": 0.62,
+        "filledPx": 6766,
+        "frac": 0.413,
+        "rows": 256
+      },
+      "texFeather": null,
+      "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/traced_side.png",
+      "axis": {
+        "angleFromVerticalDeg": 70.28,
+        "cx": 884.8,
+        "cy": 177.1,
+        "lengthPx": 1519.6,
+        "redPx": 66404
+      },
+      "xRange": null,
+      "rows": null
+    },
+    "grip": {
+      "src": "crop-08-trunk-grip.png",
+      "refSpan": [
+        -9,
+        6
+      ],
+      "model": [
+        -4.2,
+        2.8
+      ],
+      "tex": [
+        77,
+        256
+      ],
+      "mask": {
+        "kind": "haze",
+        "gradTol": 18
+      },
+      "coverage": 0.996,
+      "fgPx": 356144,
+      "bgFrac": 0.28,
+      "pxPerUnit": 66,
+      "outlineBands": 14,
+      "outlineFile": "tools/art/traced/grip-outline.json",
+      "despeckle": {
+        "minPx": 6,
+        "dropped": 0,
+        "droppedPx": 0
+      },
+      "texFill": null,
+      "texFeather": null,
+      "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/traced_grip.png",
+      "axis": null,
+      "xRange": [
+        254,
+        392
+      ],
+      "rows": [
+        210,
+        672
+      ]
+    },
+    "vein": {
+      "src": "crop-10-grip-veins.png",
+      "refSpan": [
+        -6,
+        4
+      ],
+      "model": [
+        -6,
+        4
+      ],
+      "tex": [
+        54,
+        256
+      ],
+      "mask": {
+        "kind": "dark",
+        "gradTol": 14
+      },
+      "coverage": 0.3146,
+      "fgPx": 108280,
+      "bgFrac": 0.628,
+      "pxPerUnit": 92,
+      "outlineBands": 0,
+      "outlineFile": null,
+      "despeckle": {
+        "minPx": 8,
+        "dropped": 27,
+        "droppedPx": 71
+      },
+      "texFill": null,
+      "texFeather": null,
+      "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/traced_vein.png",
+      "axis": null,
+      "xRange": [
+        632,
+        824
+      ],
+      "rows": [
+        0,
+        919
+      ]
+    }
+  },
+  "shellWrap": {
+    "texture": "src/main/resources/assets/wanyeyouri/textures/item/blade/shell_wrap.png",
+    "tex": [
+      256,
+      512
+    ],
+    "from": "traced_column",
+    "opaquePx": 126976,
+    "filledPx": 4096,
+    "filledFrac": 0.031,
+    "rule": "u → s = sin θ 双线性采样同行参考柱体的 u16..60 本体带；背半镜像 + 随 |θ| 加深 ≤0.20；256×512"
+  }
+}

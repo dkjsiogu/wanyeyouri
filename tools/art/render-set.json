@@ -1,0 +1,164 @@
+{
+  "assetRoot": "src/main/resources/assets",
+  "sheetCols": 4,
+  "views": [
+    {
+      "label": "FRONT",
+      "yaw": 0,
+      "pitch": 0,
+      "width": 260,
+      "height": 470,
+      "scale": 8,
+      "pivot": [
+        0,
+        17,
+        0
+      ]
+    },
+    {
+      "label": "SIDE",
+      "yaw": -90,
+      "pitch": 0,
+      "width": 260,
+      "height": 470,
+      "scale": 8,
+      "pivot": [
+        0,
+        17,
+        0
+      ]
+    },
+    {
+      "label": "BACK",
+      "yaw": 180,
+      "pitch": 0,
+      "width": 260,
+      "height": 470,
+      "scale": 8,
+      "pivot": [
+        0,
+        17,
+        0
+      ]
+    },
+    {
+      "label": "Q34",
+      "yaw": -40,
+      "pitch": 10,
+      "width": 260,
+      "height": 470,
+      "scale": 8,
+      "pivot": [
+        0,
+        17,
+        0
+      ]
+    },
+    {
+      "label": "TOP",
+      "yaw": -25,
+      "pitch": 60,
+      "width": 260,
+      "height": 470,
+      "scale": 7,
+      "pivot": [
+        0,
+        18,
+        0
+      ]
+    },
+    {
+      "label": "GRIP",
+      "yaw": -30,
+      "pitch": -12,
+      "width": 260,
+      "height": 470,
+      "scale": 26,
+      "pivot": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "label": "SUN",
+      "yaw": -15,
+      "pitch": 6,
+      "width": 260,
+      "height": 470,
+      "scale": 26,
+      "pivot": [
+        0,
+        29,
+        0
+      ]
+    },
+    {
+      "label": "TIP",
+      "yaw": -25,
+      "pitch": 0,
+      "width": 260,
+      "height": 470,
+      "scale": 20,
+      "pivot": [
+        0,
+        34,
+        0
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "name": "trunk",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/trunk.json",
+      "shading": "world",
+      "alpha": "cutout"
+    },
+    {
+      "name": "core",
+      "model": "build/art/shell-mesh.json",
+      "shading": "emissive",
+      "alpha": "cutout"
+    },
+    {
+      "name": "ink",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/ink.json",
+      "shading": "world",
+      "alpha": "cutout"
+    },
+    {
+      "name": "crownstatic",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/crownstatic.json",
+      "shading": "emissive",
+      "alpha": "blend"
+    },
+    {
+      "name": "goldflame",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/goldflame.json",
+      "shading": "emissive",
+      "alpha": "cutout",
+      "animFrame": 0,
+      "animFrameHeight": 32
+    },
+    {
+      "name": "sun",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/sun.json",
+      "shading": "emissive",
+      "alpha": "cutout"
+    },
+    {
+      "name": "flame",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/flame.json",
+      "shading": "emissive",
+      "alpha": "cutout",
+      "animFrame": 0,
+      "animFrameHeight": 32
+    },
+    {
+      "name": "vein",
+      "model": "src/main/resources/assets/wanyeyouri/models/item/blade/vein.json",
+      "shading": "emissive",
+      "alpha": "cutout"
+    }
+  ]
+}

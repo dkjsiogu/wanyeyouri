@@ -1,0 +1,8 @@
+build/
+.gradle/
+# run/ 是运行目录；只保留验收证据目录
+run/*
+!run/validation-evidence/
+reference/derived/
+*.log
+*.bak.*

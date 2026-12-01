@@ -1,0 +1,433 @@
+package com.wanyeyouri.validation;
+
+import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.client.BladeItemRenderer;
+import com.wanyeyouri.client.NirvanaWorldEffects;
+import com.wanyeyouri.network.NirvanaEffectPayload;
+import com.wanyeyouri.registry.WanYeItems;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 全新专业无头实机多角度审图驱动（WanYeArtShot）。
+ *
+ * <p>构建无遮挡高空暗灰摄影棚，拍摄 15 张 1600×900 高清实机视角（正/侧/背/3-4/冠部日轮微距/
+ * 刃身黑枝微距/握把根须微距/俯视/第一人称/挥砍/第三人称/展示框/掉落物/物品栏图标/深夜发光），
+ * 并检查所有核心资源存在、无渲染错误、全部截图落盘非空。</p>
+ */
+@EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
+public final class WanYeArtShot {
+    private static final String SCENARIO = "wanYeArtShot";
+    private static final boolean ENABLED = Boolean.getBoolean("wanyeyouri.artShot");
+    private static final String WORLD = System.getProperty("wanyeyouri.artWorld", "wanyey-art");
+    private static final long SEED = Long.getLong("wanyeyouri.artSeed", 20240924L);
+
+    /** 兼容旧辅助类的命令位姿记录。 */
+    static final Map<String, float[]> COMMANDED_POSES = new LinkedHashMap<>();
+
+    private static final double CX = 0.5, CY = 100.0, CZ = 0.5;
+    private static final int DEFAULT_FOV = 70;
+
+    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, VERIFY, DONE }
+
+    private record Shot(String name, double x, double y, double z, float yaw, float pitch,
+                        boolean hold, int fov, boolean hideGui) {
+    }
+
+    private static Stage stage = Stage.BOOT;
+    private static int stageTicks;
+    private static int timeoutTicks;
+    private static int shotIndex;
+    private static boolean standVerified;
+    private static boolean frameVerified;
+    private static final List<Shot> SHOTS = new ArrayList<>();
+
+    private WanYeArtShot() {
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        if (!ENABLED) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        try {
+            tick(mc);
+        } catch (Throwable t) {
+            ArtShotSupport.LOG.error("[{}] 驱动异常", SCENARIO, t);
+            ArtShotSupport.fail(mc, SCENARIO, "驱动异常: " + t);
+            finish(mc);
+        }
+    }
+
+    private static void tick(Minecraft mc) {
+        if (stage == Stage.DONE) {
+            return;
+        }
+        stageTicks++;
+        timeoutTicks++;
+        if (timeoutTicks > 4800) {
+            ArtShotSupport.fail(mc, SCENARIO, "总时长超时");
+            finish(mc);
+            return;
+        }
+
+        switch (stage) {
+            case BOOT -> {
+                if (mc.level != null && mc.player != null) {
+                    next(Stage.WORLD);
+                } else if (stageTicks % 20 == 0) {
+                    if (mc.screen instanceof TitleScreen || mc.screen == null) {
+                        if (mc.getLevelSource().levelExists(WORLD)) {
+                            mc.createWorldOpenFlows().openWorld(WORLD, () -> {});
+                        } else {
+                            ArtShotSupport.createFreshWorld(mc, WORLD, SEED);
+                        }
+                    } else {
+                        ArtShotSupport.confirmProceedButton(mc);
+                    }
+                }
+            }
+            case WORLD -> {
+                if (mc.level != null && mc.player != null && mc.getSingleplayerServer() != null) {
+                    mc.options.bobView().set(false);
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    next(Stage.SETUP);
+                }
+            }
+            case SETUP -> {
+                if (stageTicks == 1) {
+                    buildStudio(mc);
+                }
+                if (stageTicks > 25) {
+                    next(Stage.SETTLE);
+                }
+            }
+            case SETTLE -> {
+                if (stageTicks == 25) {
+                    verifyResources(mc);
+                    prepareShots();
+                    next(Stage.SHOTS);
+                }
+            }
+            case SHOTS -> {
+                if (shotIndex < SHOTS.size()) {
+                    Shot s = SHOTS.get(shotIndex);
+                    if (stageTicks == 1) {
+                        mc.options.hideGui = s.hideGui();
+                        mc.options.setCameraType(CameraType.FIRST_PERSON);
+                        setFov(mc, s.fov());
+                        if (s.hold()) {
+                            equipBlade(mc);
+                        } else {
+                            clearHands(mc);
+                        }
+                        ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f %.1f %.1f",
+                                s.x(), s.y(), s.z(), s.yaw(), s.pitch()));
+                    } else if (stageTicks == 10) {
+                        ArtShotSupport.grab(mc, s.name());
+                    } else if (stageTicks >= 16 && ArtShotSupport.pendingShots() == 0) {
+                        shotIndex++;
+                        stageTicks = 0;
+                    }
+                } else if (ArtShotSupport.pendingShots() == 0) {
+                    next(Stage.HAND_AND_UI);
+                }
+            }
+            case HAND_AND_UI -> {
+                if (stageTicks == 1) {
+                    mc.options.hideGui = false;
+                    setFov(mc, 75);
+                    equipBlade(mc);
+                    // 背向摄影墙看向开阔天空与地板，清晰展示第一人称手持与挥砍
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 35.0 6.0", CX + 6.0, CY, CZ + 6.0));
+                } else if (stageTicks == 12) {
+                    ArtShotSupport.grab(mc, "shot-09-first-person");
+                } else if (stageTicks == 20) {
+                    mc.player.swing(InteractionHand.MAIN_HAND);
+                } else if (stageTicks == 23) {
+                    ArtShotSupport.grab(mc, "shot-10-first-person-swing");
+                } else if (stageTicks == 32) {
+                    // 第三人称斜后方，直视人物与巨刃全身比例
+                    setFov(mc, 70);
+                    mc.options.hideGui = true;
+                    mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 165.0 4.0", CX + 4.0, CY, CZ + 3.0));
+                } else if (stageTicks == 42) {
+                    ArtShotSupport.grab(mc, "shot-11-third-person-back");
+                } else if (stageTicks == 50) {
+                    mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 0.0", CX + 4.0, CY, CZ + 3.0));
+                } else if (stageTicks == 58) {
+                    ArtShotSupport.grab(mc, "shot-12-third-person-front");
+                } else if (stageTicks == 66) {
+                    // 物品栏与快捷栏图标
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    mc.options.hideGui = false;
+                    setFov(mc, 70);
+                    ArtShotSupport.serverCommand(mc, "item replace entity @a hotbar.0 with wanyeyouri:wan_ye_you_ri");
+                    mc.setScreen(new InventoryScreen(mc.player));
+                } else if (stageTicks == 76) {
+                    ArtShotSupport.grab(mc, "shot-13-inventory-icon");
+                } else if (stageTicks == 84 && ArtShotSupport.pendingShots() == 0) {
+                    mc.setScreen(null);
+                    next(Stage.NIGHT);
+                }
+            }
+            case NIGHT -> {
+                if (stageTicks == 1) {
+                    mc.options.hideGui = true;
+                    clearHands(mc);
+                    setFov(mc, 60);
+                    ArtShotSupport.serverCommand(mc, "time set midnight");
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -14.0", CX, CY, CZ + 6.5));
+                } else if (stageTicks == 14) {
+                    ArtShotSupport.grab(mc, "shot-14-night-front");
+                } else if (stageTicks == 22) {
+                    setFov(mc, 42);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -26.0", CX, CY, CZ + 5.0));
+                } else if (stageTicks == 32) {
+                    ArtShotSupport.grab(mc, "shot-15-night-crown");
+                } else if (stageTicks == 40 && ArtShotSupport.pendingShots() == 0) {
+                    next(Stage.SKILLS);
+                }
+            }
+            case SKILLS -> {
+                // 展示三大漫画演出：背后巨大【大日】领域 + 贯穿长空「涅槃日炎柱」（侧视斜拍全长！）+ 立体 3D 月牙炽焰斩痕！
+                if (stageTicks == 1) {
+                    NirvanaWorldEffects.clearAll();
+                    mc.options.hideGui = true;
+                    setFov(mc, 75);
+                    equipBlade(mc);
+                    ArtShotSupport.serverCommand(mc, "time set 13000");
+                    mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -6.0", CX + 6.0, CY, CZ + 4.0));
+                } else if (stageTicks == 12) {
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_GREAT_SUN, mc.player.getId(),
+                            mc.player.getX(), mc.player.getY(), mc.player.getZ(), 0, 0, 0,
+                            180.0F, 1.0F));
+                } else if (stageTicks == 24) {
+                    ArtShotSupport.grab(mc, "shot-16-great-sun-domain");
+                } else if (stageTicks == 32) {
+                    // 相机退后到侧前方，直拍长达 22 格贯穿长空「涅槃日炎柱」完整侧景（如漫画图4！）
+                    NirvanaWorldEffects.clearAll();
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    clearHands(mc);
+                    setFov(mc, 72);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f -150.0 -14.0", CX + 4.5, CY, CZ + 11.5));
+                } else if (stageTicks == 42) {
+                    // 从展示台盔甲架手部向斜上方天空轰出 22 格「涅槃日炎柱」
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_SOLAR_BEAM, mc.player.getId(),
+                            CX + 0.2, CY + 2.2, CZ + 0.2,
+                            CX + 14.5, CY + 12.5, CZ - 7.5, 1.0F, 30.0F));
+                } else if (stageTicks == 47) {
+                    ArtShotSupport.grab(mc, "shot-17-solar-beam");
+                } else if (stageTicks == 56) {
+                    // 第三人称展示立体 3D 月牙炽焰斩痕
+                    NirvanaWorldEffects.clearAll();
+                    equipBlade(mc);
+                    mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 145.0 -6.0", CX + 6.0, CY, CZ + 4.0));
+                } else if (stageTicks == 64) {
+                    var eye = mc.player.getEyePosition().add(0, -0.15, 0);
+                    var look = mc.player.getLookAngle().normalize();
+                    NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                            NirvanaEffectPayload.TYPE_SLASH, mc.player.getId(),
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -28.0F, 1.25F));
+                } else if (stageTicks == 68) {
+                    ArtShotSupport.grab(mc, "shot-18-slash-arc");
+                } else if (stageTicks == 74 && ArtShotSupport.pendingShots() == 0) {
+                    NirvanaWorldEffects.clearAll();
+                    next(Stage.VERIFY);
+                }
+            }
+            case VERIFY -> {
+                runFinalChecks(mc);
+                ArtShotSupport.complete(mc, SCENARIO, "Redesigned Nirvana Blade multi-angle studio capture");
+                finish(mc);
+            }
+            case DONE -> {}
+        }
+    }
+
+    private static void buildStudio(Minecraft mc) {
+        ArtShotSupport.serverCommand(mc, "gamerule doDaylightCycle false");
+        ArtShotSupport.serverCommand(mc, "gamerule doWeatherCycle false");
+        ArtShotSupport.serverCommand(mc, "gamerule doMobSpawning false");
+        ArtShotSupport.serverCommand(mc, "time set noon");
+        ArtShotSupport.serverCommand(mc, "weather clear");
+        ArtShotSupport.serverCommand(mc, "gamemode creative @a");
+        ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
+
+        // 分两批彻底清空旧存档高空残留方块（每条 < 32768 上限）+ 搭深板岩地板与暗灰背墙
+        ArtShotSupport.serverCommand(mc, "fill -18 100 -18 18 112 18 minecraft:air");
+        ArtShotSupport.serverCommand(mc, "fill -18 113 -18 18 124 18 minecraft:air");
+        ArtShotSupport.serverCommand(mc, "fill -18 99 -18 18 99 18 minecraft:polished_deepslate");
+        ArtShotSupport.serverCommand(mc, "fill -10 100 -9 10 116 -9 minecraft:gray_concrete");
+
+        // 展示框紧贴 z=-9 灰墙前表面（即方块 z=-8 的背面 z=-7.96875），朝南 (+Z)
+        ArtShotSupport.serverCommand(mc,
+                "summon minecraft:item_frame 0.5 102.5 -7.96875 {Facing:3b,"
+                        + "Item:{id:\"wanyeyouri:wan_ye_you_ri\",count:1}}");
+        ArtShotSupport.serverCommand(mc,
+                "data modify entity @e[type=minecraft:item_frame,limit=1] Item set value {id:\"wanyeyouri:wan_ye_you_ri\",count:1}");
+
+        // 主展示盔甲架：Rotation:[-90f,0f] + RightArm:[-72f,0f,0f] 配合模型 z=-18° => 巨刃笔直冲天、正脸螺旋日轮正对 +Z 相机！
+        ArtShotSupport.serverCommand(mc, String.format(
+                "summon minecraft:armor_stand %.2f %.2f %.2f {Rotation:[-90f,0f],ShowArms:1b,NoGravity:1b,Invulnerable:1b,"
+                        + "Pose:{RightArm:[-72f,0f,0f]},HandItems:[{id:\"wanyeyouri:wan_ye_you_ri\",count:1},{}]}",
+                CX, CY, CZ));
+
+        // 悬浮掉落物展示（放在左侧偏后 x=-4.5, z=-1.5，绝不干扰主武器正/侧/背特写）
+        ArtShotSupport.serverCommand(mc, String.format(
+                "summon minecraft:item %.2f %.2f %.2f {Item:{id:\"wanyeyouri:wan_ye_you_ri\",count:1},"
+                        + "PickupDelay:32767s,Age:-32768s,NoGravity:1b,Motion:[0.0d,0.0d,0.0d]}",
+                CX - 5.5, CY + 0.6, CZ - 2.0));
+
+        // 服务端核验实体
+        var server = mc.getSingleplayerServer();
+        if (server != null) {
+            server.execute(() -> {
+                for (Entity e : server.overworld().getEntities(null, new AABB(-20, 95, -20, 20, 125, 20))) {
+                    if (e instanceof ArmorStand stand) {
+                        for (ItemStack s : stand.getHandSlots()) {
+                            if (s.is(WanYeItems.blade())) standVerified = true;
+                        }
+                    }
+                    if (e instanceof ItemFrame frame && frame.getItem().is(WanYeItems.blade())) {
+                        frameVerified = true;
+                    }
+                }
+            });
+        }
+    }
+
+    private static void prepareShots() {
+        SHOTS.clear();
+        // 盔甲架在 (0.5, 100, 0.5)，武器握把在 y≈101.2，日轮中心在 y≈103.5，冠顶在 y≈104.5
+        // 1. 正面全身（正对螺旋日轮面与纯白捧日枯枝笼）
+        SHOTS.add(new Shot("shot-01-front", CX, CY, CZ + 6.4, 180.0F, -14.0F, false, 58, true));
+        // 2. 90° 侧面全身（检验 3D 立体厚度与前后白热弧枝）
+        SHOTS.add(new Shot("shot-02-side", CX + 6.4, CY, CZ, 90.0F, -14.0F, false, 58, true));
+        // 3. 3/4 斜视角全身（检验 3D 纵深与立体捧日笼）
+        SHOTS.add(new Shot("shot-03-quarter", CX + 4.8, CY, CZ + 4.8, 135.0F, -14.0F, false, 58, true));
+        // 4. 背面全身（检验双面完整）
+        SHOTS.add(new Shot("shot-04-back", CX, CY, CZ - 6.0, 0.0F, -15.0F, false, 58, true));
+        // 5. 冠部与悬空日轮特写（FOV 38，近距离检视白枝分杈与螺旋日轮！）
+        SHOTS.add(new Shot("shot-05-crown-close", CX, CY, CZ + 4.8, 180.0F, -25.0F, false, 38, true));
+        // 6. 刃身中段与护手枯枝特写（FOV 40，检视直刃纵裂红木纹与狂草黑枝！）
+        SHOTS.add(new Shot("shot-06-trunk-close", CX, CY, CZ + 4.2, 180.0F, -6.0F, false, 40, true));
+        // 7. 握把与垂落根须微距（检验无缝连接、绝不断节！）
+        SHOTS.add(new Shot("shot-07-grip-roots", CX + 1.8, CY, CZ + 2.8, 148.0F, 6.0F, false, 42, true));
+        // 8. 展示框特写（正对墙面展示框 z=-8.03）
+        SHOTS.add(new Shot("shot-08-item-frame", CX, CY, CZ - 5.2, 180.0F, -18.0F, false, 50, true));
+        // 额外：掉落物悬浮特写
+        SHOTS.add(new Shot("shot-08b-dropped", CX - 5.5, CY, CZ + 2.5, 180.0F, -10.0F, false, 48, true));
+    }
+
+    private static void verifyResources(Minecraft mc) {
+        String[] requiredTextures = {
+                "textures/item/wan_ye_you_ri.png",
+                "textures/item/blade/blade_trunk_molten.png",
+                "textures/item/blade/charred_bark.png",
+                "textures/item/blade/white_branch_glow.png",
+                "textures/item/blade/sun_spiral_core.png",
+                "textures/item/blade/great_sun_sky.png",
+                "textures/item/blade/soft_glow.png",
+                "textures/item/blade/flame_wisp.png",
+                "textures/item/blade/slash_arc.png",
+        };
+        int missing = 0;
+        List<String> missList = new ArrayList<>();
+        for (String p : requiredTextures) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, p);
+            if (mc.getResourceManager().getResource(id).isEmpty()) {
+                missing++;
+                missList.add(p);
+            }
+        }
+        ArtShotSupport.check(SCENARIO, "textures_present", missing == 0,
+                missing == 0 ? "all " + requiredTextures.length + " redesigned textures loaded" : "missing=" + missList);
+    }
+
+    private static void runFinalChecks(Minecraft mc) {
+        ArtShotSupport.check(SCENARIO, "stand_equipped", standVerified, "armor stand holds blade=" + standVerified);
+        ArtShotSupport.check(SCENARIO, "frame_equipped", frameVerified, "item frame holds blade=" + frameVerified);
+        ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
+                "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
+
+        Path dir = mc.gameDirectory.toPath().resolve("screenshots");
+        int ok = 0;
+        List<String> bad = new ArrayList<>();
+        for (String name : ArtShotSupport.shotNames()) {
+            Path f = dir.resolve(name + ".png");
+            try {
+                if (Files.exists(f) && Files.size(f) > 8192) {
+                    ok++;
+                } else {
+                    bad.add(name);
+                }
+            } catch (Exception e) {
+                bad.add(name);
+            }
+        }
+        ArtShotSupport.check(SCENARIO, "screenshots_written",
+                bad.isEmpty() && ok >= 14, "ok=" + ok + " bad=" + bad);
+    }
+
+    private static void equipBlade(Minecraft mc) {
+        if (mc.player == null) return;
+        mc.player.getInventory().setItem(0, new ItemStack(WanYeItems.blade()));
+        mc.player.getInventory().selected = 0;
+        mc.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+    }
+
+    private static void clearHands(Minecraft mc) {
+        if (mc.player == null) return;
+        for (int i = 0; i < 9; i++) {
+            mc.player.getInventory().setItem(i, ItemStack.EMPTY);
+        }
+        mc.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        mc.player.getInventory().selected = 0;
+    }
+
+    private static void setFov(Minecraft mc, int fov) {
+        int target = fov > 0 ? fov : DEFAULT_FOV;
+        if (mc.options.fov().get() != target) {
+            mc.options.fov().set(target);
+        }
+    }
+
+    private static void next(Stage s) {
+        stage = s;
+        stageTicks = 0;
+    }
+
+    private static void finish(Minecraft mc) {
+        stage = Stage.DONE;
+        mc.options.hideGui = false;
+        mc.execute(mc::stop);
+    }
+}

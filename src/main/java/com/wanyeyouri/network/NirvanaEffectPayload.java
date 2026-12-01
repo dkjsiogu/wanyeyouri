@@ -1,0 +1,58 @@
+package com.wanyeyouri.network;
+
+import com.wanyeyouri.WanYeYouRi;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * 服务端 → 客户端广播的「万业有日涅槃无枝」3D 战斗特效同步包。
+ */
+public record NirvanaEffectPayload(
+        byte effectType,
+        int entityId,
+        double sx, double sy, double sz,
+        double ex, double ey, double ez,
+        float param1,
+        float param2
+) implements CustomPacketPayload {
+
+    public static final byte TYPE_SLASH = 0;
+    public static final byte TYPE_SOLAR_BEAM = 1;
+    public static final byte TYPE_GREAT_SUN = 2;
+
+    public static final Type<NirvanaEffectPayload> TYPE =
+            new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_effect"));
+
+    public static final StreamCodec<FriendlyByteBuf, NirvanaEffectPayload> STREAM_CODEC =
+            StreamCodec.of(NirvanaEffectPayload::encode, NirvanaEffectPayload::decode);
+
+    private static void encode(FriendlyByteBuf buf, NirvanaEffectPayload p) {
+        buf.writeByte(p.effectType);
+        buf.writeVarInt(p.entityId);
+        buf.writeDouble(p.sx);
+        buf.writeDouble(p.sy);
+        buf.writeDouble(p.sz);
+        buf.writeDouble(p.ex);
+        buf.writeDouble(p.ey);
+        buf.writeDouble(p.ez);
+        buf.writeFloat(p.param1);
+        buf.writeFloat(p.param2);
+    }
+
+    private static NirvanaEffectPayload decode(FriendlyByteBuf buf) {
+        return new NirvanaEffectPayload(
+                buf.readByte(),
+                buf.readVarInt(),
+                buf.readDouble(), buf.readDouble(), buf.readDouble(),
+                buf.readDouble(), buf.readDouble(), buf.readDouble(),
+                buf.readFloat(), buf.readFloat()
+        );
+    }
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
+    }
+}
