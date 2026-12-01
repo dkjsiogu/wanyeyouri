@@ -200,7 +200,10 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 72) {
                     ArtShotSupport.grab(mc, "shot-10c-first-person-charge");
                 } else if (stageTicks == 78) {
+                    // 仅展示蓄力持刃手势，直接重置避免在摄影棚地板轰出真实焦沟
                     mc.player.stopUsingItem();
+                    ArtShotSupport.serverCommand(mc, "fill -18 99 -18 18 99 18 minecraft:polished_deepslate");
+                    ArtShotSupport.serverCommand(mc, "fill -18 100 6 18 102 18 minecraft:air");
                     // 第三人称斜后方，直视人物与巨刃全身比例
                     setFov(mc, 70);
                     mc.options.hideGui = true;
@@ -283,11 +286,11 @@ public final class WanYeArtShot {
                     setFov(mc, 72);
                     ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f -150.0 -14.0", CX + 4.5, CY, CZ + 11.5));
                 } else if (stageTicks == 42) {
-                    // 从展示台盔甲架手部向斜上方天空轰出 22 格「涅槃日炎柱」
+                    // 从展示台盔甲架手部向斜上方天空轰出跨区块「涅槃日炎柱」
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_SOLAR_BEAM, mc.player.getId(),
                             CX + 0.2, CY + 2.2, CZ + 0.2,
-                            CX + 14.5, CY + 12.5, CZ - 7.5, 1.0F, 30.0F));
+                            CX + 26.5, CY + 19.5, CZ - 14.5, 1.0F, 30.0F));
                 } else if (stageTicks == 47) {
                     ArtShotSupport.grab(mc, "shot-17-solar-beam");
                 } else if (stageTicks == 56) {
@@ -324,7 +327,7 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 88) {
                     ArtShotSupport.grab(mc, "shot-19-mirage-lock");
                 } else if (stageTicks == 94) {
-                    // 5. 展示「万业蜃楼 · 破法枭首」：极速橙金剑尖穿透三层碎裂防御法宝阵盘！
+                    // 5. 展示「万业蜃楼 · 极速枭首」：极速橙金剑尖撕裂三道超音速水墨音爆激波环（无敌方多余法宝）！
                     NirvanaTargeter.forcePreviewLock(null, 0.0F);
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     clearHands(mc);
@@ -339,23 +342,36 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 106) {
                     ArtShotSupport.grab(mc, "shot-20-mirage-decapitate");
                 } else if (stageTicks == 114) {
-                    // 6. 展示艺术化地形雕刻（在开阔 +Z 侧搭建一座石质山崖并轰出冒烟焦黑玄武岩熔脉隧道，两侧山体依然巍峨成景！）
+                    // 6. 展示跨区块爆山级地形雕刻：在 +Z 侧筑起跨 3 区块的雪顶巨峰（35宽×25高×37深），一记日炎柱直接爆山劈峡！
                     NirvanaWorldEffects.clearAll();
-                    ArtShotSupport.serverCommand(mc, "fill -16 100 10 -4 111 16 minecraft:stone");
-                    ArtShotSupport.serverCommand(mc, "fill -16 112 10 -4 112 16 minecraft:grass_block");
-                    ArtShotSupport.serverCommand(mc, "tp @a -10.0 104.0 -2.0 0.0 8.0");
-                } else if (stageTicks == 118) {
+                    setFov(mc, 74);
+                    ArtShotSupport.serverCommand(mc, "fill -34 100 16 4 114 58 minecraft:air");
+                    ArtShotSupport.serverCommand(mc, "fill -34 115 16 4 128 58 minecraft:air");
+                    ArtShotSupport.serverCommand(mc, "fill -32 99 18 2 99 54 minecraft:deepslate");
+                    ArtShotSupport.serverCommand(mc, "fill -32 100 18 2 108 54 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -28 109 21 -2 116 51 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -24 117 25 -6 122 47 minecraft:stone");
+                    ArtShotSupport.serverCommand(mc, "fill -32 109 18 2 109 20 minecraft:grass_block");
+                    ArtShotSupport.serverCommand(mc, "fill -28 117 21 -2 117 24 minecraft:grass_block");
+                    ArtShotSupport.serverCommand(mc, "fill -24 123 25 -6 123 47 minecraft:grass_block");
+                    ArtShotSupport.serverCommand(mc, "fill -20 124 29 -10 124 43 minecraft:snow_block");
+                    ArtShotSupport.serverCommand(mc, "fill -16 114 -7 -14 114 -5 minecraft:barrier");
+                    ArtShotSupport.serverCommand(mc, "tp @a -15.0 115.0 -5.5 0.0 14.0");
+                } else if (stageTicks == 120) {
                     var server = mc.getSingleplayerServer();
                     if (server != null) {
-                        server.execute(() -> NirvanaTerrainSculptor.carveSolarCanyon(
-                                server.overworld(),
-                                new Vec3(-10.0, 104.5, 8.5),
-                                new Vec3(-10.0, 104.5, 18.0),
-                                1.0F));
+                        server.execute(() -> {
+                            NirvanaTerrainSculptor.carveSolarCanyon(
+                                    server.overworld(),
+                                    new Vec3(-15.0, 109.0, 18.0),
+                                    new Vec3(-15.0, 110.5, 68.0),
+                                    1.0F);
+                            NirvanaTerrainSculptor.flushAllNow();
+                        });
                     }
-                } else if (stageTicks == 130) {
+                } else if (stageTicks == 134) {
                     ArtShotSupport.grab(mc, "shot-21-terrain-canyon");
-                } else if (stageTicks == 136 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks == 140 && ArtShotSupport.pendingShots() == 0) {
                     NirvanaWorldEffects.clearAll();
                     NirvanaTargeter.forcePreviewLock(null, 0.0F);
                     next(Stage.VERIFY);
@@ -457,7 +473,6 @@ public final class WanYeArtShot {
                 "textures/item/blade/beam_flame_sheet.png",
                 "textures/item/blade/mirage_rift.png",
                 "textures/item/blade/mirage_sword_tip.png",
-                "textures/item/blade/shatter_ward.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -470,6 +485,28 @@ public final class WanYeArtShot {
         }
         ArtShotSupport.check(SCENARIO, "textures_present", missing == 0,
                 missing == 0 ? "all " + requiredTextures.length + " redesigned textures loaded" : "missing=" + missList);
+
+        String[] requiredSounds = {
+                "sounds.json",
+                "sounds/blade_slash_1.ogg",
+                "sounds/blade_slash_2.ogg",
+                "sounds/mirage_lock.ogg",
+                "sounds/mirage_decapitate.ogg",
+                "sounds/solar_charge.ogg",
+                "sounds/solar_beam.ogg",
+                "sounds/great_sun_domain.ogg",
+        };
+        int missSfx = 0;
+        List<String> missSfxList = new ArrayList<>();
+        for (String s : requiredSounds) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, s);
+            if (mc.getResourceManager().getResource(id).isEmpty()) {
+                missSfx++;
+                missSfxList.add(s);
+            }
+        }
+        ArtShotSupport.check(SCENARIO, "sounds_present", missSfx == 0,
+                missSfx == 0 ? "all " + requiredSounds.length + " custom sound resources loaded" : "missing=" + missSfxList);
     }
 
     private static void runFinalChecks(Minecraft mc) {

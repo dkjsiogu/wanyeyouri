@@ -778,66 +778,6 @@ def gen_mirage_sword_tip():
 
 
 # =============================================================================
-# 9C-3. shatter_ward.png — 512x512 破法崩碎法宝阵盘（还原图2被极速剑尖洞穿的层层防御法宝！）
-# =============================================================================
-def gen_shatter_ward():
-    S = 512
-    c = (np.arange(S, dtype=np.float32) + 0.5) / S * 2.0 - 1.0
-    X, Y = np.meshgrid(c, c)
-    R = np.sqrt(X * X + Y * Y)
-    TH = np.arctan2(Y, X)
-
-    n = fbm(S, S, [(12, 12, 0.55), (36, 36, 0.45)], seed=3201)
-    # 中心被剑尖击穿的焦黑窟窿 (R < 0.34) + 外围崩碎法宝金玉环 (0.34..0.90)
-    hole = smoothstep(0.28, 0.40, R + (n - 0.5) * 0.14)
-    outer = 1.0 - smoothstep(0.78, 0.92, R + (n - 0.5) * 0.08)
-    ring_band = hole * outer
-
-    # 放射状崩碎漆黑裂纹 + 洞口焦炭碎屑（PIL 手绘锋利裂痕！）
-    crack_img = Image.new("L", (S, S), 0)
-    dc = ImageDraw.Draw(crack_img)
-    rng = np.random.default_rng(3232)
-    for i in range(22):
-        a = (2.0 * math.pi * i / 22.0) + rng.uniform(-0.12, 0.12)
-        rr = 0.28
-        cx, cy = S * (0.5 + 0.5 * rr * math.cos(a)), S * (0.5 + 0.5 * rr * math.sin(a))
-        cur_a = a
-        for _ in range(int(rng.integers(5, 10))):
-            cur_a += rng.normal(0.0, 0.28)
-            step = rng.uniform(16.0, 32.0)
-            nx, ny = cx + math.cos(cur_a) * step, cy + math.sin(cur_a) * step
-            dc.line([(cx, cy), (nx, ny)], fill=255, width=int(rng.choice([2, 3, 4])))
-            cx, cy = nx, ny
-    for _ in range(180):
-        a = rng.uniform(0.0, 2.0 * math.pi)
-        rr = rng.uniform(0.26, 0.52)
-        x0, y0 = S * (0.5 + 0.5 * rr * math.cos(a)), S * (0.5 + 0.5 * rr * math.sin(a))
-        r0 = rng.uniform(1.5, 4.5)
-        dc.ellipse([x0 - r0, y0 - r0, x0 + r0, y0 + r0], fill=245)
-    cracks = np.asarray(crack_img.filter(ImageFilter.GaussianBlur(0.5)), dtype=np.float32) / 255.0
-    cracks *= (1.0 - smoothstep(0.86, 0.96, R))
-
-    # 硬朗国漫古宝阵盘外框 + 同心法宝铭纹环（清晰可辨，绝不发虚！）
-    outer_rim = smoothstep(0.76, 0.80, R) * (1.0 - smoothstep(0.86, 0.90, R))
-    inner_rim = smoothstep(0.56, 0.59, R) * (1.0 - smoothstep(0.62, 0.65, R)) * hole
-    spokes = smoothstep(0.82, 0.94, np.abs(np.cos(TH * 8.0))) * ring_band * smoothstep(0.58, 0.84, R)
-    ornate = np.clip(outer_rim + inner_rim * 0.85 + spokes * 0.75, 0.0, 1.0)
-    outline_rim = smoothstep(0.86, 0.88, R) * (1.0 - smoothstep(0.90, 0.92, R))
-
-    # 淡白偏金法宝材质（渲染时通过顶点色分别染成古金法轮 / 青玉天门 / 碧蓝宝伞！）
-    rgb = np.full((S, S, 3), 245.0, dtype=np.float32)
-    rgb = np.clip(rgb + ornate[..., None] * 10.0, 0, 255)
-    char_edge = (1.0 - smoothstep(0.32, 0.48, R + (n - 0.5) * 0.10)) * hole
-    dark_mask = np.clip(np.maximum.reduce([cracks * 0.96, char_edge * 0.85, outline_rim * 0.90]), 0.0, 1.0)
-    rgb = rgb * (1.0 - dark_mask[..., None]) + np.array([12.0, 6.0, 9.0], dtype=np.float32) * dark_mask[..., None]
-
-    alpha = np.clip(np.maximum.reduce([ring_band * 0.74, ornate * 0.96, cracks * 0.94, outline_rim * 0.92]), 0.0, 1.0)
-    alpha *= (1.0 - smoothstep(0.90, 0.99, R))
-    rgba = np.concatenate([np.clip(rgb, 0, 255), (alpha * 255.0)[..., None]], axis=-1)
-    save_rgba(rgba, os.path.join(TEX_BLADE, "shatter_ward.png"))
-
-
-# =============================================================================
 # 9C. nirvana_ember_0.png & nirvana_ember_1.png — 32x32 锐利针形火星与墨烬碎片（取代粗糙像素方块！）
 # =============================================================================
 def gen_ember_particles():
@@ -1033,8 +973,7 @@ if __name__ == "__main__":
     gen_beam_flame_sheet()
     gen_mirage_rift()
     gen_mirage_sword_tip()
-    gen_shatter_ward()
     gen_ember_particles()
     gen_ink_fleck()
     gen_gui_icon()
-    print("All v3.0 guoman mirage & ink-flame textures generated successfully.")
+    print("All v3.1 guoman mirage & ink-flame textures generated successfully.")

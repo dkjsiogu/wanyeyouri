@@ -4,9 +4,11 @@ import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
+import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,7 +32,8 @@ import org.jetbrains.annotations.Nullable;
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class NirvanaTargeter {
-    public static final double LOCK_RANGE = 64.0D;
+    /** 跨 6 个区块（96 格）超远距「万业蜃楼」因果锁定！ */
+    public static final double LOCK_RANGE = 96.0D;
     private static final double MIN_DOT = Math.cos(Math.toRadians(13.0D));
 
     @Nullable
@@ -148,6 +151,9 @@ public final class NirvanaTargeter {
             if (best.getId() != lockedTargetId) {
                 lockedTargetId = best.getId();
                 lockProgress = 0.28F;
+                // 锁定瞬间播放「万业蜃楼」墨响暗钟提示音
+                player.clientLevel.playLocalSound(player.getX(), player.getY(), player.getZ(),
+                        WanYeSounds.MIRAGE_LOCK.get(), SoundSource.PLAYERS, 0.55F, 0.96F + player.getRandom().nextFloat() * 0.12F, false);
             } else {
                 lockProgress = Math.min(1.0F, lockProgress + 0.16F);
             }

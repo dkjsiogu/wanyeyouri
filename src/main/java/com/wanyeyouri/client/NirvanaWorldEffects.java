@@ -28,11 +28,11 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 「万业有日涅槃无枝」v3.0 国漫水墨×业火×万业蜃楼 世界空间战斗演出引擎。
+ * 「万业有日涅槃无枝」v3.1 国漫水墨×业火×万业蜃楼 世界空间战斗演出引擎。
  *
  * <ul>
  *   <li><b>「万业蜃楼」实时索敌锁定阵</b>：在锁定目标身侧撕开焦黑墨枝粉红雾裂隙，露出蓄势震颤的极速炽橙剑尖（1:1 上传图1）；</li>
- *   <li><b>「万业蜃楼 · 破法枭首」瞬杀演出</b>：极速炽橙剑尖自墨枝裂隙暴冲而出，洞穿三层崩碎古金/青玉/碧蓝防御法宝阵盘将敌枭首（1:1 上传图2）；</li>
+ *   <li><b>「万业蜃楼 · 极速枭首」瞬杀演出</b>：极速炽橙剑尖自墨枝裂隙暴冲而出，撕裂多道超音速水墨激波音爆环，以纯粹极速将敌瞬间枭首；</li>
  *   <li><b>「涅槃日炎柱」</b>：6 面星形交叉硬边国漫作画咆哮火浪片 + 16 枝焦黑墨枝爆裂网 + 黑墨螺旋鞭；</li>
  *   <li><b>背后「此【日】」</b>：1024×1024 血红焦墨螺旋巨日 + 22 股有机分形苍白雷枝；</li>
  *   <li><b>狂草水墨斩痕</b>：42° 立体斜切硬边水墨炽白刀弧，同步驱动玩家真人三段全身挥砍骨骼动作！</li>
@@ -46,7 +46,6 @@ public final class NirvanaWorldEffects {
     private static final ResourceLocation TEX_BEAM_SHEET = tex("beam_flame_sheet.png");
     private static final ResourceLocation TEX_MIRAGE_RIFT = tex("mirage_rift.png");
     private static final ResourceLocation TEX_MIRAGE_TIP = tex("mirage_sword_tip.png");
-    private static final ResourceLocation TEX_SHATTER_WARD = tex("shatter_ward.png");
     private static final ResourceLocation TEX_INK_FLECK = tex("ink_fleck.png");
     private static final ResourceLocation TEX_BARK = tex("charred_bark.png");
 
@@ -217,7 +216,7 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // 3. 「万业蜃楼 · 破法枭首」极速剑尖洞穿三层崩碎法宝演出
+        // 3. 「万业蜃楼 · 极速枭首」超音速剑尖撕裂水墨音爆激波环演出
         for (MirageStrikeVfx ms : MIRAGES) {
             renderMirageDecapitation(pose, buffer, camPos, ms, partial, time);
             drewAny = true;
@@ -318,14 +317,14 @@ public final class NirvanaWorldEffects {
     }
 
     // =========================================================================
-    // 0B. 「万业蜃楼 · 破法枭首」瞬杀演出（1:1 上传图2：墨枝裂隙 + 洞穿三层崩碎法宝 + 极速炽橙剑尖！）
+    // 0B. 「万业蜃楼 · 极速枭首」瞬杀演出（墨枝裂隙 + 超音速水墨音爆激波环 + 极速炽橙剑尖！）
     // =========================================================================
     private static void renderMirageDecapitation(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                                  MirageStrikeVfx ms, float partial, float time) {
         float life = (ms.age + partial) / (float) ms.maxAge;
         if (life >= 1.0F) return;
 
-        // 极速爆发：前 14% 瞬间贯通全长，随后极速残影与碎裂法宝在空中定格一瞬再崩散！
+        // 极速爆发：前 14% 瞬间贯通全长，随后极速残影与水墨音爆环在空中定格一瞬再崩散！
         float reach = easeOutQuart(Mth.clamp(life / 0.14F, 0.15F, 1.0F));
         float env = life < 0.16F ? easeOutCubic(life / 0.16F) : (1.0F - easeInQuad((life - 0.16F) / 0.84F));
         env = Mth.clamp(env, 0.0F, 1.0F);
@@ -363,34 +362,91 @@ public final class NirvanaWorldEffects {
             emitDoubleSidedQuad(barkVc, m, mid0, mid1, tip, tip, 12, 4, 8, 255);
         }
 
-        // B. 被极速剑尖一路洞穿崩碎的「三层防御法宝阵盘」（古金法轮 → 青玉天门 → 碧蓝星盾，1:1 图2！）
-        VertexConsumer wardVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_shatter_wards", TEX_SHATTER_WARD));
-        float[][] wards = {
-                // {tAlong, baseRad, r, g, b, tiltSign}
-                {0.20F, 1.85F, 255, 198,  48,  1.0F}, // 第一重：古金法宝金轮
-                {0.37F, 2.15F,  86, 224, 176, -1.0F}, // 第二重：青玉防御牌坊阵
-                {0.54F, 2.38F, 128, 206, 255,  0.8F}, // 第三重：碧蓝穹顶护法宝伞
+        // B. 纯粹超音速破空激波：「水墨×白金」后掠马赫音爆环（无多余敌方防御法宝，只留极致速度张力！）
+        // 注意：Minecraft 1.21 BufferSource 同一时刻只能构建一个非固定 RenderType，故 B1 与 B2 分批顺序提交！
+        float[][] machRings = {
+                // {tAlong, rMin, rMax, coneSweep, spinSpeed}
+                {0.22F, 0.72F, 1.95F, 0.55F,  1.0F},
+                {0.46F, 0.92F, 2.55F, 0.72F, -1.2F},
+                {0.70F, 0.58F, 1.60F, 0.46F,  1.4F},
         };
-        for (int w = 0; w < wards.length; w++) {
-            float[] wd = wards[w];
-            if (reach < wd[0] * 0.85F) continue;
-            float hitAge = Mth.clamp((life - wd[0] * 0.12F) / 0.88F, 0.0F, 1.0F);
-            float wFade = (1.0F - easeInQuad(hitAge));
-            float wRad = wd[1] * (0.85F + 0.42F * easeOutQuart(hitAge));
-            Vec3 wCenter = fwd.scale(fullLen * wd[0]);
-            // 自然 28° 立体倾角，让三层法宝在侧视与正视下均饱满立体、层层崩碎！
-            Vec3 wSide = side.scale(0.88).add(fwd.scale(0.32 * wd[5])).normalize();
-            Vec3 wUp = up.scale(0.94).add(fwd.scale(0.14 * (w == 1 ? -1.0 : 1.0))).normalize();
-            float spin = (float) Math.toRadians(w * 28.0F + hitAge * 16.0F * wd[5]);
-            float cs = Mth.cos(spin), sn = Mth.sin(spin);
-            Vec3 rx = wSide.scale(cs).add(wUp.scale(sn)).scale(wRad);
-            Vec3 uy = wSide.scale(-sn).add(wUp.scale(cs)).scale(wRad);
-            emitQuadVec(wardVc, m,
-                    wCenter.subtract(rx).subtract(uy), 0, 1,
-                    wCenter.add(rx).subtract(uy), 1, 1,
-                    wCenter.add(rx).add(uy), 1, 0,
-                    wCenter.subtract(rx).add(uy), 0, 0,
-                    (int) wd[2], (int) wd[3], (int) wd[4], (int) (242 * wFade));
+        // B1. 内层炽白×炽橙×黑边双弧马赫激波带（两段 205° 错位叠加，国漫作画锋利破空质感！）
+        VertexConsumer machArcVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_mach_arc", TEX_SLASH_ARC));
+        for (int k = 0; k < machRings.length; k++) {
+            float[] mr = machRings[k];
+            if (reach < mr[0] * 0.88F) continue;
+            float hitAge = Mth.clamp((life - mr[0] * 0.11F) / 0.89F, 0.0F, 1.0F);
+            float mFade = 1.0F - easeInQuad(hitAge);
+            if (mFade <= 0.02F) continue;
+            float exp = easeOutQuart(hitAge);
+            float rOuter = Mth.lerp(exp, mr[1], mr[2]);
+            float bandThick = (0.26F - 0.10F * hitAge) * (k == 1 ? 1.15F : 0.90F);
+            float rInner = Math.max(0.24F, rOuter - bandThick);
+            float sweep = mr[3] * (0.65F + 0.55F * exp);
+            Vec3 center = fwd.scale(fullLen * mr[0] + hitAge * 0.45F);
+            float baseSpin = k * 1.15F + hitAge * 0.85F * mr[4];
+
+            int arcAlpha = (int) (232 * mFade);
+            for (int half = 0; half < 2; half++) {
+                float aStart = baseSpin + half * (float) Math.PI;
+                float aSpan = (float) Math.toRadians(205.0);
+                final int segs = 16;
+                for (int s = 0; s < segs; s++) {
+                    float u0 = s / (float) segs;
+                    float u1 = (s + 1) / (float) segs;
+                    float a0 = aStart + u0 * aSpan;
+                    float a1 = aStart + u1 * aSpan;
+                    float w0 = 1.0F + 0.06F * Mth.sin(a0 * 3.0F + k * 2.1F);
+                    float w1 = 1.0F + 0.06F * Mth.sin(a1 * 3.0F + k * 2.1F);
+                    Vec3 d0 = radialDir(side, up, a0);
+                    Vec3 d1 = radialDir(side, up, a1);
+                    Vec3 in0 = center.add(fwd.scale(sweep * 0.35)).add(d0.scale(rInner * w0));
+                    Vec3 in1 = center.add(fwd.scale(sweep * 0.35)).add(d1.scale(rInner * w1));
+                    Vec3 out0 = center.subtract(fwd.scale(sweep * 0.65)).add(d0.scale(rOuter * w0));
+                    Vec3 out1 = center.subtract(fwd.scale(sweep * 0.65)).add(d1.scale(rOuter * w1));
+                    emitQuadVec(machArcVc, m,
+                            in0, u0, 0.08F,
+                            in1, u1, 0.08F,
+                            out1, u1, 0.92F,
+                            out0, u0, 0.92F,
+                            255, 255, 255, arcAlpha);
+                }
+            }
+        }
+
+        // B2. 外缘极细狂草漆黑墨刃音爆轮廓环（纤细锋利，拒绝厚重黑圈！）
+        VertexConsumer machInkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_mach_ink", TEX_BARK));
+        for (int k = 0; k < machRings.length; k++) {
+            float[] mr = machRings[k];
+            if (reach < mr[0] * 0.88F) continue;
+            float hitAge = Mth.clamp((life - mr[0] * 0.11F) / 0.89F, 0.0F, 1.0F);
+            float mFade = 1.0F - easeInQuad(hitAge);
+            if (mFade <= 0.02F) continue;
+            float exp = easeOutQuart(hitAge);
+            float rOuter = Mth.lerp(exp, mr[1], mr[2]);
+            float sweep = mr[3] * (0.65F + 0.55F * exp);
+            Vec3 center = fwd.scale(fullLen * mr[0] + hitAge * 0.45F);
+            float baseSpin = k * 1.15F + hitAge * 0.85F * mr[4];
+
+            int inkAlpha = (int) (182 * mFade);
+            final int inkSegs = 28;
+            float inkR0 = rOuter * 0.985F;
+            float inkR1 = rOuter * 1.042F;
+            for (int s = 0; s < inkSegs; s++) {
+                float a0 = baseSpin + (float) (2.0 * Math.PI * s / inkSegs);
+                float a1 = baseSpin + (float) (2.0 * Math.PI * (s + 1) / inkSegs);
+                float w0 = 1.0F + 0.07F * Mth.sin(a0 * 4.0F + k * 1.7F);
+                float w1 = 1.0F + 0.07F * Mth.sin(a1 * 4.0F + k * 1.7F);
+                Vec3 d0 = radialDir(side, up, a0);
+                Vec3 d1 = radialDir(side, up, a1);
+                Vec3 p0 = center.subtract(fwd.scale(sweep * 0.56)).add(d0.scale(inkR0 * w0));
+                Vec3 p1 = center.subtract(fwd.scale(sweep * 0.56)).add(d1.scale(inkR0 * w1));
+                Vec3 q1 = center.subtract(fwd.scale(sweep * 0.72)).add(d1.scale(inkR1 * w1));
+                Vec3 q0 = center.subtract(fwd.scale(sweep * 0.72)).add(d0.scale(inkR1 * w0));
+                emitQuadVec(machInkVc, m,
+                        p0, 0, 0, p1, 1, 0, q1, 1, 1, q0, 0, 1,
+                        12, 5, 8, inkAlpha);
+            }
         }
 
         // C. 6 面星形交叉「极速炽橙剑尖」贯穿残影（从裂隙根部直刺出 exitPos，快到只剩橙金剑尖！）
@@ -410,22 +466,22 @@ public final class NirvanaWorldEffects {
                     255, 255, 255, (int) (245 * env));
         }
 
-        // D. 36 颗从三层碎盾与枭首点飞溅的黑墨碎屑与法宝残渣
+        // D. 42 颗随超音速剑尖撕裂飞溅的锐利黑墨针与破空星屑
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mirage_exec_ink", TEX_INK_FLECK));
         Vec3 toCam = camPos.subtract(ms.riftPos.lerp(ms.exitPos, 0.5)).normalize();
         Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
         ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
         Vec3 iu = toCam.cross(ir).normalize();
-        for (int i = 0; i < 36; i++) {
-            float tAlong = 0.14F + 0.76F * ((i * 0.271F) % 1.0F);
+        for (int i = 0; i < 42; i++) {
+            float tAlong = 0.10F + 0.82F * ((i * 0.271F) % 1.0F);
             if (reach < tAlong) continue;
             float ang = i * 2.39996F;
-            float spread = (0.45F + 2.35F * easeOutQuart(life)) * (0.55F + 0.45F * (i % 3 == 0 ? 1.0F : 0.5F));
-            Vec3 pos = fwd.scale(fullLen * tAlong + life * 1.4F)
+            float spread = (0.38F + 2.40F * easeOutQuart(life)) * (0.52F + 0.48F * (i % 3 == 0 ? 1.0F : 0.5F));
+            Vec3 pos = fwd.scale(fullLen * tAlong + life * 1.65F)
                     .add(side.scale(Mth.cos(ang) * spread))
                     .add(up.scale(Mth.sin(ang) * spread));
             float sz = (0.045F + 0.055F * (i % 4 == 0 ? 1.0F : 0.45F)) * (1.0F - 0.5F * life);
-            emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.6F, sz * 0.75F, 10, 4, 7, (int) (230 * env));
+            emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.75F, sz * 0.72F, 10, 4, 7, (int) (235 * env));
         }
 
         pose.popPose();
