@@ -4,7 +4,9 @@ import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.registry.WanYeParticles;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
@@ -12,7 +14,9 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -32,7 +36,19 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class WanYeClient {
+    /** 地形破坏模式切换热键（默认 V，可在原版按键设置中自定义）。 */
+    public static final KeyMapping TOGGLE_TERRAIN_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_terrain",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_V,
+            "key.categories.wanyeyouri");
+
     private WanYeClient() {
+    }
+
+    @SubscribeEvent
+    public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(TOGGLE_TERRAIN_KEY);
     }
 
     @SubscribeEvent

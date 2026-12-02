@@ -18,6 +18,7 @@ public record NirvanaActionPayload(
 
     public static final byte ACTION_LEFT_SLASH = 0;
     public static final byte ACTION_MIRAGE_STRIKE = 1;
+    public static final byte ACTION_TOGGLE_TERRAIN = 2;
 
     public static final Type<NirvanaActionPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_action"));

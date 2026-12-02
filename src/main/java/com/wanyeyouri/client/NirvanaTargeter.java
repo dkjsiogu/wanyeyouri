@@ -114,10 +114,20 @@ public final class NirvanaTargeter {
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade());
         if (!holding) {
+            while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
+                // 未持刃时消耗按键队列，避免切回武器后误触发
+            }
             lockedTarget = null;
             lockedTargetId = -1;
             lockProgress = Math.max(0.0F, lockProgress - 0.25F);
             return;
+        }
+        while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
+            Vec3 eye = player.getEyePosition(1.0F);
+            Vec3 look = player.getLookAngle().normalize();
+            WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                    NirvanaActionPayload.ACTION_TOGGLE_TERRAIN, -1,
+                    eye.x, eye.y, eye.z, look.x, look.y, look.z));
         }
         updateLock(player);
     }

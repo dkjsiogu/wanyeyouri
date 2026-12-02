@@ -7,6 +7,7 @@ import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.registry.WanYeParticles;
 import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,6 +27,7 @@ import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.Tiers;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -62,9 +64,36 @@ public class NirvanaBladeItem extends SwordItem {
 
     /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），退出世界自动清理且兼容新存档 gameTime 归零。 */
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
+    private static final String TAG_NO_TERRAIN = "wanyeyouri_no_terrain";
 
     public NirvanaBladeItem(Item.Properties properties) {
         super(Tiers.NETHERITE, properties);
+    }
+
+    /** 查询该剑当前是否开启地形破坏（默认开启，写入物品 CustomData 跨存档持久保存）。 */
+    public static boolean isTerrainDamageEnabled(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return true;
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        return data == null || !data.copyTag().getBoolean(TAG_NO_TERRAIN);
+    }
+
+    /** 切换该剑的地形破坏开关，返回切换后的最新状态（true=破坏地形，false=不破坏地形）。 */
+    public static boolean toggleTerrainDamage(ItemStack stack) {
+        boolean nextEnabled = !isTerrainDamageEnabled(stack);
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+            if (nextEnabled) {
+                tag.remove(TAG_NO_TERRAIN);
+            } else {
+                tag.putBoolean(TAG_NO_TERRAIN, true);
+            }
+        });
+        return nextEnabled;
+    }
+
+    private static ItemStack heldBlade(Player player) {
+        if (player.getMainHandItem().is(WanYeItems.blade())) return player.getMainHandItem();
+        if (player.getOffhandItem().is(WanYeItems.blade())) return player.getOffhandItem();
+        return ItemStack.EMPTY;
     }
 
     /** 退出世界/关服时清空服务端静态状态，杜绝旧存档时间戳污染新存档。 */
@@ -105,7 +134,9 @@ public class NirvanaBladeItem extends SwordItem {
             if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
                 int duration = 240;
                 NirvanaDomainHandler.activateDomain(sp, duration);
-                NirvanaTerrainSculptor.scorchDomainGround(sLevel, sp.position());
+                if (isTerrainDamageEnabled(stack)) {
+                    NirvanaTerrainSculptor.scorchDomainGround(sLevel, sp.position());
+                }
                 sp.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, duration, 0, false, false));
                 sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, duration, 2, false, false));
                 sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, duration, 1, false, false));
@@ -183,14 +214,15 @@ public class NirvanaBladeItem extends SwordItem {
         }
 
         if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
+            boolean terrain = isTerrainDamageEnabled(stack);
             if (used >= SUPER_CHARGE_TICKS) {
-                fireSuperOverchargeBeam(sLevel, sp);
+                fireSuperOverchargeBeam(sLevel, sp, terrain);
                 if (!sp.isCreative()) {
                     sp.getCooldowns().addCooldown(this, 85);
                 }
             } else {
                 float power = Mth.clamp((float) used / (float) FULL_CHARGE_TICKS, 0.50F, 1.15F);
-                fireSolarBeam(sLevel, sp, power);
+                fireSolarBeam(sLevel, sp, power, terrain);
                 if (!sp.isCreative()) {
                     sp.getCooldowns().addCooldown(this, 45);
                 }
@@ -198,26 +230,41 @@ public class NirvanaBladeItem extends SwordItem {
         }
     }
 
-    /** 处理客户端发来的左键空挥重斩 / 万业蜃楼指令。 */
+    /** 处理客户端发来的左键空挥重斩 / 万业蜃楼 / 地形破坏切换指令。 */
     public static void handleActionPacket(ServerPlayer sp, NirvanaActionPayload p) {
-        if (!sp.getMainHandItem().is(WanYeItems.blade()) && !sp.getOffhandItem().is(WanYeItems.blade())) {
+        ItemStack blade = heldBlade(sp);
+        if (blade.isEmpty()) {
             return;
         }
         ServerLevel level = sp.serverLevel();
+        if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_TERRAIN) {
+            boolean enabled = toggleTerrainDamage(blade);
+            sp.inventoryMenu.broadcastChanges();
+            sp.displayClientMessage(
+                    Component.translatable(enabled ? "message.wanyeyouri.terrain_on" : "message.wanyeyouri.terrain_off")
+                            .withStyle(enabled ? ChatFormatting.GOLD : ChatFormatting.GRAY),
+                    true);
+            level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                    enabled ? SoundEvents.FIRECHARGE_USE : SoundEvents.FIRE_EXTINGUISH,
+                    SoundSource.PLAYERS, 0.28F, enabled ? 1.35F : 1.15F);
+            return;
+        }
+
         Vec3 eye = sp.getEyePosition();
         Vec3 look = new Vec3(p.lx(), p.ly(), p.lz());
         look = look.lengthSqr() < 1e-4 ? sp.getLookAngle().normalize() : look.normalize();
+        boolean terrain = isTerrainDamageEnabled(blade);
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
-            performHeavyComboSlash(level, sp, eye, look, 1.45F);
+            performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain);
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
-            performMirageStrike(level, sp, p.targetEntityId(), eye, look);
+            performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain);
         }
     }
 
-    /** 「万业蜃楼」：112 格（7 区块）索敌，火锋贯穿目标并凿穿后方 40 格山体。 */
+    /** 「万业蜃楼」：112 格（7 区块）索敌，火锋贯穿目标（开启地形破坏时凿穿后方 40 格山体）。 */
     private static void performMirageStrike(ServerLevel level, ServerPlayer player, int hintId,
-                                            Vec3 eye, Vec3 look) {
+                                            Vec3 eye, Vec3 look, boolean terrain) {
         Entity target = null;
         if (hintId >= 0) {
             Entity found = level.getEntity(hintId);
@@ -262,7 +309,9 @@ public class NirvanaBladeItem extends SwordItem {
             }
         }
 
-        NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir);
+        if (terrain) {
+            NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir);
+        }
 
         // 单点干脆火锋爆燃音效（不再双点叠加刺耳！）
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -279,7 +328,7 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     /** 普通蓄力「日炎」（加长加粗至 112 格 / 7 区块 × 宽达 27 格！）。 */
-    private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power) {
+    private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
@@ -289,7 +338,9 @@ public class NirvanaBladeItem extends SwordItem {
         Vec3 start = eye.add(look.scale(1.55)).add(right.scale(0.35)).add(0.0, -0.18, 0.0);
         Vec3 end = eye.add(look.scale(maxDist));
 
-        NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power);
+        if (terrain) {
+            NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power);
+        }
 
         double beamLen = start.distanceTo(end);
         double radius = 8.0 + 5.5 * power;
@@ -306,14 +357,16 @@ public class NirvanaBladeItem extends SwordItem {
                 power * 1.25F, 28.0F));
     }
 
-    /** 超级大蓄「涤空」：按服务器视距直扫至天际（最远 304 格 / 19 区块 × 112° 全屏视野，底穿基岩顶至天际），一眼望去彻底无物！ */
-    private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player) {
+    /** 超级大蓄「涤空」：按服务器视距直扫至天际（开启地形破坏时一眼望去彻底无物；关闭时仅歼灭实体保留地形）。 */
+    private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player, boolean terrain) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
-        double maxDist = NirvanaTerrainSculptor.carveHorizonAnnihilation(level, player.position(), look);
+        double maxDist = terrain
+                ? NirvanaTerrainSculptor.carveHorizonAnnihilation(level, player.position(), look)
+                : 240.0;
         Vec3 start = eye.add(look.scale(1.95)).add(right.scale(0.20)).add(0.0, -0.12, 0.0);
         Vec3 end = eye.add(look.scale(Math.min(maxDist, 240.0)));
 
@@ -397,7 +450,7 @@ public class NirvanaBladeItem extends SwordItem {
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                     target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(),
                     10, 0.35, 0.40, 0.35, 0.12);
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F);
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F, isTerrainDamageEnabled(stack));
         }
         return super.hurtEnemy(stack, target, attacker);
     }
@@ -405,15 +458,16 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND && sp.level() instanceof ServerLevel sLevel) {
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F);
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F, isTerrainDamageEnabled(stack));
         }
         return false;
     }
 
     /**
-     * 左键三连斩（v3.2：彻底修复切新存档 gameTime 归零导致失效的 Bug，范围扩至 72 格 / 4.5 区块爆山级！）。
+     * 左键三连斩（支持按地形破坏开关控制是否雕刻山体）。
      */
-    private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look, float scale) {
+    private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look,
+                                               float scale, boolean terrain) {
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
         long delta = now - st[1];
@@ -450,8 +504,10 @@ public class NirvanaBladeItem extends SwordItem {
             }
         }
 
-        // 2) 72 格跨区块爆山剑峡雕刻
-        NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt);
+        // 2) 开启地形破坏时雕刻 72 格跨区块爆山剑峡
+        if (terrain) {
+            NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt);
+        }
 
         // 3) 温润厚重烈焰破风音效 + 放大版 3D 水墨炽焰斩痕
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
@@ -496,6 +552,11 @@ public class NirvanaBladeItem extends SwordItem {
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.wanyeyouri.wan_ye_you_ri.desc.3")
                 .withStyle(ChatFormatting.GRAY));
+        boolean terrain = isTerrainDamageEnabled(stack);
+        tooltip.add(Component.translatable(terrain
+                        ? "item.wanyeyouri.wan_ye_you_ri.terrain_on"
+                        : "item.wanyeyouri.wan_ye_you_ri.terrain_off")
+                .withStyle(terrain ? ChatFormatting.GOLD : ChatFormatting.DARK_GRAY));
     }
 
     @Override

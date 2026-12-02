@@ -69,6 +69,7 @@ public final class WanYeArtShot {
     private static boolean standVerified;
     private static boolean frameVerified;
     private static boolean leftClickVerified;
+    private static boolean terrainToggleVerified;
     private static boolean superVoidVerified;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
@@ -412,6 +413,27 @@ public final class WanYeArtShot {
                                     ? null : server.getPlayerList().getPlayers().get(0);
                             var level = server.overworld();
                             if (sp != null) {
+                                // 先测地形破坏开关切换：默认开 → 切关后挥砍零破坏 → 切回开后正常劈山！
+                                boolean startOn = NirvanaBladeItem.isTerrainDamageEnabled(sp.getMainHandItem());
+                                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                                        NirvanaActionPayload.ACTION_TOGGLE_TERRAIN, -1, 0, 0, 0, 0, 0, 1));
+                                boolean turnedOff = !NirvanaBladeItem.isTerrainDamageEnabled(sp.getMainHandItem());
+                                NirvanaBladeItem.clearRuntimeState();
+                                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                                        NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
+                                        -15.0, 116.6, -5.5, 0.0, -0.22, 0.975));
+                                NirvanaTerrainSculptor.flushAllNow();
+                                int carvedWhenOff = 0;
+                                for (int z = 19; z <= 35; z++) {
+                                    if (level.getBlockState(new net.minecraft.core.BlockPos(-15, 108, z)).isAir()) {
+                                        carvedWhenOff++;
+                                    }
+                                }
+                                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                                        NirvanaActionPayload.ACTION_TOGGLE_TERRAIN, -1, 0, 0, 0, 0, 0, 1));
+                                boolean turnedBackOn = NirvanaBladeItem.isTerrainDamageEnabled(sp.getMainHandItem());
+                                terrainToggleVerified = startOn && turnedOff && carvedWhenOff == 0 && turnedBackOn;
+
                                 NirvanaBladeItem.clearRuntimeState();
                                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
                                         NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
@@ -604,6 +626,7 @@ public final class WanYeArtShot {
         ArtShotSupport.check(SCENARIO, "stand_equipped", standVerified, "armor stand holds blade=" + standVerified);
         ArtShotSupport.check(SCENARIO, "frame_equipped", frameVerified, "item frame holds blade=" + frameVerified);
         ArtShotSupport.check(SCENARIO, "left_click_new_world_ok", leftClickVerified, "left-click slash carved mountain after reset=" + leftClickVerified);
+        ArtShotSupport.check(SCENARIO, "terrain_toggle_mode_ok", terrainToggleVerified, "toggle OFF blocked terrain damage then ON restored=" + terrainToggleVerified);
         ArtShotSupport.check(SCENARIO, "super_overcharge_void_ok", superVoidVerified, "super overcharge wiped mountain empty=" + superVoidVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
