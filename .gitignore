@@ -3,6 +3,8 @@ build/
 # run/ 是运行目录；只保留验收证据目录
 run/*
 !run/validation-evidence/
-reference/derived/
+# 本地参考图与文档草稿不入仓库
+docs/
+reference/
 *.log
 *.bak.*

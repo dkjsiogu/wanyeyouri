@@ -7,7 +7,8 @@ modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
-description = '''${mod_description}'''
+description = '''焦木无枝，木心犹燃。若不能过此日，则无明日。
+A non-commercial fan-made Minecraft 1.21.1 NeoForge weapon mod inspired by "Sun and Moon Coincident" (《日月同错》).'''
 logoFile = "wanyeyouri.png"
 
 [[mixins]]

@@ -81,6 +81,7 @@ tasks.named('processResources', ProcessResources).configure {
             mod_description        : mod_description,
     ]
     inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
     filesMatching(['META-INF/neoforge.mods.toml']) {
         expand replaceProperties
     }
