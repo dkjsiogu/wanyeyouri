@@ -555,10 +555,11 @@ public final class NirvanaWorldEffects {
         if (life >= 1.0F) return;
 
         boolean superBeam = beam.power > 1.65F;
-        float reach = Mth.clamp(life / (superBeam ? 0.14F : 0.16F), 0.18F, 1.0F);
+        boolean horizonBeam = beam.power > 2.60F;
+        float reach = Mth.clamp(life / (horizonBeam ? 0.12F : (superBeam ? 0.14F : 0.16F)), 0.18F, 1.0F);
         float env = life < 0.18F ? (life / 0.18F) : (1.0F - (life - 0.18F) / 0.82F);
         env = Mth.clamp(env, 0.0F, 1.0F);
-        float widthMul = (superBeam ? 2.55F : (1.10F + 0.72F * beam.power)) * (0.38F + 0.85F * Mth.sqrt(env));
+        float widthMul = (horizonBeam ? 3.85F : (superBeam ? 2.55F : (1.10F + 0.72F * beam.power))) * (0.40F + 0.85F * Mth.sqrt(env));
 
         Vec3 delta = beam.end.subtract(beam.start);
         double fullLen = delta.length();
@@ -574,7 +575,7 @@ public final class NirvanaWorldEffects {
         Matrix4f m = pose.last().pose();
 
         VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
-        final int spikes = superBeam ? 22 : 16;
+        final int spikes = horizonBeam ? 26 : (superBeam ? 22 : 16);
         for (int i = 0; i < spikes; i++) {
             float a = (float) (2.0 * Math.PI * i / spikes + 0.21F * Mth.sin(i * 3.7F));
             Vec3 radial = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
@@ -598,8 +599,8 @@ public final class NirvanaWorldEffects {
         }
 
         VertexConsumer sheetVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_sakuga", TEX_BEAM_SHEET));
-        final int planes = superBeam ? 10 : 8;
-        final int segs = superBeam ? 20 : 16;
+        final int planes = horizonBeam ? 12 : (superBeam ? 10 : 8);
+        final int segs = horizonBeam ? 24 : (superBeam ? 20 : 16);
         for (int p = 0; p < planes; p++) {
             float planeAng = (float) (Math.PI * p / planes) + time * 0.035F * (p % 2 == 0 ? 1.0F : -1.0F);
             Vec3 axis = side.scale(Mth.cos(planeAng)).add(up.scale(Mth.sin(planeAng)));
@@ -629,25 +630,28 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // 超级大蓄专属：3 道沿遮天洪流向外席卷的巨型水墨×炽白马赫激波环！
+        // 超级大蓄专属：多道沿遮天洪流奔向天际的巨型水墨×炽白马赫激波环！
         if (superBeam) {
             VertexConsumer shockVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("super_beam_shock", TEX_SLASH_ARC));
-            float[] ringTs = {0.10F, 0.28F, 0.50F};
+            float[] ringTs = horizonBeam
+                    ? new float[]{0.06F, 0.16F, 0.30F, 0.48F, 0.68F}
+                    : new float[]{0.10F, 0.28F, 0.50F};
             for (int k = 0; k < ringTs.length; k++) {
                 if (reach < ringTs[k]) continue;
-                float hitAge = Mth.clamp((life - ringTs[k] * 0.14F) / 0.86F, 0.0F, 1.0F);
+                float hitAge = Mth.clamp((life - ringTs[k] * 0.12F) / 0.88F, 0.0F, 1.0F);
                 float sFade = 1.0F - easeInQuad(hitAge);
                 if (sFade <= 0.02F) continue;
                 float exp = easeOutQuart(hitAge);
-                float rOut = Mth.lerp(exp, 3.2F + k * 1.4F, 9.5F + k * 3.8F);
-                float rIn = Math.max(1.2F, rOut - 1.35F);
-                float sweep = 2.4F * (0.6F + 0.5F * exp);
-                Vec3 center = fwd.scale(fullLen * ringTs[k] + hitAge * 3.0F);
+                float rMul = horizonBeam ? 1.55F : 1.0F;
+                float rOut = Mth.lerp(exp, (3.2F + k * 1.4F) * rMul, (10.5F + k * 4.2F) * rMul);
+                float rIn = Math.max(1.2F, rOut - 1.55F * rMul);
+                float sweep = 2.8F * rMul * (0.6F + 0.5F * exp);
+                Vec3 center = fwd.scale(fullLen * ringTs[k] + hitAge * 4.0F);
                 int al = (int) (225 * sFade);
                 for (int half = 0; half < 2; half++) {
                     float aStart = k * 1.2F + hitAge * 0.65F + half * (float) Math.PI;
                     float aSpan = (float) Math.toRadians(205.0);
-                    final int rSegs = 18;
+                    final int rSegs = 20;
                     for (int s = 0; s < rSegs; s++) {
                         float u0 = s / (float) rSegs, u1 = (s + 1) / (float) rSegs;
                         float a0 = aStart + u0 * aSpan, a1 = aStart + u1 * aSpan;
@@ -664,7 +668,7 @@ public final class NirvanaWorldEffects {
         }
 
         VertexConsumer inkRibbonVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_ink_whips", TEX_BARK));
-        final int whips = superBeam ? 5 : 3;
+        final int whips = horizonBeam ? 7 : (superBeam ? 5 : 3);
         for (int k = 0; k < whips; k++) {
             float baseAng = (float) (2.0 * Math.PI * k / whips) + time * 0.35F;
             int rSegs = 14;

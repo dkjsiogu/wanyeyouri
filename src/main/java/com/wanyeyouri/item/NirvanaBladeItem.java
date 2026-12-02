@@ -306,31 +306,62 @@ public class NirvanaBladeItem extends SwordItem {
                 power * 1.25F, 28.0F));
     }
 
-    /** 超级大蓄「涤空」：纵深 148 格（9.25 区块）× 横宽 48 格，直接将前方整片山峦彻底打空！ */
+    /** 超级大蓄「涤空」：按服务器视距直扫至天际（最远 304 格 / 19 区块 × 112° 全屏视野，底穿基岩顶至天际），一眼望去彻底无物！ */
     private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
-        double maxDist = 148.0; // 横跨 9+ 个区块！
-        Vec3 start = eye.add(look.scale(1.85)).add(right.scale(0.25)).add(0.0, -0.15, 0.0);
-        Vec3 end = eye.add(look.scale(maxDist));
+        double maxDist = NirvanaTerrainSculptor.carveHorizonAnnihilation(level, player.position(), look);
+        Vec3 start = eye.add(look.scale(1.95)).add(right.scale(0.20)).add(0.0, -0.12, 0.0);
+        Vec3 end = eye.add(look.scale(Math.min(maxDist, 240.0)));
 
-        NirvanaTerrainSculptor.carveAnnihilationVoid(level, start, end);
-
-        double beamLen = start.distanceTo(end);
-        sweepBeamDamage(level, player, start, end, look, beamLen, 24.0, 666.0F, 3.2, 3);
+        // 清空整个前向视距扇面内的全部敌对/普通生物与掉落物，不留半点浮空杂物
+        wipeHorizonEntities(level, player, player.position(), look, maxDist);
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                WanYeSounds.SOLAR_OVERCHARGE.get(), SoundSource.PLAYERS, 1.45F, 0.94F);
+                WanYeSounds.SOLAR_OVERCHARGE.get(), SoundSource.PLAYERS, 1.45F, 0.92F);
 
-        // power = 2.4F 触发客户端「超级大蓄遮天洪流」巨型双层作画视觉与马赫音爆环！
+        // power = 3.2F 触发客户端「视距涤空」五环遮天洪流特效！
         WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
-                2.4F, 40.0F));
+                3.2F, 46.0F));
+    }
+
+    private static void wipeHorizonEntities(ServerLevel level, ServerPlayer caster, Vec3 feet, Vec3 look, double maxDist) {
+        boolean verticalMode = Math.abs(look.y) >= 0.78;
+        double hLen = Math.hypot(look.x, look.z);
+        double fx = verticalMode ? 0.0 : look.x / Math.max(1e-5, hLen);
+        double fz = verticalMode ? 1.0 : look.z / Math.max(1e-5, hLen);
+        double rx = -fz, rz = fx;
+
+        double bound = Math.min(maxDist, 260.0);
+        AABB bigBox = new AABB(
+                feet.x - bound, level.getMinBuildHeight(), feet.z - bound,
+                feet.x + bound, level.getMaxBuildHeight(), feet.z + bound);
+        for (Entity e : level.getEntities(caster, bigBox, ent -> ent != caster && ent.isAlive())) {
+            if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
+            double vx = e.getX() - feet.x;
+            double vz = e.getZ() - feet.z;
+            boolean inside;
+            if (verticalMode) {
+                inside = Math.hypot(vx, vz) <= 58.0;
+            } else {
+                double along = vx * fx + vz * fz;
+                double lat = Math.abs(vx * rx + vz * rz);
+                inside = along >= 5.0 && along <= maxDist && lat <= (36.0 + along * 1.68);
+            }
+            if (!inside) continue;
+            if (e instanceof LivingEntity living) {
+                NirvanaCausalEngine.executeMirageDecapitation(level, caster, living);
+            } else if (e instanceof net.minecraft.world.entity.item.ItemEntity
+                    || e instanceof net.minecraft.world.entity.item.FallingBlockEntity) {
+                e.discard();
+            }
+        }
     }
 
     private static void sweepBeamDamage(ServerLevel level, ServerPlayer player, Vec3 start, Vec3 end,
