@@ -118,9 +118,9 @@ public final class NirvanaBladeMesh {
     // 1. 一体化连续燃烧巨刃主干
     // =========================================================================
     private static void renderMainTrunk(VertexConsumer vc, Matrix4f m, boolean outline) {
-        final float yMin = -4.2F;
+        final float yMin = -6.6F;
         final float yMax = 32.4F;
-        final int rings = outline ? 40 : 60;
+        final int rings = outline ? 44 : 64;
         final int sides = 18;
         final float endY = outline ? 23.8F : yMax;
 
@@ -172,8 +172,8 @@ public final class NirvanaBladeMesh {
         }
 
         for (int r = 0; r < rings; r++) {
-            float v0 = Mth.clamp(1.0F - (ys[r] - yMin) / (30.2F - yMin), 0.005F, 0.995F);
-            float v1 = Mth.clamp(1.0F - (ys[r + 1] - yMin) / (30.2F - yMin), 0.005F, 0.995F);
+            float v0 = Mth.clamp(1.0F - (Math.max(-4.2F, ys[r]) + 4.2F) / (30.2F + 4.2F), 0.005F, 0.995F);
+            float v1 = Mth.clamp(1.0F - (Math.max(-4.2F, ys[r + 1]) + 4.2F) / (30.2F + 4.2F), 0.005F, 0.995F);
             float selfLit0 = smoothstep(4.5F, 19.5F, ys[r]);
             float selfLit1 = smoothstep(4.5F, 19.5F, ys[r + 1]);
 
@@ -280,9 +280,9 @@ public final class NirvanaBladeMesh {
     private static float[] trunkProfile(float y) {
         float rx, rz;
         if (y < 2.6F) {
-            float t = (y + 4.2F) / 6.8F;
-            rx = Mth.lerp(t, 0.78F, 0.92F) + 0.05F * Mth.sin(y * 1.6F);
-            rz = Mth.lerp(t, 0.74F, 0.88F);
+            float t = Mth.clamp((y + 6.6F) / 9.2F, 0.0F, 1.0F);
+            rx = Mth.lerp(t, 0.72F, 0.92F) + 0.05F * Mth.sin(y * 1.6F);
+            rz = Mth.lerp(t, 0.68F, 0.88F);
         } else if (y < 7.0F) {
             float t = smoothstep(2.6F, 7.0F, y);
             rx = Mth.lerp(t, 0.92F, 1.94F);
@@ -363,7 +363,7 @@ public final class NirvanaBladeMesh {
         };
         for (int i = 0; i < roots.length; i++) {
             float[] r = roots[i];
-            float y0 = -3.65F;
+            float y0 = -6.05F;
             float[][] pts = {
                     {r[0], y0, r[1]},
                     {r[0] + r[2] * 0.42F, y0 - r[4] * 0.36F, r[1] + r[3] * 0.42F},
