@@ -8,3 +8,6 @@ docs/
 reference/
 *.log
 *.bak.*
+
+__pycache__/
+*.pyc

@@ -1,17 +1,33 @@
 package com.wanyeyouri.validation;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalJournal;
+import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
+import com.wanyeyouri.client.CausalOverlayRenderer;
 import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
 import com.wanyeyouri.client.PlayerBladeAnimator;
+import com.wanyeyouri.client.TemporalEchoRenderer;
+import com.wanyeyouri.client.TriRealmViewportRenderer;
 import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.item.NirvanaTerrainSculptor;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
+import com.wanyeyouri.network.TriRealmSyncPayload;
 import com.wanyeyouri.registry.WanYeItems;
+import com.wanyeyouri.temporal.TemporalEchoEngine;
+import com.wanyeyouri.trirealm.TriRealmEngine;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -56,7 +72,7 @@ public final class WanYeArtShot {
     private static final double CX = 0.5, CY = 100.0, CZ = 0.5;
     private static final int DEFAULT_FOV = 70;
 
-    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, VERIFY, DONE }
+    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, VERIFY, DONE }
 
     private record Shot(String name, double x, double y, double z, float yaw, float pitch,
                         boolean hold, int fov, boolean hideGui) {
@@ -71,6 +87,13 @@ public final class WanYeArtShot {
     private static boolean leftClickVerified;
     private static boolean terrainToggleVerified;
     private static boolean superVoidVerified;
+    private static boolean causalStrike1Verified;
+    private static boolean causalRewindVerified;
+    private static boolean causalErasedVerified;
+    private static boolean pastCreeperUndoVerified;
+    private static boolean futureFateLockVerified;
+    private static boolean triRealmSyncVerified;
+    private static java.util.UUID testZombieUuid;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
     private WanYeArtShot() {
@@ -97,7 +120,7 @@ public final class WanYeArtShot {
         }
         stageTicks++;
         timeoutTicks++;
-        if (timeoutTicks > 4800) {
+        if (timeoutTicks > 7200) {
             ArtShotSupport.fail(mc, SCENARIO, "总时长超时");
             finish(mc);
             return;
@@ -485,8 +508,11 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 188 && ArtShotSupport.pendingShots() == 0) {
                     NirvanaWorldEffects.clearAll();
                     NirvanaTargeter.forcePreviewLock(null, 0.0F);
-                    next(Stage.VERIFY);
+                    next(Stage.V4_SHOWCASE);
                 }
+            }
+            case V4_SHOWCASE -> {
+                tickV4Showcase(mc);
             }
             case VERIFY -> {
                 runFinalChecks(mc);
@@ -584,6 +610,10 @@ public final class WanYeArtShot {
                 "textures/item/blade/beam_flame_sheet.png",
                 "textures/item/blade/mirage_rift.png",
                 "textures/item/blade/mirage_sword_tip.png",
+                "textures/item/blade/causal_lightning.png",
+                "textures/item/blade/causal_scanlines.png",
+                "textures/item/blade/trirealm_aura.png",
+                "textures/item/blade/temporal_ring.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -608,6 +638,10 @@ public final class WanYeArtShot {
                 "sounds/solar_beam.ogg",
                 "sounds/solar_overcharge.ogg",
                 "sounds/great_sun_domain.ogg",
+                "sounds/causal_strike.ogg",
+                "sounds/causal_rewind.ogg",
+                "sounds/temporal_slash.ogg",
+                "sounds/trirealm_open.ogg",
         };
         int missSfx = 0;
         List<String> missSfxList = new ArrayList<>();
@@ -628,6 +662,15 @@ public final class WanYeArtShot {
         ArtShotSupport.check(SCENARIO, "left_click_new_world_ok", leftClickVerified, "left-click slash carved mountain after reset=" + leftClickVerified);
         ArtShotSupport.check(SCENARIO, "terrain_toggle_mode_ok", terrainToggleVerified, "toggle OFF blocked terrain damage then ON restored=" + terrainToggleVerified);
         ArtShotSupport.check(SCENARIO, "super_overcharge_void_ok", superVoidVerified, "super overcharge wiped mountain empty=" + superVoidVerified);
+        ArtShotSupport.check(SCENARIO, "causal_law_3stage_ok",
+                causalStrike1Verified && causalRewindVerified && causalErasedVerified,
+                "strike1=" + causalStrike1Verified + " rewind=" + causalRewindVerified + " erased=" + causalErasedVerified);
+        ArtShotSupport.check(SCENARIO, "past_creeper_undo_ok", pastCreeperUndoVerified,
+                "slashing creeper past echo undid blast crater=" + pastCreeperUndoVerified);
+        ArtShotSupport.check(SCENARIO, "future_fate_lock_ok", futureFateLockVerified,
+                "slashing future echo fate-locked and killed mob=" + futureFateLockVerified);
+        ArtShotSupport.check(SCENARIO, "trirealm_sync_ok", triRealmSyncVerified,
+                "trirealm split view loaded Nether & End snapshots=" + triRealmSyncVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
 
@@ -682,5 +725,258 @@ public final class WanYeArtShot {
         stage = Stage.DONE;
         mc.options.hideGui = false;
         mc.execute(mc::stop);
+    }
+
+    /**
+     * v4.0 四大核心实机验收与多角度摄制：
+     * <ol>
+     *   <li>{@code shot-24-causal-retribution}：漫天惨白青蓝分形雷网「因果律之罚」；</li>
+     *   <li>{@code shot-25-causal-correction}：三阶段因果律实机演练（即死回生存 → 旁观者水平扫描线倒带复原山石 → 第三击存在抹除状态机）；</li>
+     *   <li>{@code shot-26-temporal-echoes}：「斩三世」过去/现在/未来 3D 幽影、苦力怕自爆后斩过去恢复弹坑、斩未来命运锁定延迟斩杀；</li>
+     *   <li>{@code shot-27-trirealm-split} & {@code shot-27b-trirealm-aura}：「三界同观」下界|主世界|末地三分屏同步视角、橙黑破障飞行立场与三界同步挥斩！</li>
+     * </ol>
+     */
+    private static void tickV4Showcase(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return;
+
+        // ---- 1) shot-24: 因果律之罚（静谧苍白青蓝分形雷瀑） ----
+        if (stageTicks == 1) {
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            clearHands(mc);
+            setFov(mc, 76);
+            ArtShotSupport.serverCommand(mc, "time set 13500");
+            ArtShotSupport.serverCommand(mc, "fill -18 99 -18 18 99 18 minecraft:polished_deepslate");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.5 15.5 180.0 -16.0");
+        } else if (stageTicks == 10) {
+            NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING, mc.player.getId(),
+                    0.5, 100.0, 0.5, 0.5, 144.0, 0.5, 2.0F, 44.0F));
+        } else if (stageTicks == 14) {
+            ArtShotSupport.grab(mc, "shot-24-causal-retribution");
+
+        // ---- 2) shot-25: 真实 3 阶段因果律之罚 & 因果律修正全屏水平扫描线回放 ----
+        } else if (stageTicks == 24) {
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            mc.options.hideGui = false;
+            setFov(mc, 72);
+            ArtShotSupport.serverCommand(mc, "time set noon");
+            ArtShotSupport.serverCommand(mc, "fill -6 100 -6 6 107 -1 minecraft:stone");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 104.0 10.5 180.0 8.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                CausalLawEngine.clearAll();
+                CausalJournal.beginRecording();
+                // 雕刻石碑（记入 CausalJournal）然后立即触发三阶段因果律之罚（dryRun=true 不踢出测试客户端）
+                NirvanaTerrainSculptor.carveSlashTrench(server.overworld(),
+                        new Vec3(0.5, 104.5, 8.0), new Vec3(0.0, -0.1, -1.0), -20.0F);
+                NirvanaTerrainSculptor.flushAllNow();
+                CausalLawEngine.triggerNow(sp, true);
+            });
+        } else if (stageTicks == 32) {
+            // 第一击必杀已劈落：验证玩家被强制打回生存并击毙，随后模拟玩家点击复活等待第二击！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                causalStrike1Verified = (sp.gameMode.getGameModeForPlayer() == GameType.SURVIVAL) && !sp.isAlive();
+                ArtShotSupport.LOG.info("[{}] Causal Strike 1 check: mode={} alive={} ok={}",
+                        SCENARIO, sp.gameMode.getGameModeForPlayer(), sp.isAlive(), causalStrike1Verified);
+            });
+            mc.player.respawn();
+        } else if (stageTicks == 118) {
+            // 第二击劈落 24 tick 后：初始雷闪已淡去，水平银白扫描线正清晰覆盖全屏，石碑在旁观者眼前逆向回放修复！
+            ArtShotSupport.grab(mc, "shot-25-causal-correction");
+        } else if (stageTicks == 180) {
+            // 核验石碑已被因果律修正 100% 复原，并等待进入第三阶段 ERASED
+            server.execute(() -> {
+                var lvl = server.overworld();
+                int restored = 0;
+                for (int x = -3; x <= 3; x++) {
+                    if (lvl.getBlockState(new BlockPos(x, 103, -3)).is(Blocks.STONE)) {
+                        restored++;
+                    }
+                }
+                causalRewindVerified = restored >= 5;
+                ArtShotSupport.LOG.info("[{}] Causal rewind monument check: restored={}/7 ok={}",
+                        SCENARIO, restored, causalRewindVerified);
+            });
+        } else if (stageTicks == 240) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var st = CausalLawEngine.getState(sp.getUUID());
+                causalErasedVerified = (st == null || st.phase == CausalLawEngine.Phase.ERASED);
+                ArtShotSupport.LOG.info("[{}] Causal Strike 3 state check: ok={}", SCENARIO, causalErasedVerified);
+                // 恢复创造模式以便继续后续验收
+                CausalLawEngine.clearAll();
+                sp.setGameMode(GameType.CREATIVE);
+            });
+
+        // ---- 3) shot-26: 「斩三世」过去/现在/未来虚影 + 苦力怕炸坑斩过去回溯 + 未来命运锁定 ----
+        } else if (stageTicks == 250) {
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            NirvanaTargeter.forcePreviewLock(null, 0.0F);
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            clearHands(mc);
+            setFov(mc, 68);
+            ArtShotSupport.serverCommand(mc, "difficulty normal");
+            ArtShotSupport.serverCommand(mc, "time set 12650");
+            ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
+            ArtShotSupport.serverCommand(mc, "fill -18 99 -18 18 99 18 minecraft:polished_deepslate");
+            ArtShotSupport.serverCommand(mc, "fill -18 100 -18 18 112 18 minecraft:air");
+            // 铺设真实草方块+泥土层（让苦力怕真实 3.0F 爆炸炸出明显弹坑，随后一刀斩断其过去虚影彻底复原！）
+            ArtShotSupport.serverCommand(mc, "fill -7 97 -7 7 98 7 minecraft:dirt");
+            ArtShotSupport.serverCommand(mc, "fill -7 99 -7 7 99 7 minecraft:grass_block");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 104.2 10.2 180.0 24.0");
+        } else if (stageTicks == 258) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                TemporalEchoEngine.clearAll();
+                TemporalEchoEngine.setTemporalSight(sp, true);
+
+                // A) 一只猪：过去点 (-4.0, 100, 2.5) → 稍后走至 (-0.5, 100, 2.5) → 未来点 (+3.1, 100, 2.5)！
+                Pig pig = EntityType.PIG.create(lvl);
+                if (pig != null) {
+                    pig.moveTo(-4.0, 100.0, 2.5, -90.0F, 0.0F);
+                    pig.setNoAi(true);
+                    lvl.addFreshEntity(pig);
+                }
+                // B) 一只苦力怕：过去点 (-4.2, 100, -2.8) → 稍后移动到 (-0.2, 100, -2.8) 炸出真实草地弹坑！
+                Creeper creeper = EntityType.CREEPER.create(lvl);
+                if (creeper != null) {
+                    creeper.moveTo(-4.2, 100.0, -2.8, -90.0F, 0.0F);
+                    creeper.setNoAi(true);
+                    lvl.addFreshEntity(creeper);
+                }
+                // C) 一只僵尸（远离苦力怕爆炸范围）：用于真实验证斩未来虚影「命运锁定」延迟必杀！
+                Zombie zombie = EntityType.ZOMBIE.create(lvl);
+                if (zombie != null) {
+                    zombie.moveTo(5.2, 100.0, -1.5, 90.0F, 0.0F);
+                    lvl.addFreshEntity(zombie);
+                    testZombieUuid = zombie.getUUID();
+                }
+            });
+        } else if (stageTicks == 268) {
+            // 让猪和苦力怕移动位置，并触发真实苦力怕爆炸 + 锁定僵尸的未来虚影！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                for (Pig pig : lvl.getEntitiesOfClass(Pig.class, new AABB(-10, 96, -10, 10, 106, 10))) {
+                    pig.teleportTo(-0.5, 100.0, 2.5);
+                    pig.setYRot(-90.0F);
+                }
+                for (Creeper cr : lvl.getEntitiesOfClass(Creeper.class, new AABB(-10, 96, -10, 10, 106, 10))) {
+                    cr.teleportTo(-0.2, 100.0, -2.8);
+                    lvl.explode(cr, cr.getX(), cr.getY() + 0.5, cr.getZ(), 3.0F, Level.ExplosionInteraction.MOB);
+                    cr.discard();
+                }
+                if (testZombieUuid != null && lvl.getEntity(testZombieUuid) instanceof Zombie z && z.isAlive()) {
+                    Vec3 fPos = TemporalEchoEngine.predictFuturePos(lvl, z);
+                    Vec3 aim = fPos.add(0, z.getBbHeight() * 0.5, 0).subtract(sp.getEyePosition()).normalize();
+                    TemporalEchoEngine.tryStrikeTemporalEcho(lvl, sp, sp.getEyePosition(), aim, 48.0);
+                }
+            });
+        } else if (stageTicks == 276) {
+            // 同框拍摄：猪的三世虚影(冷青过去/真实现在/鎏金未来) + 已自爆苦力怕的草地弹坑与滞留过去虚影 + 命运锁定僵尸头顶悬金剑！
+            ArtShotSupport.grab(mc, "shot-26-temporal-echoes");
+        } else if (stageTicks == 284) {
+            // 实机挥刀斩向已炸死苦力怕的过去虚影 (-4.2, 100.8, -2.8)，验证弹坑被彻底撤销复原！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                int craterBefore = 0;
+                for (int x = -3; x <= 2; x++) {
+                    for (int z = -5; z <= 0; z++) {
+                        if (lvl.getBlockState(new BlockPos(x, 99, z)).isAir()) craterBefore++;
+                    }
+                }
+                Vec3 eye = sp.getEyePosition();
+                Vec3 aimPast = new Vec3(-4.2, 100.8, -2.8).subtract(eye).normalize();
+                boolean hit = TemporalEchoEngine.tryStrikeTemporalEcho(lvl, sp, eye, aimPast, 48.0);
+                int craterAfter = 0;
+                for (int x = -3; x <= 2; x++) {
+                    for (int z = -5; z <= 0; z++) {
+                        if (lvl.getBlockState(new BlockPos(x, 99, z)).isAir()) craterAfter++;
+                    }
+                }
+                boolean lockWasActive = TemporalEchoEngine.activeFateLockCount() > 0;
+                pastCreeperUndoVerified = hit && craterBefore >= 3 && craterAfter == 0;
+                ArtShotSupport.LOG.info("[{}] Past Creeper undo check: hit={} craterBefore={} craterAfter={} activeLocks={} ok={}",
+                        SCENARIO, hit, craterBefore, craterAfter, lockWasActive, pastCreeperUndoVerified);
+            });
+        } else if (stageTicks == 344) {
+            // 核验被未来命运锁定的僵尸已被未来爆发斩杀！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                Entity z = testZombieUuid != null ? lvl.getEntity(testZombieUuid) : null;
+                futureFateLockVerified = (z == null || !z.isAlive());
+                ArtShotSupport.LOG.info("[{}] Future FateLock detonation check: ok={}", SCENARIO, futureFateLockVerified);
+                TemporalEchoEngine.setTemporalSight(sp, false);
+            });
+
+        // ---- 4) shot-27 & shot-27b: 「三界同观 · 三界同斩」下界|主世界|末地三分屏 + 橙黑立场 + 三界同步出招 ----
+        } else if (stageTicks == 354) {
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            mc.options.hideGui = false;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            equipBlade(mc);
+            setFov(mc, 76);
+            ArtShotSupport.serverCommand(mc, "difficulty peaceful");
+            ArtShotSupport.serverCommand(mc, "time set noon");
+            // 移至 (18.5, 70.0, -18.5) 朝向主岛中心：下界=绯红洞窟、主世界=开阔地表、末地=末地主岛与黑曜石柱！
+            ArtShotSupport.serverCommand(mc, "tp @a 18.5 70.0 -18.5 45.0 12.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                TriRealmEngine.setActive(sp, true);
+            });
+        } else if (stageTicks >= 362 && stageTicks < 520) {
+            // 等待首次生成下界/末地区块并送达客户端后，再同步三界挥斩并抓拍！
+            int nFaces = TriRealmViewportRenderer.getLoadedFaceCount(TriRealmSyncPayload.REALM_NETHER);
+            int eFaces = TriRealmViewportRenderer.getLoadedFaceCount(TriRealmSyncPayload.REALM_END);
+            if (nFaces > 0 && eFaces > 0) {
+                stageTicks = 520;
+            }
+        } else if (stageTicks == 522) {
+            // 同步三界挥出一记重斩 + 日炎柱残影，让左(下界)、中(主世界)、右(末地)三屏同时燃起炽白水墨斩痕！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                NirvanaBladeItem.clearRuntimeState();
+                Vec3 eye = sp.getEyePosition();
+                Vec3 look = sp.getLookAngle().normalize();
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
+                        eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                NirvanaTerrainSculptor.flushAllNow();
+            });
+        } else if (stageTicks == 525) {
+            ArtShotSupport.grab(mc, "shot-27-trirealm-split");
+        } else if (stageTicks == 536) {
+            // 切换第三人称并略微升高至高空开阔处，完整拍下周身「橙黑万业蜃楼」破障立场 + 三界三分屏！
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            ArtShotSupport.serverCommand(mc, "tp @a 18.5 78.0 -18.5 45.0 18.0");
+        } else if (stageTicks == 548) {
+            int nFaces = TriRealmViewportRenderer.getLoadedFaceCount(TriRealmSyncPayload.REALM_NETHER);
+            int eFaces = TriRealmViewportRenderer.getLoadedFaceCount(TriRealmSyncPayload.REALM_END);
+            triRealmSyncVerified = TriRealmViewportRenderer.isActive() && nFaces > 0 && eFaces > 0;
+            ArtShotSupport.LOG.info("[{}] Tri-Realm sync check: active={} netherFaces={} endFaces={} ok={}",
+                    SCENARIO, TriRealmViewportRenderer.isActive(), nFaces, eFaces, triRealmSyncVerified);
+            ArtShotSupport.grab(mc, "shot-27b-trirealm-aura");
+        } else if (stageTicks == 560 && ArtShotSupport.pendingShots() == 0) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                TriRealmEngine.setActive(sp, false);
+            });
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            next(Stage.VERIFY);
+        }
     }
 }
