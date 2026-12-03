@@ -7,7 +7,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * 客户端 → 服务端发送的「万业有日涅槃无枝」战斗指令包（空挥重斩 / 万业蜃楼锁定破法枭首）。
+ * 客户端 → 服务端发送的「万业有日涅槃无枝」战斗与剑境指令包。
  */
 public record NirvanaActionPayload(
         byte actionType,
@@ -19,8 +19,14 @@ public record NirvanaActionPayload(
     public static final byte ACTION_LEFT_SLASH = 0;
     public static final byte ACTION_MIRAGE_STRIKE = 1;
     public static final byte ACTION_TOGGLE_TERRAIN = 2;
-    public static final byte ACTION_TOGGLE_TEMPORAL = 3;
+    /** 切换剑境：现世（斩现在）⇄ 溯往（斩过去）。 */
+    public static final byte ACTION_TOGGLE_PAST_MODE = 3;
+    /** 开关「三界同观 · 三界同斩」三分屏。 */
     public static final byte ACTION_TOGGLE_TRIREALM = 4;
+    /** 鼠标点击三界分屏中的某一界，直接跃迁至该真实维度（targetEntityId = REALM_NETHER / OVERWORLD / END）。 */
+    public static final byte ACTION_TRIREALM_LEAP = 5;
+    /** 显式设置剑境模式（targetEntityId: 0=现世, 1=溯往）。 */
+    public static final byte ACTION_SET_PAST_MODE = 6;
 
     public static final Type<NirvanaActionPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_action"));

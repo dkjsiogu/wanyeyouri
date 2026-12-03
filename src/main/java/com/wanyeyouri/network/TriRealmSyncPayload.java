@@ -10,17 +10,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 服务端 → 客户端流式同步的「三界同观」维度真实体素与生灵快照包（RLE 压缩，每包仅 1~5KB）。
+ * 服务端 → 客户端流式同步的「三界同观」沉浸式传送门级维度快照包（RLE 压缩，49×29×49 深邃视景！）。
  *
- * <ul>
- *   <li>{@code realm = -1}：关闭三界同观分屏；</li>
- *   <li>{@code realm = 0}：下界（左屏 1/3）；</li>
- *   <li>{@code realm = 1}：主世界（当玩家身处非主世界时使用）；</li>
- *   <li>{@code realm = 2}：末地（右屏 1/3）。</li>
- * </ul>
+ * <p>携带精确锚点偏移 {@code (camOffsetX, camOffsetY, camOffsetZ)}，让下界开阔熔岩洞窟与
+ * 末地传送门主岛（含黑曜石柱、末影水晶、末影龙）与玩家当前移动/转头 1:1 丝滑联动，
+ * 且鼠标点击对应分屏即可直接跃迁至画面所见的真实维度坐标！</p>
  */
 public record TriRealmSyncPayload(
         byte realm,
+        double camOffsetX, double camOffsetY, double camOffsetZ,
         int originX, int originY, int originZ,
         int sizeX, int sizeY, int sizeZ,
         int[] palette,
@@ -51,6 +49,9 @@ public record TriRealmSyncPayload(
     private static void encode(FriendlyByteBuf buf, TriRealmSyncPayload p) {
         buf.writeByte(p.realm);
         if (p.realm == REALM_DISABLE) return;
+        buf.writeDouble(p.camOffsetX);
+        buf.writeDouble(p.camOffsetY);
+        buf.writeDouble(p.camOffsetZ);
         buf.writeVarInt(p.originX);
         buf.writeVarInt(p.originY);
         buf.writeVarInt(p.originZ);
@@ -81,22 +82,25 @@ public record TriRealmSyncPayload(
     private static TriRealmSyncPayload decode(FriendlyByteBuf buf) {
         byte realm = buf.readByte();
         if (realm == REALM_DISABLE) {
-            return new TriRealmSyncPayload(REALM_DISABLE, 0, 0, 0, 0, 0, 0,
+            return new TriRealmSyncPayload(REALM_DISABLE, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     new int[0], new int[0], List.of());
         }
+        double offX = buf.readDouble();
+        double offY = buf.readDouble();
+        double offZ = buf.readDouble();
         int ox = buf.readVarInt();
         int oy = buf.readVarInt();
         int oz = buf.readVarInt();
-        int sx = Math.min(48, buf.readVarInt());
-        int sy = Math.min(36, buf.readVarInt());
-        int sz = Math.min(48, buf.readVarInt());
+        int sx = Math.min(64, buf.readVarInt());
+        int sy = Math.min(44, buf.readVarInt());
+        int sz = Math.min(64, buf.readVarInt());
 
         int pLen = Math.min(2048, buf.readVarInt());
         int[] palette = new int[pLen];
         for (int i = 0; i < pLen; i++) {
             palette[i] = buf.readVarInt();
         }
-        int rLen = Math.min(131072, buf.readVarInt());
+        int rLen = Math.min(262144, buf.readVarInt());
         int[] rle = new int[rLen];
         for (int i = 0; i < rLen; i++) {
             rle[i] = buf.readVarInt();
@@ -110,7 +114,7 @@ public record TriRealmSyncPayload(
                     buf.readFloat(), buf.readFloat(), buf.readFloat()
             ));
         }
-        return new TriRealmSyncPayload(realm, ox, oy, oz, sx, sy, sz, palette, rle, entities);
+        return new TriRealmSyncPayload(realm, offX, offY, offZ, ox, oy, oz, sx, sy, sz, palette, rle, entities);
     }
 
     @Override

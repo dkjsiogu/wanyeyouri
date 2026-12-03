@@ -1,0 +1,61 @@
+package com.wanyeyouri.client;
+
+import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.NirvanaBladeItem;
+import com.wanyeyouri.registry.WanYeItems;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+
+/**
+ * 极简右下角「剑境」水墨铭牌（仅持刃时浮现：现世炽金 / 溯往冰青 + 单键 R 提示，克制不挡视野）。
+ */
+@EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
+public final class BladeModeHudRenderer {
+    private BladeModeHudRenderer() {
+    }
+
+    @SubscribeEvent
+    public static void onRenderGuiPost(RenderGuiEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.options.hideGui) return;
+        if (mc.screen instanceof BladeWheelScreen) return;
+
+        ItemStack held = mc.player.getMainHandItem().is(WanYeItems.blade())
+                ? mc.player.getMainHandItem()
+                : (mc.player.getOffhandItem().is(WanYeItems.blade()) ? mc.player.getOffhandItem() : ItemStack.EMPTY);
+        if (held.isEmpty()) return;
+
+        boolean pastOn = TemporalEchoRenderer.isPastModeEnabled();
+        boolean terrainOn = NirvanaBladeItem.isTerrainDamageEnabled(held);
+        boolean triOn = TriRealmViewportRenderer.isActive();
+
+        GuiGraphics gg = event.getGuiGraphics();
+        int w = gg.guiWidth();
+        int h = gg.guiHeight();
+
+        Component title = Component.translatable(pastOn ? "hud.wanyeyouri.badge_past" : "hud.wanyeyouri.badge_present");
+        Component sub = Component.translatable("hud.wanyeyouri.badge_status",
+                Component.translatable(terrainOn ? "hud.wanyeyouri.state_on" : "hud.wanyeyouri.state_off"),
+                Component.translatable(triOn ? "hud.wanyeyouri.state_on" : "hud.wanyeyouri.state_off"));
+
+        int boxW = Math.max(mc.font.width(title), mc.font.width(sub)) + 16;
+        int x1 = w - 10;
+        int x0 = x1 - boxW;
+        int y1 = h - 10;
+        int y0 = y1 - 26;
+
+        int accent = pastOn ? 0xEE74E8FF : 0xEEFF9A34;
+        gg.fill(x0, y0, x1, y1, 0x990A0508);
+        gg.fill(x0, y0, x0 + 2, y1, accent);
+        gg.fill(x0, y1 - 1, x1, y1, (accent & 0x00FFFFFF) | 0x77000000);
+
+        gg.drawString(mc.font, title, x0 + 8, y0 + 4, pastOn ? 0xFF8CEEFF : 0xFFFFBD59, true);
+        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCBDB5AA, false);
+    }
+}

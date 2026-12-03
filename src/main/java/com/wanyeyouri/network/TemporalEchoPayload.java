@@ -11,19 +11,20 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 服务端 → 客户端同步的「斩三世」过去/未来虚影与命运锁定快照包。
+ * 服务端 → 客户端同步的「溯往（斩过去）」多帧历史残影链快照包。
+ *
+ * <p>「万业有日涅槃无枝」代表无法越过的此【日】——只斩现在与过去，绝无明日未来。
+ * 每条过去虚影携带最多 4 帧递减残影轨迹点与因果标记，用于渲染电影级水墨青影长链与「溯往蜃楼」锁定阵！</p>
  */
 public record TemporalEchoPayload(
-        boolean sightEnabled,
-        List<EchoEntry> entries
+        boolean pastModeEnabled,
+        List<PastEchoEntry> entries
 ) implements CustomPacketPayload {
 
-    public static final byte KIND_PAST = 0;
-    public static final byte KIND_FUTURE = 1;
-    public static final byte KIND_FATE_LOCKED = 2;
+    public record TrailNode(double x, double y, double z, float yaw) {
+    }
 
-    public record EchoEntry(
-            byte kind,
+    public record PastEchoEntry(
             int entityId,
             UUID entityUuid,
             String entityTypeId,
@@ -32,7 +33,9 @@ public record TemporalEchoPayload(
             float yaw,
             float width,
             float height,
-            float progress
+            float lingerRatio,
+            boolean hasUndoableActions,
+            List<TrailNode> trail
     ) {
     }
 
@@ -43,10 +46,9 @@ public record TemporalEchoPayload(
             StreamCodec.of(TemporalEchoPayload::encode, TemporalEchoPayload::decode);
 
     private static void encode(FriendlyByteBuf buf, TemporalEchoPayload p) {
-        buf.writeBoolean(p.sightEnabled);
+        buf.writeBoolean(p.pastModeEnabled);
         buf.writeVarInt(p.entries.size());
-        for (EchoEntry e : p.entries) {
-            buf.writeByte(e.kind);
+        for (PastEchoEntry e : p.entries) {
             buf.writeVarInt(e.entityId);
             buf.writeUUID(e.entityUuid);
             buf.writeUtf(e.entityTypeId, 128);
@@ -59,27 +61,39 @@ public record TemporalEchoPayload(
             buf.writeFloat(e.yaw);
             buf.writeFloat(e.width);
             buf.writeFloat(e.height);
-            buf.writeFloat(e.progress);
+            buf.writeFloat(e.lingerRatio);
+            buf.writeBoolean(e.hasUndoableActions);
+            buf.writeVarInt(e.trail.size());
+            for (TrailNode n : e.trail) {
+                buf.writeDouble(n.x);
+                buf.writeDouble(n.y);
+                buf.writeDouble(n.z);
+                buf.writeFloat(n.yaw);
+            }
         }
     }
 
     private static TemporalEchoPayload decode(FriendlyByteBuf buf) {
         boolean enabled = buf.readBoolean();
-        int count = Math.min(256, buf.readVarInt());
-        List<EchoEntry> list = new ArrayList<>(count);
+        int count = Math.min(128, buf.readVarInt());
+        List<PastEchoEntry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            list.add(new EchoEntry(
-                    buf.readByte(),
-                    buf.readVarInt(),
-                    buf.readUUID(),
-                    buf.readUtf(128),
-                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                    buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                    buf.readFloat(),
-                    buf.readFloat(),
-                    buf.readFloat(),
-                    buf.readFloat()
-            ));
+            int entityId = buf.readVarInt();
+            UUID uuid = buf.readUUID();
+            String typeId = buf.readUtf(128);
+            double ex = buf.readDouble(), ey = buf.readDouble(), ez = buf.readDouble();
+            double cx = buf.readDouble(), cy = buf.readDouble(), cz = buf.readDouble();
+            float yaw = buf.readFloat();
+            float w = buf.readFloat();
+            float h = buf.readFloat();
+            float linger = buf.readFloat();
+            boolean hasActions = buf.readBoolean();
+            int tLen = Math.min(6, buf.readVarInt());
+            List<TrailNode> trail = new ArrayList<>(tLen);
+            for (int k = 0; k < tLen; k++) {
+                trail.add(new TrailNode(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat()));
+            }
+            list.add(new PastEchoEntry(entityId, uuid, typeId, ex, ey, ez, cx, cy, cz, yaw, w, h, linger, hasActions, trail));
         }
         return new TemporalEchoPayload(enabled, list);
     }
