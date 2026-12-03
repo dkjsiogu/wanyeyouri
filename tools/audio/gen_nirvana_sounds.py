@@ -350,6 +350,83 @@ def gen_great_sun_domain():
     save_ogg("great_sun_domain", mix, target_peak=0.84)
 
 
+def gen_causal_strike():
+    """因果律之罚：悄无声息、冷冽霸道——极寂真空吸气 → 冷冽静电脆响 → 深不见底的极低频压迫（无嘈杂俗套雷鸣！）。"""
+    rng = np.random.default_rng(1701)
+    dur = 1.85
+    n = int(SR * dur)
+    t = np.linspace(0.0, dur, n, dtype=np.float32)
+    noise = rng.standard_normal(n).astype(np.float32)
+
+    hush = fft_bandpass(noise, 180.0, 900.0) * ((t / 0.11) ** 3.0) * (t < 0.11) * 0.25
+    t0 = np.maximum(0.0, t - 0.11)
+    act = (t >= 0.11).astype(np.float32)
+
+    arc = make_fire_crackle(rng, n, density=0.0085) * np.exp(-t0 * 2.8) * act * 0.72
+    cold_air = fft_bandpass(noise, 450.0, 3200.0) * np.exp(-t0 * 7.5) * act * 0.42
+    sub_f = 18.0 + 72.0 * np.exp(-t0 * 10.0)
+    sub = np.sin(2.0 * math.pi * np.cumsum(sub_f) / SR) * np.exp(-t0 * 1.45) * act * 1.35
+    hum = np.sin(2.0 * math.pi * 62.0 * t0) * np.exp(-t0 * 1.8) * act * 0.35
+
+    mix = soft_clip(hush + arc + cold_air + sub + hum, 1.25)
+    mix = add_warm_reverb(mix, wet=0.36, decay=0.58)
+    save_ogg("causal_strike", mix, target_peak=0.84)
+
+
+def gen_causal_rewind():
+    """因果律修正回放：世界倒带时的静谧扫描风息 + 逆向流动微光。"""
+    rng = np.random.default_rng(1702)
+    dur = 2.80
+    n = int(SR * dur)
+    t = np.linspace(0.0, dur, n, dtype=np.float32)
+    noise = rng.standard_normal(n).astype(np.float32)
+
+    env = np.maximum(0.0, np.sin(np.clip(t / dur, 0.0, 1.0) * math.pi)) ** 0.7
+    fc = 220.0 + 1600.0 * (0.5 + 0.5 * np.sin(t * 4.2)) * env
+    sweep = time_varying_lpf(noise, fc) * env * 0.62
+    pad = (np.sin(2.0 * math.pi * 110.0 * t) * 0.25
+           + np.sin(2.0 * math.pi * 165.0 * t) * 0.16
+           + np.sin(2.0 * math.pi * 220.0 * t) * 0.10) * env
+    crackle_rev = make_fire_crackle(rng, n, density=0.004)[::-1].copy() * env * 0.45
+
+    mix = soft_clip(sweep + pad + crackle_rev, 1.15)
+    mix = add_warm_reverb(mix, wet=0.38, decay=0.55)
+    save_ogg("causal_rewind", mix, target_peak=0.74)
+
+
+def gen_temporal_slash():
+    """斩三世（过去/未来虚影斩断）：时间折裂脆响 + 温暖逆焰斩风。"""
+    rng = np.random.default_rng(1703)
+    dur = 0.95
+    n = int(SR * dur)
+    t = np.linspace(0.0, dur, n, dtype=np.float32)
+    noise = rng.standard_normal(n).astype(np.float32)
+
+    rev_whoosh = time_varying_lpf(noise, 180.0 + 2200.0 * np.exp(-((t - 0.14) / 0.09) ** 2)) * np.exp(-((t - 0.15) / 0.16) ** 2)
+    snap = fft_bandpass(noise, 600.0, 3400.0) * np.exp(-np.maximum(0.0, t - 0.10) * 18.0) * (t >= 0.10) * 0.85
+    sub = np.sin(2.0 * math.pi * np.cumsum(30.0 + 85.0 * np.exp(-np.maximum(0.0, t - 0.10) * 18.0)) / SR) * np.exp(-np.maximum(0.0, t - 0.10) * 5.0) * (t >= 0.10) * 0.92
+    mix = soft_clip(rev_whoosh * 0.78 + snap + sub, 1.28)
+    mix = add_warm_reverb(mix, wet=0.30, decay=0.48)
+    save_ogg("temporal_slash", mix, target_peak=0.82)
+
+
+def gen_trirealm_open():
+    """三界同观展开：三重维面撕裂 + 沉稳炽橙业火立场共鸣。"""
+    rng = np.random.default_rng(1704)
+    dur = 1.60
+    n = int(SR * dur)
+    t = np.linspace(0.0, dur, n, dtype=np.float32)
+    noise = rng.standard_normal(n).astype(np.float32)
+
+    env = (1.0 - np.exp(-t * 16.0)) * np.exp(-np.maximum(0.0, t - 0.35) * 1.9)
+    roar = time_varying_lpf(noise, 240.0 + 1850.0 * env) * env * 0.92
+    sub = np.sin(2.0 * math.pi * (44.0 + 64.0 * np.exp(-t * 9.0)) * t) * env * 0.95
+    crackle = make_fire_crackle(rng, n, density=0.0045) * env * 0.45
+    mix = soft_clip(roar + sub + crackle, 1.25)
+    mix = add_warm_reverb(mix, wet=0.32, decay=0.52)
+    save_ogg("trirealm_open", mix, target_peak=0.84)
+
+
 if __name__ == "__main__":
     gen_blade_slash(1)
     gen_blade_slash(2)
@@ -360,4 +437,8 @@ if __name__ == "__main__":
     gen_solar_beam()
     gen_solar_overcharge()
     gen_great_sun_domain()
-    print("All v3.2 warm-fire & deep-explosion OGG sound effects generated successfully.")
+    gen_causal_strike()
+    gen_causal_rewind()
+    gen_temporal_slash()
+    gen_trirealm_open()
+    print("All v4.0 warm-fire, causal-law & tri-realm OGG sound effects generated successfully.")

@@ -21,6 +21,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.entity.PartEntity;
 
+import org.jetbrains.annotations.Nullable;
+
 /**
  * 「万业有日涅槃无枝」因果破法斩杀核心。
  *
@@ -35,15 +37,17 @@ public final class NirvanaCausalEngine {
     private NirvanaCausalEngine() {
     }
 
-    public static DamageSource causalSource(ServerLevel level, ServerPlayer attacker) {
+    public static DamageSource causalSource(ServerLevel level, @Nullable ServerPlayer attacker) {
         Holder<DamageType> holder = level.registryAccess()
                 .registryOrThrow(Registries.DAMAGE_TYPE)
                 .getHolder(CAUSAL_DAMAGE_KEY)
                 .orElse(null);
         if (holder != null) {
-            return new DamageSource(holder, attacker);
+            return attacker != null ? new DamageSource(holder, attacker) : new DamageSource(holder);
         }
-        return level.damageSources().playerAttack(attacker);
+        return attacker != null
+                ? level.damageSources().playerAttack(attacker)
+                : level.damageSources().fellOutOfWorld();
     }
 
     /** 解析多部件实体（如末影龙）的根实体。 */

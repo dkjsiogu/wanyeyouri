@@ -48,6 +48,9 @@ public final class NirvanaWorldEffects {
     private static final ResourceLocation TEX_MIRAGE_TIP = tex("mirage_sword_tip.png");
     private static final ResourceLocation TEX_INK_FLECK = tex("ink_fleck.png");
     private static final ResourceLocation TEX_BARK = tex("charred_bark.png");
+    private static final ResourceLocation TEX_CAUSAL_LIGHTNING = tex("causal_lightning.png");
+    private static final ResourceLocation TEX_TRIREALM_AURA = tex("trirealm_aura.png");
+    private static final ResourceLocation TEX_TEMPORAL_RING = tex("temporal_ring.png");
 
     private static ResourceLocation tex(String name) {
         return ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "textures/item/blade/" + name);
@@ -105,10 +108,41 @@ public final class NirvanaWorldEffects {
         }
     }
 
+    private static final class CausalLightningVfx {
+        final Vec3 basePos;
+        final float stage;
+        int age;
+        final int maxAge;
+
+        CausalLightningVfx(Vec3 basePos, float stage, int maxAge) {
+            this.basePos = basePos;
+            this.stage = stage;
+            this.maxAge = Math.max(22, maxAge);
+        }
+    }
+
+    private static final class TemporalSnapVfx {
+        final Vec3 fromPos, toPos;
+        final boolean isFuture; // false = 斩过去(冰蓝靛青), true = 斩未来(琥珀鎏金)
+        int age;
+        final int maxAge;
+
+        TemporalSnapVfx(Vec3 fromPos, Vec3 toPos, boolean isFuture, int maxAge) {
+            this.fromPos = fromPos;
+            this.toPos = toPos;
+            this.isFuture = isFuture;
+            this.maxAge = Math.max(16, maxAge);
+        }
+    }
+
     private static final List<SlashVfx> SLASHES = new ArrayList<>();
     private static final List<BeamVfx> BEAMS = new ArrayList<>();
     private static final List<MirageStrikeVfx> MIRAGES = new ArrayList<>();
     private static final Map<Integer, DomainVfx> DOMAINS = new ConcurrentHashMap<>();
+    private static final List<CausalLightningVfx> CAUSAL_BOLTS = new ArrayList<>();
+    private static final List<TemporalSnapVfx> TEMPORAL_SNAPS = new ArrayList<>();
+    /** 开启「三界同观」的玩家实体 ID 集合：周身渲染橙黑水墨「万业蜃楼」风格破障立场！ */
+    private static final Map<Integer, Boolean> TRIREALM_PLAYERS = new ConcurrentHashMap<>();
 
     private NirvanaWorldEffects() {
     }
@@ -136,8 +170,35 @@ public final class NirvanaWorldEffects {
                 MIRAGES.add(new MirageStrikeVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
                 PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 11.0F);
             }
+            case NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING -> {
+                CAUSAL_BOLTS.add(new CausalLightningVfx(new Vec3(p.sx(), p.sy(), p.sz()), p.param1(), (int) p.param2()));
+                CausalOverlayRenderer.triggerLightningFlash(p.param1());
+            }
+            case NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD -> {
+                CausalOverlayRenderer.triggerCorrection(p.param1(), (int) p.param2());
+            }
+            case NirvanaEffectPayload.TYPE_TEMPORAL_SNAP -> {
+                TEMPORAL_SNAPS.add(new TemporalSnapVfx(
+                        new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()),
+                        p.param1() >= 0.5F, (int) p.param2()));
+            }
+            case NirvanaEffectPayload.TYPE_TRIREALM_STATE -> {
+                boolean enabled = p.param1() >= 0.5F;
+                if (enabled) {
+                    TRIREALM_PLAYERS.put(p.entityId(), Boolean.TRUE);
+                } else {
+                    TRIREALM_PLAYERS.remove(p.entityId());
+                }
+                if (mc.player != null && mc.player.getId() == p.entityId()) {
+                    TriRealmViewportRenderer.setClientActiveHint(enabled);
+                }
+            }
             default -> {}
         }
+    }
+
+    public static boolean isPlayerTriRealmActive(int entityId) {
+        return TRIREALM_PLAYERS.containsKey(entityId);
     }
 
     public static void clearAll() {
@@ -145,6 +206,10 @@ public final class NirvanaWorldEffects {
         BEAMS.clear();
         MIRAGES.clear();
         DOMAINS.clear();
+        CAUSAL_BOLTS.clear();
+        TEMPORAL_SNAPS.clear();
+        TRIREALM_PLAYERS.clear();
+        CausalOverlayRenderer.clearAll();
         PlayerBladeAnimator.clearAll();
     }
 
@@ -161,6 +226,8 @@ public final class NirvanaWorldEffects {
         SLASHES.removeIf(s -> ++s.age > s.maxAge);
         BEAMS.removeIf(b -> ++b.age > b.maxAge);
         MIRAGES.removeIf(ms -> ++ms.age > ms.maxAge);
+        CAUSAL_BOLTS.removeIf(cb -> ++cb.age > cb.maxAge);
+        TEMPORAL_SNAPS.removeIf(ts -> ++ts.age > ts.maxAge);
         Iterator<Map.Entry<Integer, DomainVfx>> it = DOMAINS.entrySet().iterator();
         while (it.hasNext()) {
             DomainVfx d = it.next().getValue();
@@ -234,6 +301,29 @@ public final class NirvanaWorldEffects {
         // 5. 狂草水墨×炽白业火 3D 挥砍斩痕
         for (SlashVfx slash : SLASHES) {
             renderSlashArc(pose, buffer, camPos, slash, partial);
+            drewAny = true;
+        }
+
+        // 6. 「三界同观」橙黑水墨「万业蜃楼」风格破障立场
+        if (!TRIREALM_PLAYERS.isEmpty()) {
+            for (Player player : mc.level.players()) {
+                if (TRIREALM_PLAYERS.containsKey(player.getId())) {
+                    boolean firstPersonSelf = player == mc.player && mc.options.getCameraType().isFirstPerson();
+                    renderTriRealmAura(pose, buffer, camPos, player, partial, time, firstPersonSelf);
+                    drewAny = true;
+                }
+            }
+        }
+
+        // 7. 「斩三世」时间断裂爆发波（冷青靛蓝过去斩 / 鎏金未来爆发）
+        for (TemporalSnapVfx snap : TEMPORAL_SNAPS) {
+            renderTemporalSnap(pose, buffer, camPos, snap, partial, time);
+            drewAny = true;
+        }
+
+        // 8. 「因果律之罚」悄无声息漫天惨白青蓝分形雷瀑（致敬参考图1~图2！）
+        for (CausalLightningVfx bolt : CAUSAL_BOLTS) {
+            renderCausalLightning(pose, buffer, camPos, bolt, partial, time);
             drewAny = true;
         }
 
@@ -318,6 +408,7 @@ public final class NirvanaWorldEffects {
 
         pose.popPose();
     }
+
 
     // =========================================================================
     // 0B. 「万业蜃楼 · 极速枭首」瞬杀演出（墨枝裂隙 + 超音速水墨音爆激波环 + 极速炽橙剑尖！）
@@ -490,6 +581,7 @@ public final class NirvanaWorldEffects {
         pose.popPose();
     }
 
+
     // =========================================================================
     // 1. 背后「此【日】」1024px 血红焦墨分形苍白雷枝巨日
     // =========================================================================
@@ -545,6 +637,7 @@ public final class NirvanaWorldEffects {
 
         pose.popPose();
     }
+
 
     // =========================================================================
     // 2. 「日炎 / 超级大蓄 · 涤空」国漫水墨咆哮业火洪流（加长加粗 + 超级大蓄遮天双层洪流与激波环！）
@@ -710,6 +803,7 @@ public final class NirvanaWorldEffects {
         pose.popPose();
     }
 
+
     // =========================================================================
     // 3. 国漫狂草水墨 × 炽白业火 3D 挥砍斩痕
     // =========================================================================
@@ -801,6 +895,282 @@ public final class NirvanaWorldEffects {
         }
 
         pose.popPose();
+    }
+
+    // =========================================================================
+    // 4. 「因果律之罚」漫天惨白×冰青分形雷网穹顶（1:1 复刻参考图1~图2！）
+    // =========================================================================
+    private static void renderCausalLightning(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                              CausalLightningVfx bolt, float partial, float time) {
+        float life = (bolt.age + partial) / (float) bolt.maxAge;
+        if (life >= 1.0F) return;
+
+        // 极速无声降临（前 8% 瞬间贯穿天地，随后森冷惨白余晖定格并渐渐消融）
+        float strikeIn = easeOutQuart(Mth.clamp(life / 0.08F, 0.0F, 1.0F));
+        float env = life < 0.28F ? 1.0F : 1.0F - easeInQuad((life - 0.28F) / 0.72F);
+        env = Mth.clamp(env, 0.0F, 1.0F);
+        float scaleMul = 0.90F + 0.28F * bolt.stage;
+        float flicker = 0.88F + 0.12F * Mth.sin(time * 2.9F + bolt.stage * 3.1F);
+
+        pose.pushPose();
+        pose.translate(bolt.basePos.x - camPos.x, bolt.basePos.y - camPos.y, bolt.basePos.z - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        // A. 落点惨白冰青地面震爆辉光与碎裂圆盘
+        VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("causal_base_glow", TEX_SOFT_GLOW));
+        float baseR = (4.8F + 2.4F * strikeIn) * scaleMul;
+        int baseA = (int) (215 * env * flicker);
+        emitQuadVec(glowVc, m,
+                new Vec3(-baseR, 0.08, -baseR), 0, 1,
+                new Vec3(baseR, 0.08, -baseR), 1, 1,
+                new Vec3(baseR, 0.08, baseR), 1, 0,
+                new Vec3(-baseR, 0.08, baseR), 0, 0,
+                215, 248, 255, baseA);
+        emitQuadVec(glowVc, m,
+                new Vec3(-baseR * 0.55F, 0.14, -baseR * 0.55F), 0, 1,
+                new Vec3(baseR * 0.55F, 0.14, -baseR * 0.55F), 1, 1,
+                new Vec3(baseR * 0.55F, 0.14, baseR * 0.55F), 1, 0,
+                new Vec3(-baseR * 0.55F, 0.14, baseR * 0.55F), 0, 0,
+                255, 255, 255, (int) (245 * env));
+
+        // B. 中央贯天分形巨雷柱 + 16 扇向外呈放射喷泉状张开的惨白雷瀑片（参考图1放射穹顶构造！）
+        VertexConsumer boltVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("causal_bolt_sheets", TEX_CAUSAL_LIGHTNING));
+        float mainH = 44.0F * strikeIn * scaleMul;
+        float mainHalfW = (2.8F + 0.7F * bolt.stage) * (0.65F + 0.35F * env);
+        int mainAlpha = (int) (162 * env * flicker);
+        for (int p = 0; p < 5; p++) {
+            float a = (float) (Math.PI * p / 5.0) + 0.12F * Mth.sin(time * 0.9F + p);
+            Vec3 ax = new Vec3(Mth.cos(a), 0.0, Mth.sin(a));
+            float vShift = (p * 0.17F + (bolt.age / 2) * 0.11F) % 1.0F;
+            emitQuadVec(boltVc, m,
+                    ax.scale(-mainHalfW), 0.0F, 1.0F + vShift,
+                    ax.scale(mainHalfW), 1.0F, 1.0F + vShift,
+                    ax.scale(mainHalfW * 1.55F).add(0, mainH, 0), 1.0F, vShift,
+                    ax.scale(-mainHalfW * 1.55F).add(0, mainH, 0), 0.0F, vShift,
+                    205, 244, 255, mainAlpha);
+        }
+
+        int fanCount = 16;
+        for (int i = 0; i < fanCount; i++) {
+            float az = (float) (2.0 * Math.PI * i / fanCount + 0.18F * Mth.sin(i * 3.7F));
+            float tilt = 0.44F + 0.42F * (i % 3) * 0.5F;
+            Vec3 radial = new Vec3(Mth.cos(az), 0.0, Mth.sin(az));
+            Vec3 tan = new Vec3(-Mth.sin(az), 0.0, Mth.cos(az));
+            Vec3 rayDir = radial.scale(Mth.sin(tilt)).add(0.0, Mth.cos(tilt), 0.0).normalize();
+            double rayLen = (20.0 + 11.0 * (i % 3)) * strikeIn * scaleMul;
+            float hw0 = 1.05F * scaleMul;
+            float hw1 = 5.25F * scaleMul;
+            Vec3 base = radial.scale(0.85 + (i % 2) * 0.55);
+            Vec3 tip = base.add(rayDir.scale(rayLen));
+            int fanA = (int) ((155 + (i % 2) * 42) * env * flicker);
+            float uFlip0 = (i % 2 == 0) ? 0.0F : 1.0F;
+            float uFlip1 = (i % 2 == 0) ? 1.0F : 0.0F;
+            emitQuadVec(boltVc, m,
+                    base.subtract(tan.scale(hw0)), uFlip0, 1.0F,
+                    base.add(tan.scale(hw0)), uFlip1, 1.0F,
+                    tip.add(tan.scale(hw1)), uFlip1, 0.0F,
+                    tip.subtract(tan.scale(hw1)), uFlip0, 0.0F,
+                    195, 240, 255, fanA);
+        }
+
+        // C. 18 道立体折线锯齿纯白内核电弧（近距离观看极具矢量漫画雷电锋锐感，参考图2！）
+        VertexConsumer coreVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("causal_zigzag_core", TEX_SOFT_GLOW));
+        Vec3 toCam = camPos.subtract(bolt.basePos.add(0, 4.0, 0));
+        toCam = toCam.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : toCam.normalize();
+        int stepSeed = (bolt.age / 2);
+        for (int b = 0; b < 18; b++) {
+            float az = (float) (2.0 * Math.PI * b / 18.0 + 0.25F * Mth.sin(b * 2.9F));
+            float tilt = 0.22F + 0.58F * ((b * 0.37F) % 1.0F);
+            Vec3 rDir = new Vec3(Mth.cos(az), 0.0, Mth.sin(az));
+            Vec3 tDir = new Vec3(-Mth.sin(az), 0.0, Mth.cos(az));
+            Vec3 dir = rDir.scale(Mth.sin(tilt)).add(0.0, Mth.cos(tilt), 0.0).normalize();
+            double totalL = (12.0 + 16.0 * ((b * 0.43F) % 1.0F)) * strikeIn * scaleMul;
+            int segs = 9;
+            Vec3 prev = new Vec3(0, 0.25, 0);
+            for (int s = 1; s <= segs; s++) {
+                float frac = s / (float) segs;
+                float j1 = Mth.sin(b * 13.7F + s * 5.3F + stepSeed * 2.1F) * 1.45F * frac * scaleMul;
+                float j2 = Mth.cos(b * 9.1F + s * 7.7F - stepSeed * 1.7F) * 1.15F * frac * scaleMul;
+                Vec3 next = dir.scale(totalL * frac).add(tDir.scale(j1)).add(rDir.scale(j2));
+                Vec3 segDir = next.subtract(prev);
+                Vec3 perp = segDir.cross(toCam);
+                perp = perp.lengthSqr() < 1e-5 ? tDir : perp.normalize();
+                float wCore = (0.14F + 0.08F * (1.0F - frac)) * scaleMul;
+                float wHalo = wCore * 3.2F;
+                emitQuadVec(coreVc, m,
+                        prev.subtract(perp.scale(wHalo)), 0.1F, 0.1F,
+                        prev.add(perp.scale(wHalo)), 0.9F, 0.1F,
+                        next.add(perp.scale(wHalo)), 0.9F, 0.9F,
+                        next.subtract(perp.scale(wHalo)), 0.1F, 0.9F,
+                        145, 232, 255, (int) (170 * env));
+                emitQuadVec(coreVc, m,
+                        prev.subtract(perp.scale(wCore)), 0.25F, 0.25F,
+                        prev.add(perp.scale(wCore)), 0.75F, 0.25F,
+                        next.add(perp.scale(wCore)), 0.75F, 0.75F,
+                        next.subtract(perp.scale(wCore)), 0.25F, 0.75F,
+                        255, 255, 255, (int) (250 * env));
+                prev = next;
+            }
+        }
+
+        // D. 54 颗贴地崩飞的细小黑灰碎点（完全呼应参考图1底部的细碎黑灰粒！）
+        VertexConsumer ashVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("causal_ash_specks", TEX_INK_FLECK));
+        Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
+        ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
+        Vec3 iu = toCam.cross(ir).normalize();
+        for (int i = 0; i < 54; i++) {
+            float ang = i * 2.39996F;
+            float dist = (1.2F + 6.8F * easeOutQuart(life) * (0.4F + 0.6F * ((i * 0.31F) % 1.0F))) * scaleMul;
+            float yOff = 0.25F + (2.6F + 4.4F * ((i * 0.57F) % 1.0F)) * easeOutCubic(life);
+            Vec3 p = new Vec3(Mth.cos(ang) * dist, yOff, Mth.sin(ang) * dist);
+            float sz = (0.045F + 0.045F * (i % 3 == 0 ? 1.0F : 0.45F)) * (1.0F - 0.35F * life);
+            emitBillboardAt(ashVc, m, p, ir, iu, sz, sz, 14, 18, 24, (int) (225 * env));
+        }
+
+        pose.popPose();
+    }
+
+    // =========================================================================
+    // 5. 「三界同观」周身橙黑水墨「万业蜃楼」风格破障立场！
+    // =========================================================================
+    private static void renderTriRealmAura(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                           Player player, float partial, float time, boolean firstPersonSelf) {
+        double px = Mth.lerp(partial, player.xo, player.getX());
+        double py = Mth.lerp(partial, player.yo, player.getY()) + (firstPersonSelf ? 0.12 : 1.05);
+        double pz = Mth.lerp(partial, player.zo, player.getZ());
+
+        pose.pushPose();
+        pose.translate(px - camPos.x, py - camPos.y, pz - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        float rad = firstPersonSelf ? 3.55F : 2.75F;
+        int ringAlpha = firstPersonSelf ? 168 : 238;
+        float spin1 = (float) Math.toRadians(time * 2.1F);
+        float spin2 = (float) Math.toRadians(-time * 1.65F);
+
+        VertexConsumer auraVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("trirealm_aura_ring", TEX_TRIREALM_AURA));
+        // 水平底环（第一人称仅呈现脚下外扩光环，绝不挡准心！）
+        emitBillboardQuad(auraVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rad, spin1, 255, 255, 255, ringAlpha);
+        if (!firstPersonSelf) {
+            Vec3 tiltR1 = new Vec3(Mth.cos(0.54F), Mth.sin(0.54F), 0);
+            Vec3 tiltU1 = new Vec3(-Mth.sin(0.54F) * 0.4F, Mth.cos(0.54F) * 0.4F, 0.92F).normalize();
+            emitBillboardQuad(auraVc, m, tiltR1, tiltU1, rad * 0.94F, spin2, 255, 232, 195, (int) (ringAlpha * 0.88F));
+            Vec3 tiltR2 = new Vec3(Mth.cos(-0.54F), Mth.sin(-0.54F), 0);
+            Vec3 tiltU2 = new Vec3(Mth.sin(0.54F) * 0.4F, Mth.cos(0.54F) * 0.4F, -0.92F).normalize();
+            emitBillboardQuad(auraVc, m, tiltR2, tiltU2, rad * 0.88F, spin1 * 1.25F, 255, 210, 165, (int) (ringAlpha * 0.76F));
+        }
+
+        // 第三人称渲染 16 枝绕立场边缘狂舞的立体漆黑水墨枯枝；第一人称只保留脚下环与微细星火，画面 100% 通透！
+        if (!firstPersonSelf) {
+            VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
+            int branchCount = 16;
+            for (int i = 0; i < branchCount; i++) {
+                float a = (float) (2.0 * Math.PI * i / branchCount) + time * 0.032F * (i % 2 == 0 ? 1.0F : -1.0F);
+                float elev = Mth.sin(i * 2.1F + time * 0.045F) * 0.95F;
+                Vec3 rDir = new Vec3(Mth.cos(a), 0.0, Mth.sin(a));
+                Vec3 tDir = new Vec3(-Mth.sin(a), 0.0, Mth.cos(a));
+                Vec3 base = rDir.scale(rad * 0.72).add(0, elev, 0);
+                double len = 0.92 + 0.36 * Mth.sin(i * 3.1F);
+                double curl = (i % 2 == 0 ? 1 : -1) * 0.42 * len;
+                Vec3 b0 = base.subtract(tDir.scale(0.055));
+                Vec3 b1 = base.add(tDir.scale(0.055));
+                Vec3 mid0 = base.add(rDir.scale(len * 0.55)).add(tDir.scale(curl * 0.55 - 0.03)).add(0, 0.22, 0);
+                Vec3 mid1 = base.add(rDir.scale(len * 0.55)).add(tDir.scale(curl * 0.55 + 0.03)).add(0, 0.22, 0);
+                Vec3 tip = base.add(rDir.scale(len)).add(tDir.scale(curl)).add(0, 0.55, 0);
+                emitDoubleSidedQuad(barkVc, m, b0, b1, mid1, mid0, 10, 4, 7, 255);
+                emitDoubleSidedQuad(barkVc, m, mid0, mid1, tip, tip, 10, 4, 7, 255);
+            }
+        }
+
+        VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("trirealm_aura_flecks", TEX_INK_FLECK));
+        Vec3 toCam = camPos.subtract(px, py, pz);
+        toCam = toCam.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : toCam.normalize();
+        Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
+        ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
+        Vec3 iu = toCam.cross(ir).normalize();
+        for (int i = 0; i < 22; i++) {
+            float lf = (time * 0.018F + i * 0.173F) % 1.0F;
+            float ang = i * 2.39996F + time * 0.055F;
+            float r = rad * (0.68F + 0.36F * lf);
+            float yy = firstPersonSelf ? (lf * 1.1F - 0.35F) : ((lf - 0.5F) * 2.4F);
+            Vec3 p = new Vec3(Mth.cos(ang) * r, yy, Mth.sin(ang) * r);
+            float sz = 0.046F * (1.0F - 0.4F * lf);
+            boolean orange = (i % 3 == 0);
+            emitBillboardAt(inkVc, m, p, ir, iu, sz * 1.35F, sz * 0.8F,
+                    orange ? 255 : 10, orange ? 132 : 4, orange ? 32 : 7,
+                    (int) ((firstPersonSelf ? 165 : 225) * Mth.sin(lf * (float) Math.PI)));
+        }
+
+        pose.popPose();
+    }
+
+    // =========================================================================
+    // 6. 「斩三世」时间断裂光环与命运线爆发（过去=冷靛青，未来=炽鎏金）
+    // =========================================================================
+    private static void renderTemporalSnap(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                           TemporalSnapVfx snap, float partial, float time) {
+        float life = (snap.age + partial) / (float) snap.maxAge;
+        if (life >= 1.0F) return;
+        float env = 1.0F - easeInQuad(life);
+        float expand = easeOutQuart(life);
+
+        int cr = snap.isFuture ? 255 : 115;
+        int cg = snap.isFuture ? 196 : 228;
+        int cb = snap.isFuture ? 72 : 255;
+
+        pose.pushPose();
+        pose.translate(snap.toPos.x - camPos.x, snap.toPos.y - camPos.y, snap.toPos.z - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("temporal_snap_ring", TEX_TEMPORAL_RING));
+        float r = 0.9F + 2.8F * expand;
+        emitBillboardQuad(ringVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), r, life * 2.6F, cr, cg, cb, (int) (240 * env));
+        emitBillboardQuad(ringVc, m, new Vec3(1, 0, 0), new Vec3(0, 1, 0), r * 0.85F, -life * 3.1F, 255, 255, 255, (int) (210 * env));
+
+        VertexConsumer beamVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("temporal_snap_slash", TEX_SLASH_ARC));
+        Vec3 relFrom = snap.fromPos.subtract(snap.toPos);
+        if (relFrom.lengthSqr() > 0.04) {
+            Vec3 seg = relFrom.normalize();
+            Vec3 perp = seg.cross(new Vec3(0, 1, 0));
+            perp = perp.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : perp.normalize();
+            float hw = 0.24F * (1.0F - 0.5F * life);
+            emitQuadVec(beamVc, m,
+                    relFrom.subtract(perp.scale(hw)), 0, 0.1F,
+                    relFrom.add(perp.scale(hw)), 0, 0.9F,
+                    perp.scale(hw), 1, 0.9F,
+                    perp.scale(-hw), 1, 0.1F,
+                    cr, cg, cb, (int) (235 * env));
+            Vec3 up = seg.cross(perp).normalize();
+            emitQuadVec(beamVc, m,
+                    relFrom.subtract(up.scale(hw)), 0, 0.1F,
+                    relFrom.add(up.scale(hw)), 0, 0.9F,
+                    up.scale(hw), 1, 0.9F,
+                    up.scale(-hw), 1, 0.1F,
+                    255, 255, 255, (int) (215 * env));
+        }
+
+        pose.popPose();
+    }
+
+    /** 供「三界同观」下界/末地实时 3D 视口镜像同步绘制当前挥斩、日炎柱与蜃楼特效！ */
+    public static void renderMirroredCombatVfx(PoseStack pose, MultiBufferSource.BufferSource buffer,
+                                               Vec3 camPos, float partial, float time) {
+        boolean any = false;
+        for (MirageStrikeVfx ms : MIRAGES) {
+            renderMirageDecapitation(pose, buffer, camPos, ms, partial, time);
+            any = true;
+        }
+        for (BeamVfx beam : BEAMS) {
+            renderSolarBeam(pose, buffer, camPos, beam, partial, time);
+            any = true;
+        }
+        for (SlashVfx slash : SLASHES) {
+            renderSlashArc(pose, buffer, camPos, slash, partial);
+            any = true;
+        }
+        if (any) {
+            buffer.endBatch();
+        }
     }
 
     // ---- 绘制辅助 ----

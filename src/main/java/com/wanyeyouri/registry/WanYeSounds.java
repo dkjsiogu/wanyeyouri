@@ -23,6 +23,10 @@ public final class WanYeSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_BEAM = register("solar_beam");
     public static final DeferredHolder<SoundEvent, SoundEvent> SOLAR_OVERCHARGE = register("solar_overcharge");
     public static final DeferredHolder<SoundEvent, SoundEvent> GREAT_SUN_DOMAIN = register("great_sun_domain");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CAUSAL_STRIKE = register("causal_strike");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CAUSAL_REWIND = register("causal_rewind");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TEMPORAL_SLASH = register("temporal_slash");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TRIREALM_OPEN = register("trirealm_open");
 
     private WanYeSounds() {
     }

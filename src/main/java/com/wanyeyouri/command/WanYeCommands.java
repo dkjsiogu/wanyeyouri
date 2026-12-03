@@ -1,0 +1,93 @@
+package com.wanyeyouri.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalExistenceSavedData;
+import com.wanyeyouri.causal.CausalJournal;
+import com.wanyeyouri.causal.CausalLawEngine;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+
+import java.util.UUID;
+
+/**
+ * 「万业有日涅槃无枝」管理与演示指令：
+ * <ul>
+ *   <li>{@code /wanyeyouri causal status} — 查看距因果律察觉（8 分 20 秒）的剩余时间与已记录历史数；</li>
+ *   <li>{@code /wanyeyouri causal timer <seconds>} — 调整因果律倒计时（方便录屏与演示）；</li>
+ *   <li>{@code /wanyeyouri causal trigger} — 立刻触发 8 分 20 秒因果律之罚与因果修正全流程；</li>
+ *   <li>{@code /wanyeyouri causal reset} — 重置自身因果倒计时；</li>
+ *   <li>{@code /wanyeyouri causal restore <uuid>} — 管理员解禁已被抹除存在的 UUID。</li>
+ * </ul>
+ */
+@EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
+public final class WanYeCommands {
+    private WanYeCommands() {
+    }
+
+    @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> d = event.getDispatcher();
+        d.register(Commands.literal("wanyeyouri")
+                .requires(src -> src.hasPermission(2))
+                .then(Commands.literal("causal")
+                        .then(Commands.literal("status").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            CausalLawEngine.PlayerCausalState st = CausalLawEngine.getState(sp.getUUID());
+                            if (st == null) {
+                                ctx.getSource().sendSuccess(() -> Component.literal("因果律尚未计时（拿起武器后开始 8 分 20 秒）。").withStyle(ChatFormatting.GRAY), false);
+                            } else {
+                                int sec = Math.max(0, st.ticksRemaining / 20);
+                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                        String.format("阶段=%s · 剩余=%d分%02d秒 · 历史记录=%d条",
+                                                st.phase.name(), sec / 60, sec % 60, CausalJournal.pendingRecordCount()))
+                                        .withStyle(ChatFormatting.AQUA), false);
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("trigger").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            CausalLawEngine.triggerNow(sp, false);
+                            ctx.getSource().sendSuccess(() -> Component.literal("因果律之罚已降临。").withStyle(ChatFormatting.AQUA), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("timer")
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600))
+                                        .executes(ctx -> {
+                                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                                            int sec = IntegerArgumentType.getInteger(ctx, "seconds");
+                                            CausalLawEngine.setTimerSeconds(sp, sec);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("因果律剩余时间已设为 " + sec + " 秒。").withStyle(ChatFormatting.GOLD), true);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("reset").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            CausalLawEngine.resetPlayer(sp.getUUID());
+                            ctx.getSource().sendSuccess(() -> Component.literal("因果律计时已重置。").withStyle(ChatFormatting.GRAY), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("restore")
+                                .then(Commands.argument("uuid", StringArgumentType.word())
+                                        .executes(ctx -> {
+                                            String raw = StringArgumentType.getString(ctx, "uuid");
+                                            try {
+                                                UUID id = UUID.fromString(raw);
+                                                boolean ok = CausalExistenceSavedData.get(ctx.getSource().getServer()).restore(id);
+                                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                                        ok ? "已解除存在抹除：" + id : "该 UUID 不在抹除名册中：" + id), true);
+                                                return ok ? 1 : 0;
+                                            } catch (IllegalArgumentException ex) {
+                                                ctx.getSource().sendFailure(Component.literal("无效 UUID：" + raw));
+                                                return 0;
+                                            }
+                                        })))));
+    }
+}

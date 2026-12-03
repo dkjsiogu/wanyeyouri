@@ -47,5 +47,29 @@
     "sounds": [
       { "name": "wanyeyouri:great_sun_domain", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 48 }
     ]
+  },
+  "causal_strike": {
+    "subtitle": "subtitle.wanyeyouri.causal_strike",
+    "sounds": [
+      { "name": "wanyeyouri:causal_strike", "volume": 0.92, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
+  },
+  "causal_rewind": {
+    "subtitle": "subtitle.wanyeyouri.causal_rewind",
+    "sounds": [
+      { "name": "wanyeyouri:causal_rewind", "volume": 0.85, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
+  },
+  "temporal_slash": {
+    "subtitle": "subtitle.wanyeyouri.temporal_slash",
+    "sounds": [
+      { "name": "wanyeyouri:temporal_slash", "volume": 0.88, "pitch": 1.0 }
+    ]
+  },
+  "trirealm_open": {
+    "subtitle": "subtitle.wanyeyouri.trirealm_open",
+    "sounds": [
+      { "name": "wanyeyouri:trirealm_open", "volume": 0.90, "pitch": 1.0 }
+    ]
   }
 }

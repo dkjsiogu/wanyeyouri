@@ -1,6 +1,7 @@
 package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -157,6 +158,7 @@ public final class NirvanaTerrainSculptor {
                     if (!isCarvable(level, mPos, state)) continue;
 
                     if (ell <= 1.0) {
+                        CausalJournal.recordBlockBeforeChange(level, mPos, state);
                         if (debris < 5 && rng.nextFloat() < 0.004F && isSolidBlock(level, mPos, state)) {
                             launchDebris(level, mPos.immutable(), state, fwd.scale(0.45).add(planeN.scale(0.35)).add(0, 0.48, 0));
                             debris++;
@@ -164,7 +166,7 @@ public final class NirvanaTerrainSculptor {
                             level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
                         }
                     } else if (isSolidBlock(level, mPos, state)) {
-                        scorchSingleBlock(level, mPos, abovePos, rng, 0.44F, 0.18F, 0.12F);
+                        scorchSingleBlock(level, mPos, abovePos, state, rng, 0.44F, 0.18F, 0.12F);
                     }
                 }
             }
@@ -343,6 +345,8 @@ public final class NirvanaTerrainSculptor {
         if (wipeCols == 0 && borderCols == 0) {
             return;
         }
+        // 在整区块被视距「涤空」直写前留存轻量 PalettedContainer 快照，供 8:20 因果律修正完整回放复原！
+        CausalJournal.recordChunkBeforeWipe(level, chunk);
 
         boolean fullWipe = (wipeCols == 256) && (yCutMin <= level.getMinBuildHeight()) && (yCutMax >= level.getMaxBuildHeight() - 1);
         BlockState air = Blocks.AIR.defaultBlockState();
@@ -551,6 +555,7 @@ public final class NirvanaTerrainSculptor {
                     if (!isCarvable(level, mPos, state)) continue;
 
                     if (d2 <= radius * radius) {
+                        CausalJournal.recordBlockBeforeChange(level, mPos, state);
                         if (debris < maxDebris && rng.nextFloat() < 0.0022F && isSolidBlock(level, mPos, state)) {
                             Vec3 out = new Vec3(dx, Math.max(0.25, dy), dz);
                             if (out.lengthSqr() < 1e-3) out = new Vec3(0, 1, 0);
@@ -561,7 +566,7 @@ public final class NirvanaTerrainSculptor {
                             level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
                         }
                     } else if (isSolidBlock(level, mPos, state)) {
-                        scorchSingleBlock(level, mPos, abovePos, rng, charChance, magmaChance, fireChance);
+                        scorchSingleBlock(level, mPos, abovePos, state, rng, charChance, magmaChance, fireChance);
                     }
                 }
             }
@@ -586,7 +591,7 @@ public final class NirvanaTerrainSculptor {
                     BlockState st = level.getBlockState(mPos);
                     if (isCarvable(level, mPos, st) && isSolidBlock(level, mPos, st)
                             && level.getBlockState(abovePos.set(x, mPos.getY() + 1, z)).isAir()) {
-                        scorchSingleBlock(level, mPos, abovePos, rng, 0.34F, 0.13F, 0.06F);
+                        scorchSingleBlock(level, mPos, abovePos, st, rng, 0.34F, 0.13F, 0.06F);
                         break;
                     }
                 }
@@ -595,17 +600,20 @@ public final class NirvanaTerrainSculptor {
     }
 
     private static void scorchSingleBlock(ServerLevel level, BlockPos.MutableBlockPos pos,
-                                          BlockPos.MutableBlockPos abovePos, RandomSource rng,
+                                          BlockPos.MutableBlockPos abovePos, BlockState oldState, RandomSource rng,
                                           float charChance, float magmaChance, float fireChance) {
         float roll = rng.nextFloat();
         if (roll < magmaChance) {
+            CausalJournal.recordBlockBeforeChange(level, pos, oldState);
             level.setBlock(pos, Blocks.MAGMA_BLOCK.defaultBlockState(), FAST_AIR_FLAGS);
         } else if (roll < charChance) {
+            CausalJournal.recordBlockBeforeChange(level, pos, oldState);
             level.setBlock(pos, (rng.nextBoolean() ? Blocks.BLACKSTONE : Blocks.BASALT).defaultBlockState(), FAST_AIR_FLAGS);
         }
         if (rng.nextFloat() < fireChance) {
             abovePos.set(pos.getX(), pos.getY() + 1, pos.getZ());
             if (level.getBlockState(abovePos).isAir()) {
+                CausalJournal.recordBlockBeforeChange(level, abovePos, Blocks.AIR.defaultBlockState());
                 level.setBlock(abovePos, Blocks.FIRE.defaultBlockState(), FAST_AIR_FLAGS);
             }
         }

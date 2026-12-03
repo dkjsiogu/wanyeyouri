@@ -43,17 +43,35 @@ public final class WanYeClient {
             GLFW.GLFW_KEY_V,
             "key.categories.wanyeyouri");
 
+    /** 「斩三世」过去/现在/未来虚影视界切换热键（默认 B）。 */
+    public static final KeyMapping TOGGLE_TEMPORAL_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_temporal",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_B,
+            "key.categories.wanyeyouri");
+
+    /** 「三界同观 · 三界同斩」三分屏切换热键（默认 N）。 */
+    public static final KeyMapping TOGGLE_TRIREALM_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_trirealm",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_N,
+            "key.categories.wanyeyouri");
+
     private WanYeClient() {
     }
 
     @SubscribeEvent
     public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE_TERRAIN_KEY);
+        event.register(TOGGLE_TEMPORAL_KEY);
+        event.register(TOGGLE_TRIREALM_KEY);
     }
 
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         WanYeNetworking.setClientHandler(NirvanaWorldEffects::onPayload);
+        WanYeNetworking.setTemporalHandler(TemporalEchoRenderer::onPayload);
+        WanYeNetworking.setTriRealmHandler(TriRealmViewportRenderer::onPayload);
         WanYeNetworking.setMirageStrikeDispatcher(() -> {
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             if (mc.player != null) {

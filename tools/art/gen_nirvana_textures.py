@@ -960,6 +960,168 @@ def gen_gui_icon():
     print("Saved src/main/resources/assets/wanyeyouri/textures/item/wan_ye_you_ri.png  shape=64x64")
 
 
+# =============================================================================
+# 12. v4.0 因果律之罚 / 因果修正扫描线 / 三界橙黑气场 / 三世虚影环（纯原创程序化生成）
+# =============================================================================
+def gen_v4_causality_and_trirealm_textures():
+    # --- 12A. causal_lightning.png (512x1024): 惨白电心 + 苍白青蓝狂暴分形闪电（还原图1/图2！）---
+    W, H = 512, 1024
+    core_img = Image.new("L", (W, H), 0)
+    glow_img = Image.new("L", (W, H), 0)
+    speck_img = Image.new("L", (W, H), 0)
+    dc = ImageDraw.Draw(core_img)
+    dg = ImageDraw.Draw(glow_img)
+    ds = ImageDraw.Draw(speck_img)
+    rng = np.random.default_rng(4041)
+
+    def draw_bolt(x0, y0, x1, y1, width, depth, jitter):
+        pts = [(x0, y0)]
+        steps = max(8, int(math.hypot(x1 - x0, y1 - y0) / 26.0))
+        cx, cy = x0, y0
+        for s in range(1, steps):
+            f = s / steps
+            tx = x0 + (x1 - x0) * f + rng.normal(0.0, jitter * math.sin(f * math.pi))
+            ty = y0 + (y1 - y0) * f
+            tx = float(np.clip(tx, 26.0, W - 26.0))
+            pts.append((tx, ty))
+            if depth > 0 and rng.random() < 0.42:
+                side = rng.choice([-1.0, 1.0])
+                blen = rng.uniform(90.0, 240.0) * (0.65 ** (2 - depth))
+                bx = float(np.clip(tx + side * rng.uniform(55.0, 165.0), 16.0, W - 16.0))
+                by = float(np.clip(ty + rng.uniform(40.0, blen), 16.0, H - 16.0))
+                draw_bolt(tx, ty, bx, by, max(1.8, width * 0.52), depth - 1, jitter * 0.55)
+            cx, cy = tx, ty
+        pts.append((x1, y1))
+        dg.line(pts, fill=240, width=int(round(width * 3.4)))
+        dc.line(pts, fill=255, width=max(2, int(round(width))))
+
+    # 3 股汇聚向底部的苍白青蓝主雷柱 + 密集狂乱分支
+    draw_bolt(W * 0.50, 12, W * 0.50, H - 16, 11.5, 2, 48.0)
+    draw_bolt(W * 0.28, 22, W * 0.47, H - 24, 7.5, 2, 42.0)
+    draw_bolt(W * 0.72, 18, W * 0.53, H - 24, 7.5, 2, 42.0)
+    for _ in range(140):
+        px = rng.uniform(30, W - 30)
+        py = rng.uniform(H * 0.52, H - 18)
+        rr = rng.uniform(1.5, 4.2)
+        ds.ellipse([px - rr, py - rr, px + rr, py + rr], fill=235)
+
+    core = np.asarray(core_img.filter(ImageFilter.GaussianBlur(1.1)), dtype=np.float32) / 255.0
+    halo_near = np.asarray(glow_img.filter(ImageFilter.GaussianBlur(7.5)), dtype=np.float32) / 255.0
+    halo_far = np.asarray(glow_img.filter(ImageFilter.GaussianBlur(22.0)), dtype=np.float32) / 255.0
+    specks = np.asarray(speck_img, dtype=np.float32) / 255.0
+
+    # 色阶：冰青电晕 (92, 204, 255) -> 惨白青 (205, 244, 255) -> 炽白电核 (255, 255, 255)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    cyan_far = np.array([76.0, 196.0, 255.0], dtype=np.float32)
+    cyan_near = np.array([184.0, 238.0, 255.0], dtype=np.float32)
+    white = np.array([255.0, 255.0, 255.0], dtype=np.float32)
+    rgb += halo_far[..., None] * cyan_far * 0.85
+    rgb = rgb * (1.0 - halo_near[..., None] * 0.75) + cyan_near * (halo_near[..., None] * 0.95)
+    rgb = rgb * (1.0 - core[..., None]) + white * core[..., None]
+    # 底部伴随极细冷灰炭屑
+    ash_col = np.array([28.0, 36.0, 44.0], dtype=np.float32)
+    rgb = rgb * (1.0 - specks[..., None] * 0.85) + ash_col * (specks[..., None] * 0.85)
+
+    alpha = np.clip(np.maximum.reduce([core, halo_near * 0.86, halo_far * 0.56, specks * 0.78]), 0.0, 1.0)
+    # 左右边缘平滑淡出，上下贯通
+    u_fade = smoothstep(0.0, 0.08, np.linspace(0, 1, W, dtype=np.float32)) * smoothstep(0.0, 0.08, np.linspace(1, 0, W, dtype=np.float32))
+    alpha *= u_fade[None, :]
+    rgba = np.concatenate([np.clip(rgb, 0, 255), (alpha * 255.0)[..., None]], axis=-1)
+    save_rgba(rgba, os.path.join(TEX_BLADE, "causal_lightning.png"))
+
+    # --- 12B. causal_scanlines.png (512x512): 因果修正水平银白/淡青全屏扫描丝带（还原图3/4/5！）---
+    S = 512
+    rng2 = np.random.default_rng(4042)
+    scan_rgba = np.zeros((S, S, 4), dtype=np.float32)
+    x_grid = np.linspace(0.0, 1.0, S, dtype=np.float32)
+    # 生成数十条粗细、透明度、水平拖尾各异的漫画修正扫描横纹
+    for _ in range(72):
+        y_center = int(rng2.integers(0, S))
+        thick = int(rng2.choice([1, 1, 2, 2, 3, 4]))
+        amp = rng2.uniform(0.28, 0.92)
+        phase = rng2.uniform(0.0, 2.0 * math.pi)
+        freq = rng2.uniform(1.0, 4.0)
+        horiz_mod = 0.45 + 0.55 * (0.5 + 0.5 * np.sin(x_grid * freq * 2.0 * math.pi + phase))
+        for dy in range(-thick, thick + 1):
+            yy = (y_center + dy) % S
+            fall = 1.0 - abs(dy) / (thick + 1.0)
+            a = amp * fall * horiz_mod
+            is_cyan = rng2.random() < 0.35
+            col = np.array([196.0, 232.0, 255.0] if is_cyan else [242.0, 246.0, 252.0], dtype=np.float32)
+            cur_a = scan_rgba[yy, :, 3] / 255.0
+            new_a = np.clip(np.maximum(cur_a, a), 0.0, 1.0)
+            scan_rgba[yy, :, :3] = col[None, :]
+            scan_rgba[yy, :, 3] = new_a * 255.0
+    save_rgba(scan_rgba, os.path.join(TEX_BLADE, "causal_scanlines.png"))
+
+    # --- 12C. trirealm_aura.png (512x512): 橙黑配色「万业蜃楼」风格三界立场环（炽橙内环 + 狂草焦黑墨枝！）---
+    S = 512
+    c = (np.arange(S, dtype=np.float32) + 0.5) / S * 2.0 - 1.0
+    X, Y = np.meshgrid(c, c)
+    R = np.sqrt(X * X + Y * Y)
+    n = fbm(S, S, [(8, 8, 0.55), (24, 24, 0.45)], seed=4043)
+
+    # 中心保留清晰视窗，r=0.58..0.82 为炽烈橙金气场环，外围炸裂焦黑墨枝与飞墨！
+    orange_ring = smoothstep(0.46, 0.60, R + (n - 0.5) * 0.12) * (1.0 - smoothstep(0.70, 0.88, R + (n - 0.5) * 0.14))
+    hot_core = smoothstep(0.54, 0.62, R + (n - 0.5) * 0.08) * (1.0 - smoothstep(0.65, 0.74, R + (n - 0.5) * 0.08))
+
+    br_img = Image.new("L", (S, S), 0)
+    db = ImageDraw.Draw(br_img)
+    rng3 = np.random.default_rng(4044)
+    for i in range(28):
+        a = (2.0 * math.pi * i / 28.0) + rng3.uniform(-0.10, 0.10)
+        rr = 0.54
+        cx0 = S * (0.5 + 0.5 * rr * math.cos(a))
+        cy0 = S * (0.5 + 0.5 * rr * math.sin(a))
+        cur_a = a
+        for seg in range(int(rng3.integers(5, 9))):
+            cur_a += rng3.normal(0.0, 0.34)
+            step = rng3.uniform(11.0, 22.0)
+            nx0, ny0 = cx0 + math.cos(cur_a) * step, cy0 + math.sin(cur_a) * step
+            w0 = max(1, int(round(5.0 - seg * 0.55)))
+            db.line([(cx0, cy0), (nx0, ny0)], fill=255, width=w0)
+            if seg in (2, 4) and rng3.random() < 0.72:
+                fa = cur_a + rng3.choice([-1, 1]) * rng3.uniform(0.45, 0.9)
+                db.line([(nx0, ny0), (nx0 + math.cos(fa) * 16, ny0 + math.sin(fa) * 16)], fill=245, width=max(1, w0 - 1))
+            cx0, cy0 = nx0, ny0
+    for _ in range(160):
+        aa = rng3.uniform(0.0, 2.0 * math.pi)
+        rr = rng3.uniform(0.56, 0.95)
+        px0, py0 = S * (0.5 + 0.5 * rr * math.cos(aa)), S * (0.5 + 0.5 * rr * math.sin(aa))
+        r0 = rng3.uniform(1.2, 3.8)
+        db.ellipse([px0 - r0, py0 - r0, px0 + r0, py0 + r0], fill=245)
+
+    ink = np.asarray(br_img.filter(ImageFilter.GaussianBlur(0.55)), dtype=np.float32) / 255.0
+    ink *= (1.0 - smoothstep(0.90, 0.99, R))
+
+    orange_rgb = np.array([255.0, 124.0, 18.0], dtype=np.float32)
+    gold_rgb = np.array([255.0, 232.0, 128.0], dtype=np.float32)
+    ink_rgb = np.array([10.0, 5.0, 8.0], dtype=np.float32)
+
+    rgb3 = orange_rgb[None, None, :] * (1.0 - hot_core[..., None]) + gold_rgb[None, None, :] * hot_core[..., None]
+    rgb3 = rgb3 * (1.0 - ink[..., None] * 0.96) + ink_rgb[None, None, :] * (ink[..., None] * 0.96)
+    alpha3 = np.clip(np.maximum.reduce([orange_ring * 0.84, hot_core * 0.96, ink * 0.96]), 0.0, 1.0)
+    alpha3 *= (1.0 - smoothstep(0.92, 0.995, R))
+    save_rgba(np.concatenate([np.clip(rgb3, 0, 255), (alpha3 * 255.0)[..., None]], axis=-1),
+              os.path.join(TEX_BLADE, "trirealm_aura.png"))
+
+    # --- 12D. temporal_ring.png (256x256): 三世虚影脚下断笔墨环（渲染时按过去靛青/未来琥珀金染色）---
+    S = 256
+    c = (np.arange(S, dtype=np.float32) + 0.5) / S * 2.0 - 1.0
+    X, Y = np.meshgrid(c, c)
+    R = np.sqrt(X * X + Y * Y)
+    TH = np.arctan2(Y, X)
+    n4 = fbm(S, S, [(8, 8, 0.6), (20, 20, 0.4)], seed=4045)
+    outer_r = smoothstep(0.76, 0.80, R) * (1.0 - smoothstep(0.86, 0.90, R)) * smoothstep(0.18, 0.45, np.abs(np.sin(TH * 3.0 + 0.4)))
+    inner_r = smoothstep(0.56, 0.59, R) * (1.0 - smoothstep(0.63, 0.66, R)) * (0.65 + 0.35 * n4)
+    center_g = np.exp(-((R / 0.38) ** 2.2)) * 0.25
+    a4 = np.clip(np.maximum.reduce([outer_r * 0.96, inner_r * 0.82, center_g]), 0.0, 1.0)
+    rgba4 = np.zeros((S, S, 4), dtype=np.float32)
+    rgba4[..., :3] = 255.0
+    rgba4[..., 3] = a4 * 255.0
+    save_rgba(rgba4, os.path.join(TEX_BLADE, "temporal_ring.png"))
+
+
 if __name__ == "__main__":
     gen_blade_trunk_molten()
     gen_molten_flow_overlay()
@@ -976,4 +1138,5 @@ if __name__ == "__main__":
     gen_ember_particles()
     gen_ink_fleck()
     gen_gui_icon()
-    print("All v3.1 guoman mirage & ink-flame textures generated successfully.")
+    gen_v4_causality_and_trirealm_textures()
+    print("All v4.0 guoman causality, temporal & tri-realm textures generated successfully.")

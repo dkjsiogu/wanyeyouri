@@ -113,9 +113,20 @@ public final class NirvanaTargeter {
         }
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade());
+        // 即便临时切走武器，也允许按 B / N 关闭已开启的三世视界或三界同观，防止被锁在分屏中！
         if (!holding) {
             while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
                 // 未持刃时消耗按键队列，避免切回武器后误触发
+            }
+            while (WanYeClient.TOGGLE_TEMPORAL_KEY.consumeClick()) {
+                if (TemporalEchoRenderer.isSightEnabled()) {
+                    sendToggleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TEMPORAL);
+                }
+            }
+            while (WanYeClient.TOGGLE_TRIREALM_KEY.consumeClick()) {
+                if (TriRealmViewportRenderer.isActive()) {
+                    sendToggleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
+                }
             }
             lockedTarget = null;
             lockedTargetId = -1;
@@ -123,13 +134,23 @@ public final class NirvanaTargeter {
             return;
         }
         while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
-            Vec3 eye = player.getEyePosition(1.0F);
-            Vec3 look = player.getLookAngle().normalize();
-            WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                    NirvanaActionPayload.ACTION_TOGGLE_TERRAIN, -1,
-                    eye.x, eye.y, eye.z, look.x, look.y, look.z));
+            sendToggleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TERRAIN);
+        }
+        while (WanYeClient.TOGGLE_TEMPORAL_KEY.consumeClick()) {
+            sendToggleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TEMPORAL);
+        }
+        while (WanYeClient.TOGGLE_TRIREALM_KEY.consumeClick()) {
+            sendToggleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
         }
         updateLock(player);
+    }
+
+    private static void sendToggleAction(LocalPlayer player, byte actionType) {
+        Vec3 eye = player.getEyePosition(1.0F);
+        Vec3 look = player.getLookAngle().normalize();
+        WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                actionType, -1,
+                eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
     private static void updateLock(LocalPlayer player) {
