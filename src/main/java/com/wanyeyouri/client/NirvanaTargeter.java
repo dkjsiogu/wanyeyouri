@@ -22,6 +22,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -29,20 +30,16 @@ import org.lwjgl.glfw.GLFW;
 import java.util.UUID;
 
 /**
- * 「万业蜃楼」与「溯往蜃楼」双态索敌锁定器 + 单键轮盘（R）/ 三界鼠标跃迁（Alt/中键）总控器。
+ * 「万业蜃楼」现世/过去精准双态索敌器 + 零延迟直觉快捷键总控器（V 地形 · G 斩过去 · N 三界 · Alt/中键秒传）。
  *
- * <ul>
- *   <li><b>现世模式</b>：112 格静默锁定现世生灵，渲染炽橙黑墨「万业蜃楼」裂隙；</li>
- *   <li><b>溯往模式</b>：72 格精准锁定过去残影（含已自爆苦力怕滞留残影），渲染冰青黑墨「溯往蜃楼」裂隙；</li>
- *   <li><b>单键 R</b>：短按（&lt; 4 tick）秒切 现世⇄溯往；长按呼出水墨轮盘切换全部功能；</li>
- *   <li><b>三界鼠标跃迁</b>：三界同观开启时，按住 Left Alt 或鼠标中键释放光标，移至左/右屏单击直接传送！</li>
- * </ul>
+ * <p>在「斩过去（G）」模式下：屏蔽对现世方块的破坏与对现世生灵的误伤，
+ * 左键与右键轻点均直接携带精准锁定的 {@code lockedPastEcho.entityUuid()}，做到指哪斩哪、零误伤大片！</p>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class NirvanaTargeter {
     public static final double LOCK_RANGE = 112.0D;
     private static final double MIN_DOT = Math.cos(Math.toRadians(13.5D));
-    private static final double PAST_MIN_DOT = Math.cos(Math.toRadians(17.5D));
+    private static final double PAST_MIN_DOT = Math.cos(Math.toRadians(18.0D));
 
     @Nullable
     private static Entity lockedTarget = null;
@@ -56,8 +53,6 @@ public final class NirvanaTargeter {
     private static float pastLockProgress = 0.0F;
 
     private static long lastLeftPacketTick = -100L;
-    private static int wheelHoldTicks = 0;
-    private static boolean wheelOpenedThisPress = false;
 
     private NirvanaTargeter() {
     }
@@ -96,30 +91,54 @@ public final class NirvanaTargeter {
         pastLockProgress = progress;
     }
 
-    /** 客户端短按右键松手时触发「万业蜃楼」（溯往模式下自动精确狙杀当前锁定的过去虚影！）。 */
+    /** 客户端短按右键松手时触发「万业蜃楼」（斩过去模式下精准携带锁定残影 UUID！）。 */
     public static void dispatchMirageStrike(LocalPlayer player) {
         if (player == null) return;
         updateLocks(player);
-        int tid = TemporalEchoRenderer.isPastModeEnabled() ? -1 : getLockedTargetId();
+        boolean pastMode = TemporalEchoRenderer.isPastModeEnabled();
+        int tid = pastMode ? -1 : getLockedTargetId();
+        UUID echoId = (pastMode && lockedPastEcho != null) ? lockedPastEcho.entityUuid() : null;
         Vec3 eye = player.getEyePosition(1.0F);
         Vec3 look = player.getLookAngle().normalize();
-        // 若溯往模式下锁定了过去虚影，把瞄准向量微调对准锁定残影心口，保证百发百中！
-        if (TemporalEchoRenderer.isPastModeEnabled() && lockedPastEcho != null) {
+        if (pastMode && lockedPastEcho != null) {
             Vec3 center = new Vec3(lockedPastEcho.echoX(), lockedPastEcho.echoY() + lockedPastEcho.height() * 0.52, lockedPastEcho.echoZ());
             Vec3 to = center.subtract(eye);
-            if (to.lengthSqr() > 0.04) {
-                look = to.normalize();
-            }
+            if (to.lengthSqr() > 0.04) look = to.normalize();
         }
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
                 NirvanaActionPayload.ACTION_MIRAGE_STRIKE, tid,
-                eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                eye.x, eye.y, eye.z, look.x, look.y, look.z, echoId));
     }
 
     @SubscribeEvent
     public static void onLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
         if (!event.getItemStack().is(WanYeItems.blade())) return;
+        fireLeftSlashPacket();
+    }
+
+    /** 斩过去模式下左键对着站在地面/墙前的过去残影挥刀时，拦截原版挖方块并直接精准斩过去！ */
+    @SubscribeEvent
+    public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
+        if (!event.getLevel().isClientSide) return;
+        if (event.getHand() != InteractionHand.MAIN_HAND) return;
+        if (!event.getItemStack().is(WanYeItems.blade())) return;
+        if (!TemporalEchoRenderer.isPastModeEnabled()) return;
+        event.setCanceled(true);
+        fireLeftSlashPacket();
+    }
+
+    /** 斩过去模式下禁止左键直接误伤现世活体，只斩选中的过去残影！ */
+    @SubscribeEvent
+    public static void onAttackEntity(AttackEntityEvent event) {
+        if (!event.getEntity().level().isClientSide) return;
+        if (!event.getEntity().getMainHandItem().is(WanYeItems.blade())) return;
+        if (!TemporalEchoRenderer.isPastModeEnabled()) return;
+        event.setCanceled(true);
+        fireLeftSlashPacket();
+    }
+
+    private static void fireLeftSlashPacket() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return;
@@ -129,21 +148,21 @@ public final class NirvanaTargeter {
         if (delta >= 0L && delta <= 2L) return;
         lastLeftPacketTick = now;
 
+        boolean pastMode = TemporalEchoRenderer.isPastModeEnabled();
+        UUID echoId = (pastMode && lockedPastEcho != null) ? lockedPastEcho.entityUuid() : null;
         Vec3 eye = player.getEyePosition(1.0F);
         Vec3 look = player.getLookAngle().normalize();
-        if (TemporalEchoRenderer.isPastModeEnabled() && lockedPastEcho != null) {
+        if (pastMode && lockedPastEcho != null) {
             Vec3 center = new Vec3(lockedPastEcho.echoX(), lockedPastEcho.echoY() + lockedPastEcho.height() * 0.52, lockedPastEcho.echoZ());
             Vec3 to = center.subtract(eye);
-            if (to.lengthSqr() > 0.04) {
-                look = to.normalize();
-            }
+            if (to.lengthSqr() > 0.04) look = to.normalize();
         }
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                NirvanaActionPayload.ACTION_LEFT_SLASH, getLockedTargetId(),
-                eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                NirvanaActionPayload.ACTION_LEFT_SLASH, pastMode ? -1 : getLockedTargetId(),
+                eye.x, eye.y, eye.z, look.x, look.y, look.z, echoId));
     }
 
-    /** 三界同观开启时，鼠标中键一键释放光标点选左右世界跃迁！ */
+    /** 三界同观开启时，鼠标中键一键释放光标点选左右世界无延迟秒传！ */
     @SubscribeEvent
     public static void onMouseButtonPre(InputEvent.MouseButton.Pre event) {
         if (event.getButton() != GLFW.GLFW_MOUSE_BUTTON_MIDDLE || event.getAction() != GLFW.GLFW_PRESS) return;
@@ -166,8 +185,6 @@ public final class NirvanaTargeter {
             lockedPastUuid = null;
             pastLockProgress = 0.0F;
             lastLeftPacketTick = -100L;
-            wheelHoldTicks = 0;
-            wheelOpenedThisPress = false;
             BladeFirstPersonAnimator.resetState();
             return;
         }
@@ -175,7 +192,7 @@ public final class NirvanaTargeter {
             return;
         }
 
-        // 三界同观开启时：按住 Left Alt 即刻进入全透明鼠标选界跃迁态！
+        // 三界同观开启时：按住 Left Alt 立即释放无遮罩光标，移到左/右世界单击直接秒传！
         if (TriRealmViewportRenderer.isActive() && mc.screen == null && isCursorKeyDown(mc)) {
             mc.setScreen(new TriRealmLeapScreen(true));
             return;
@@ -184,10 +201,18 @@ public final class NirvanaTargeter {
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade());
 
-        // 单键 R：短按秒切 现世⇄溯往；长按 ≥ 4 tick 呼出水墨轮盘！
-        handleWheelKey(mc, player, holding);
-
         if (!holding) {
+            while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {}
+            while (WanYeClient.TOGGLE_PAST_KEY.consumeClick()) {
+                if (TemporalEchoRenderer.isPastModeEnabled()) {
+                    sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE);
+                }
+            }
+            while (WanYeClient.TOGGLE_TRIREALM_KEY.consumeClick()) {
+                if (TriRealmViewportRenderer.isActive()) {
+                    sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
+                }
+            }
             lockedTarget = null;
             lockedTargetId = -1;
             lockProgress = Math.max(0.0F, lockProgress - 0.25F);
@@ -196,50 +221,30 @@ public final class NirvanaTargeter {
             pastLockProgress = Math.max(0.0F, pastLockProgress - 0.25F);
             return;
         }
+
+        // 三个干脆直觉快捷键：V（地形开关）/ G（斩过去视界）/ N（三界同观）
+        while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
+            sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TERRAIN);
+        }
+        while (WanYeClient.TOGGLE_PAST_KEY.consumeClick()) {
+            sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE);
+        }
+        while (WanYeClient.TOGGLE_TRIREALM_KEY.consumeClick()) {
+            sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
+        }
         updateLocks(player);
     }
 
-    private static void handleWheelKey(Minecraft mc, LocalPlayer player, boolean holding) {
-        boolean canUse = holding || TriRealmViewportRenderer.isActive() || TemporalEchoRenderer.isPastModeEnabled();
-        if (!canUse) {
-            wheelHoldTicks = 0;
-            wheelOpenedThisPress = false;
-            while (WanYeClient.BLADE_WHEEL_KEY.consumeClick()) {}
-            return;
-        }
-        if (mc.screen != null) {
-            // 轮盘自身管理松手逻辑
-            return;
-        }
-        // 消费点击事件避免堆积
-        while (WanYeClient.BLADE_WHEEL_KEY.consumeClick()) {}
-        boolean down = isKeyDown(mc, WanYeClient.BLADE_WHEEL_KEY.getKey());
-        if (down) {
-            wheelHoldTicks++;
-            if (wheelHoldTicks >= 4 && !wheelOpenedThisPress) {
-                wheelOpenedThisPress = true;
-                mc.setScreen(new BladeWheelScreen(true));
-            }
-        } else {
-            if (wheelHoldTicks > 0 && wheelHoldTicks < 4 && !wheelOpenedThisPress) {
-                // 短按 R：瞬切 现世 ⇄ 溯往！
-                Vec3 eye = player.getEyePosition(1.0F);
-                Vec3 look = player.getLookAngle().normalize();
-                WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE, -1,
-                        eye.x, eye.y, eye.z, look.x, look.y, look.z));
-            }
-            wheelHoldTicks = 0;
-            wheelOpenedThisPress = false;
-        }
+    private static void sendSimpleAction(LocalPlayer player, byte actionType) {
+        Vec3 eye = player.getEyePosition(1.0F);
+        Vec3 look = player.getLookAngle().normalize();
+        WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                actionType, -1, eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
     private static boolean isCursorKeyDown(Minecraft mc) {
-        return isKeyDown(mc, WanYeClient.TRIREALM_CURSOR_KEY.getKey());
-    }
-
-    private static boolean isKeyDown(Minecraft mc, InputConstants.Key key) {
         long win = mc.getWindow().getWindow();
+        InputConstants.Key key = WanYeClient.TRIREALM_CURSOR_KEY.getKey();
         if (key.getType() == InputConstants.Type.KEYSYM) {
             return InputConstants.isKeyDown(win, key.getValue());
         }
@@ -251,7 +256,6 @@ public final class NirvanaTargeter {
 
     private static void updateLocks(LocalPlayer player) {
         if (TemporalEchoRenderer.isPastModeEnabled()) {
-            // 溯往模式：专注以「溯往蜃楼」锁定过去残影，隐藏现世炽橙锁避免视觉重叠！
             lockedTarget = null;
             lockedTargetId = -1;
             lockProgress = Math.max(0.0F, lockProgress - 0.25F);
@@ -277,7 +281,6 @@ public final class NirvanaTargeter {
             if (dist < 1.0 || dist > 72.0) continue;
             double dot = to.scale(1.0 / dist).dot(look);
             if (dot < PAST_MIN_DOT) continue;
-            // 带有爆炸/伤害可回溯因果的过去虚影（如自爆苦力怕）获得轻微吸附优先级！
             double causalBonus = e.hasUndoableActions() ? -1.8 : 0.0;
             double score = (1.0 - dot) * 85.0 + dist * 0.025 + causalBonus;
             if (score < bestScore) {
@@ -289,15 +292,15 @@ public final class NirvanaTargeter {
         if (best != null) {
             if (!best.entityUuid().equals(lockedPastUuid)) {
                 lockedPastUuid = best.entityUuid();
-                pastLockProgress = 0.30F;
+                pastLockProgress = 0.32F;
             } else {
-                pastLockProgress = Math.min(1.0F, pastLockProgress + 0.16F);
+                pastLockProgress = Math.min(1.0F, pastLockProgress + 0.18F);
             }
             lockedPastEcho = best;
         } else {
             lockedPastEcho = null;
             lockedPastUuid = null;
-            pastLockProgress = Math.max(0.0F, pastLockProgress - 0.22F);
+            pastLockProgress = Math.max(0.0F, pastLockProgress - 0.24F);
         }
     }
 

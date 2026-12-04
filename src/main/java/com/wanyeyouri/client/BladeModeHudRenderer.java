@@ -13,7 +13,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
- * 极简右下角「剑境」水墨铭牌（仅持刃时浮现：现世炽金 / 溯往冰青 + 单键 R 提示，克制不挡视野）。
+ * 极简右下角「万业有日」状态铭牌（统一水墨黑×绯红炽金画风，直观提示 V/G/N 状态）。
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class BladeModeHudRenderer {
@@ -24,7 +24,6 @@ public final class BladeModeHudRenderer {
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.options.hideGui) return;
-        if (mc.screen instanceof BladeWheelScreen) return;
 
         ItemStack held = mc.player.getMainHandItem().is(WanYeItems.blade())
                 ? mc.player.getMainHandItem()
@@ -50,12 +49,13 @@ public final class BladeModeHudRenderer {
         int y1 = h - 10;
         int y0 = y1 - 26;
 
-        int accent = pastOn ? 0xEE74E8FF : 0xEEFF9A34;
-        gg.fill(x0, y0, x1, y1, 0x990A0508);
+        // 统一炽红×熔金×漆黑水墨视觉语言（斩过去=炽绯红，现世=熔金橙！）
+        int accent = pastOn ? 0xEEE03028 : 0xEEFF9A34;
+        gg.fill(x0, y0, x1, y1, 0xA60A0407);
         gg.fill(x0, y0, x0 + 2, y1, accent);
-        gg.fill(x0, y1 - 1, x1, y1, (accent & 0x00FFFFFF) | 0x77000000);
+        gg.fill(x0, y1 - 1, x1, y1, (accent & 0x00FFFFFF) | 0x88000000);
 
-        gg.drawString(mc.font, title, x0 + 8, y0 + 4, pastOn ? 0xFF8CEEFF : 0xFFFFBD59, true);
-        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCBDB5AA, false);
+        gg.drawString(mc.font, title, x0 + 8, y0 + 4, pastOn ? 0xFFFF7A5C : 0xFFFFBE58, true);
+        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCBEB4A8, false);
     }
 }

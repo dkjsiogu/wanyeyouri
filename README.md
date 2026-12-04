@@ -30,10 +30,10 @@
 - **全 3D 原创重刃模型与无光照自发光管线**
   - 上移握持重心与延长焦黑剑柄及垂落根须、炭化枯枝护手、炽红流火木干、白热捧日枝笼与 2.2 圈旋转螺旋【日】轮，随呼吸与动态风压轻微摇曳。
   - 独立第一人称三段连斩手部身法与第三人称全身骨骼挥砍 / 突刺 / 唤日动作（基于 `HumanoidModelMixin`）。
-- **国漫水墨 × 业火战斗演出**
-  - 三段斜切硬边水墨斩痕、112 格静默「万业蜃楼」墨枝裂隙锁定、超音速火锋与后掠式水墨马赫音爆环、跨区块咆哮日炎柱，以及背后 1024px 分形雷枝「此【日】」。
-- **单键水墨轮盘，告别繁杂快捷键**
-  - **短按 `R`** 瞬间切换「现世（斩现在）⇄ 溯往（斩过去）」；**长按 `R`** 呼出浮空水墨×业火轮盘，一笔滑动切换剑境、三界同观与地形破坏开关。
+- **高度统一的国漫水墨 × 业火视觉体系**
+  - 焦墨黑、炽绯红与熔金业火贯穿全套招式、万业蜃楼锁定阵、溯往过去残影与三界同观破障立场；唯有 8 分 20 秒的「因果律之罚 / 修正」呈现冷冽静谧的惨白冰青分形雷瀑与水平扫描线，一热一冷对比鲜明。
+- **零延迟直觉按键与状态铭牌**
+  - 保留最顺手的三键直切：**`V` 地形开关** · **`G` 溯往斩过去** · **`N` 三界同观**（三界开启时按住 `Alt` 或中键点选左右世界无延迟秒传），右下角附极简水墨铭牌实时显示状态。
 - **全定制 13 组空间音效**
   - 13 组 44.1kHz 单声道 OGG Vorbis 空间音效：温润木心燃火、烈焰破风、日炎轰鸣、冷冽静谧的因果雷落、倒带修正与三界同开共鸣。
 
@@ -46,13 +46,13 @@
   - **第一击**：漫天悄无声息的惨白×冰青分形雷瀑骤降，最高规格必杀即死（穿透创造、无敌、图腾与免死事件），强制打回**生存模式**。
   - **第二击**：打入**旁观者模式**抬升回望毁灭现场，全屏浮现漫画感水平银白扫描线，亲眼见证此前毁灭的一切山河与生灵按时间倒序回放复原。
   - **第三击**：一切修正归位后最终苍白雷落，清空角色数据、删除 `playerdata/<uuid>.dat` 并将该 UUID 永久写入本存档抹除名册（OP 可用 `/wanyeyouri causal restore <uuid>` 解除）。
-- **「溯往 · 斩过去」（此日无明日，唯斩现在与过去）**
-  - 短按 **`R`** 切入「溯往」态，周围生灵身后浮现 **4 帧流动靛青残影长链** 与逆流因果光带；即便苦力怕已自爆身亡，其过去残影仍滞留 14 秒并亮起白色异常因果环。
-  - 准心瞄准任意过去残影即展开专属 **「溯往 · 万业蜃楼」冰青×黑墨枯枝锁定裂隙**；挥斩或轻点右键即刻爆发白青断时新月斩与因果雷链，活体死于过去落点，**被炸毁的弹坑随水平扫描线由底向上逐帧缝合复原**。
-- **「三界同观 · 三界同斩 · 鼠标点选跃迁」**
-  - 在 `R` 轮盘中开启 **三界同观**：**左 1/3 下界（智能锚定开阔熔岩洞窟）｜中 1/3 主世界｜右 1/3 末地（固定锚定末地传送门主岛黑曜石柱环带，沉浸式传送门视效）**，三界 1:1 移动与转头同步。
-  - 开启即自带飞行与周身橙黑枯枝「万业蜃楼」破障立场，所有攻击均在三个真实维度同时爆发。
-  - 按住 **`Left Alt`** 或 **鼠标中键** 释放无遮罩光标，移至左屏（下界）或右屏（末地）单击左键，**直接跨维度跃迁进入所见真实世界**。
+- **「溯往 · 斩过去」（按 `G` 键切换，此日无明日）**
+  - 按 **`G`** 切入「溯往」单点精准态，周围生灵身后浮现 **4 帧焦墨暗红→炽红熔金残影长链** 与逆流业火丝带；苦力怕自爆消亡后，其过去残影仍滞留 14 秒并亮起炽金异常因果环。
+  - 准心锁定过去残影时展开统一的 **橙黑「万业蜃楼」墨枝裂隙**；左键或右键轻点**仅精准斩灭锁定的那一道过去残影**（绝不误伤现世旁观生灵、绝不劈出大片峡谷），活体死于过去落点，**爆炸弹坑由底向上逐帧缝合复原**。
+- **「三界同观 · 三界同斩 · 无延迟秒传」（按 `N` 键开关）**
+  - **左 1/3 下界（智能锚定开阔熔岩/绯红洞窟）｜中 1/3 主世界｜右 1/3 末地（固定锚定末地主岛黑曜石柱环带，沉浸式传送门视效）**，三界 1:1 移动与转头同步。
+  - 开启即自带飞行与周身 4.2 格橙黑「万业蜃楼」破障立场，**三界同步破坏一切**（含黑曜石、熔岩、水体与全部地形，所有招式同时在三个真实维度爆发）。
+  - 按住 **`Left Alt`** 或 **鼠标中键** 释放光标，点一下左屏（下界）或右屏（末地）**零阻塞无延迟秒传**进入所见真实世界。
 
 ---
 
@@ -60,13 +60,15 @@
 
 | 操作 | 招式 / 功能 | 效果说明 |
 | --- | --- | --- |
-| **左键** | **斩（三连）** | 三段全身重刃连斩与水墨斩痕，横扫 **72 格** 劈山裂地；溯往态下瞄准过去虚影则直斩过去 |
-| **右键轻点** | **蜃楼 / 溯往蜃楼** | 现世态 112 格炽橙火锋破山贯敌；溯往态以冰青黑墨裂隙精准狙杀过去虚影并逐帧复原弹坑 |
+| **左键** | **斩（三连）** | 现世态 72 格三连爆山重斩；`G` 溯往态转为单点精准斩过去（零误伤现世与地形） |
+| **右键轻点** | **蜃楼** | 现世态 112 格炽橙火锋破山贯敌；`G` 溯往态精准斩断锁定的过去残影并逐帧复原弹坑 |
 | **右键蓄力** | **日炎** | 长按蓄势，释放 **112 格 × 27 格宽** 的咆哮业火洪流，贯穿连绵山脉 |
-| **右键长蓄（≥ 2.6 秒）** | **涤空** | 蓄满提示「日炎已满」后松手，释放五环遮天洪流；开启地形破坏时视距级全视野清空 |
+| **右键长蓄（≥ 2.6 秒）** | **涤空** | 蓄满提示「日炎已满」后松手，释放五环遮天洪流；视距级全视野清空 |
 | **潜行 + 右键** | **显日** | 背后显化 12 秒分形雷枝大日，提供抗火与增益并持续灼烧逼近的敌对生物 |
-| **短按 / 长按 `R`** | **剑境 / 轮盘** | 短按秒切 **现世 ⇄ 溯往**；长按呼出水墨轮盘统一控制剑境、三界同观与地形破坏开关 |
-| **按住 `Alt` / 鼠标中键** | **三界鼠标跃迁** | 三界同观开启时释放光标，移至左/右世界单击直接跨维度传送 |
+| **`V` 键（可改键）** | **地形开关** | 一键切换常规模式下的 **地形破坏：开 / 关** |
+| **`G` 键（可改键）** | **溯往斩过去** | 开启 / 关闭过去残影长链与单点精准斩过去模式 |
+| **`N` 键（可改键）** | **三界同观** | 开启 / 关闭三分屏、自动飞行、三界同步破坏一切与三界同斩 |
+| **按住 `Alt` / 中键** | **三界秒传** | 三界同观开启时释放光标，点击左/右世界无延迟秒传进入该真实维度 |
 
 ### 管理与演示指令（OP 权限 2）
 - `/wanyeyouri causal status` — 查看因果律阶段、剩余时间与已记录历史数
@@ -92,22 +94,22 @@
   </tr>
   <tr>
     <td width="50%">
-      <img src=".github/assets/temporal-echoes.png" alt="溯往蜃楼锁定过去虚影" />
-      <p align="center"><sub>「溯往」多帧残影长链与冰青黑墨「溯往蜃楼」锁定苦力怕过去残影</sub></p>
+      <img src=".github/assets/temporal-echoes.png" alt="溯往锁定过去虚影" />
+      <p align="center"><sub>按 G 显现焦墨绯红过去残影长链，橙黑「万业蜃楼」精准锁定苦力怕过去残影</sub></p>
     </td>
     <td width="50%">
-      <img src=".github/assets/past-sever.png" alt="斩断过去逐帧复原弹坑" />
-      <p align="center"><sub>一击斩断过去——白青断时裂隙与因果雷链逐帧缝合 69 格爆炸弹坑</sub></p>
+      <img src=".github/assets/past-sever.png" alt="精准单点斩过去复原弹坑" />
+      <p align="center"><sub>精准单点斩断过去——旁观生灵与地面零误伤，69 格爆炸弹坑逐帧复原</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src=".github/assets/trirealm-split.png" alt="三界同观沉浸式三分屏" />
-      <p align="center"><sub>「三界同观」左·绯红下界 ｜ 中·橙黑立场飞行 ｜ 右·末地黑曜石巨柱与水晶</sub></p>
+      <p align="center"><sub>按 N 开启「三界同观」：左·绯红下界 ｜ 中·橙黑立场飞行 ｜ 右·末地黑曜石巨柱与水晶</sub></p>
     </td>
     <td width="50%">
-      <img src=".github/assets/blade-wheel.png" alt="单键 R 水墨剑境轮盘" />
-      <p align="center"><sub>长按 R 呼出水墨×业火轮盘，一笔切换全部模式与三界</sub></p>
+      <img src=".github/assets/overcharge-beam.png" alt="超级大蓄遮天洪流" />
+      <p align="center"><sub>「涤空」五环遮天日炎洪流</sub></p>
     </td>
   </tr>
   <tr>
@@ -116,8 +118,8 @@
       <p align="center"><sub>「万业蜃楼」墨枝裂隙与超音速水墨音爆环</sub></p>
     </td>
     <td width="50%">
-      <img src=".github/assets/overcharge-beam.png" alt="超级大蓄遮天洪流" />
-      <p align="center"><sub>「涤空」五环遮天日炎洪流</sub></p>
+      <img src=".github/assets/horizon-wipe.png" alt="超级大蓄涤空" />
+      <p align="center"><sub>超级大蓄「涤空」后——面向方向视距级清空</sub></p>
     </td>
   </tr>
 </table>
@@ -171,9 +173,10 @@
 
 **Wan Ye You Ri (万业有日涅槃无枝)** is a non-commercial, open-source Minecraft **1.21.1 (NeoForge)** weapon mod inspired by the manhua *Sun and Moon Coincident (《日月同错》)*.
 
-- **Scratch-Made Visuals & Audio**: Custom 3D burning branchless-trunk blade with raised grip & extended charred pommel/roots, animated white-hot sun crown, unlit shader pipeline, custom first-person & full-body third-person animations, ink-flame combat VFX, and 13 custom mono OGG sound effects.
+- **Unified Ink-Flame Aesthetic**: Custom 3D burning branchless-trunk blade with raised grip, animated white-hot sun crown, unlit shader pipeline, custom first-person & full-body third-person animations, unified charred-ink × crimson-gold VFX across combat, Sever Past, and Tri-Realm, and 13 custom mono OGG sound effects.
 - **v2.0 Major Systems**:
   - **8m20s Causal Retribution & Causal Correction**: Records all terrain destruction (including horizon wipes) and entity deaths after acquiring the blade. After 8m20s (`10,000` ticks), silent fractal white-cyan lightning delivers 3 absolute strikes: (1) bypasses Creative/invulnerability/Totems and kills back to Survival, (2) forces Spectator mode with full-screen horizontal scanlines while all destruction rewinds in reverse, (3) erases player data and exiles that UUID from the world (recoverable via `/wanyeyouri causal restore <uuid>`).
-  - **Sever the Past (No Tomorrow — Present / Past Mode via `R`)**: The blade embodies *This Day*, so there is no future — only **Present** and **Sever Past**. Tap `R` to reveal 4-frame indigo-cyan historical motion trails (lingering 14s even after a Creeper explodes!), lock onto Past Echoes with an icy-cyan × black-ink **Past Mirage Rift**, and sever the past to progressively rewind blast craters block-by-block with horizontal scanlines.
-  - **Immersive Tri-Realm Split & Click-to-Leap (`Hold R` Wheel / `Alt` or Middle-Click)**: Splits the view into **Left: Open Nether Vista | Center: Overworld | Right: Main End Island Obsidian Pillars & Portal** with synchronized movement, orange-black flight/block-shattering aura, simultaneous 3-realm combat, and free-cursor click-to-leap straight into any real dimension.
+  - **Surgical Sever Past (`G` Key — No Tomorrow)**: Reveals 4-frame charred-crimson historical motion trails (lingering 14s even after a Creeper explodes!), locks onto Past Echoes with the unified orange-black **Mirage Rift**, and surgically severs ONLY the locked Past Echo with zero AoE collateral or accidental terrain carving — progressively rewinding blast craters block by block.
+  - **Tri-Realm Destroy-All & Instant Leap (`N` Key + `Alt`/Middle-Click)**: Splits the screen into **Left: Open Nether Cavern | Center: Overworld | Right: Main End Island Obsidian Pillars & Crystals**, grants flight + an orange-black aura that destroys everything across all three real worlds simultaneously (including Obsidian & fluids), and lets you click Left/Right panels for zero-latency (~9ms) instant dimension leap.
+- **Direct Hotkeys**: `V` (Terrain toggle), `G` (Sever Past mode), `N` (Tri-Realm split), `Alt` / Middle-Click (Mouse instant leap).
 - **License**: MIT License. Non-commercial fan work; all rights to the original manhua belong to its respective creators and copyright holders.

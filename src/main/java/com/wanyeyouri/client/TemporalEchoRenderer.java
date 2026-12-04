@@ -34,13 +34,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 「溯往 · 斩过去」电影级 3D 残影长链与「溯往蜃楼」冰青黑墨锁定阵渲染器。
+ * 「溯往 · 斩过去」统一水墨黑×炽绯红×熔金画风 3D 残影长链与「万业蜃楼」过去锁定阵渲染器。
  *
+ * <p>与「万业有日涅槃无枝」整套国漫水墨业火画风 100% 统一（彻底告别违和冰蓝色）：</p>
  * <ul>
- *   <li><b>多帧流动残影长链</b>：为每个生物渲染 3 帧递减靛青水墨残影 + 主过去锚点幽影，
- *       以双层逆流因果光带串联现世与过去；已自爆消亡的苦力怕仍保留 14 秒完整 3D 残影与白色异常因果环；</li>
- *   <li><b>「溯往 · 万业蜃楼」专属锁定阵</b>：准心选中任意过去虚影时，在其侧前方撕开
- *       焦黑水墨枯枝×冷青寒雾裂隙，探出高速震颤的冰白寒锋剑尖直指过去虚影咽喉！</li>
+ *   <li><b>焦墨绯红残影长链</b>：身后拖曳焦墨暗红历史虚影，主过去锚点泛起炽红熔金余烬微光；</li>
+ *   <li><b>双层水墨余烬阵与逆流业火丝带</b>：漆黑墨印外环 + 炽橙熔金反转时间环 + 绯红熔金逆流因果丝带；</li>
+ *   <li><b>「万业蜃楼 · 溯往」精准锁定阵</b>：准心选中任一过去残影时，撕开与原版同源的
+ *       漆黑狂草枯枝粉雾空间裂隙 + 蓄势微颤的炽橙金剑尖直指过去残影咽喉！</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
@@ -113,14 +114,14 @@ public final class TemporalEchoRenderer {
         PastEchoEntry locked = NirvanaTargeter.getLockedPastEcho();
         float lockProg = NirvanaTargeter.getPastLockProgress();
 
-        // Pass 1: 渲染多帧历史水墨青影长链（中间 2 帧淡青拖影 + 锚点清晰过去真影！）
+        // Pass 1: 焦墨暗红→炽红熔金 多帧过去残影长链（与武器焦木业火 100% 统一视觉！）
         for (PastEchoEntry e : snap) {
             Entity modelEntity = resolveEntityForGhost(level, e);
             if (modelEntity == null) continue;
             boolean isLocked = locked != null && locked.entityUuid().equals(e.entityUuid());
             float linger = Mth.clamp(e.lingerRatio(), 0.25F, 1.0F);
 
-            // 1A. 中间历史拖影（trail[1], trail[2]）形成电影感残影拖尾
+            // 1A. 中间历史拖影：焦黑墨红渐隐剪影
             List<TrailNode> trail = e.trail();
             if (trail.size() >= 3) {
                 for (int idx = trail.size() - 2; idx >= 1; idx--) {
@@ -128,50 +129,49 @@ public final class TemporalEchoRenderer {
                     double d2Cur = sqDist(n.x(), n.y(), n.z(), e.curX(), e.curY(), e.curZ());
                     double d2Anchor = sqDist(n.x(), n.y(), n.z(), e.echoX(), e.echoY(), e.echoZ());
                     if (d2Cur < 0.22 || d2Anchor < 0.22) continue;
-                    int fadeA = (int) ((idx == 1 ? 82 : 48) * linger);
+                    int fadeA = (int) ((idx == 1 ? 92 : 56) * linger);
                     renderGhostEntityAt(dispatcher, modelEntity, n.x(), n.y(), n.z(), n.yaw(),
-                            camPos, pose, buffer, 64, 152, 224, fadeA, "trail_" + idx);
+                            camPos, pose, buffer, 118, 22, 18, fadeA, "trail_" + idx);
                 }
             }
 
-            // 1B. 主过去锚点幽影（被「溯往蜃楼」锁定时泛起冷冽炽白微光！）
-            int r = isLocked ? 175 : (e.hasUndoableActions() ? 148 : 98);
-            int g = isLocked ? 242 : (e.hasUndoableActions() ? 236 : 216);
-            int b = 255;
-            int a = (int) ((isLocked ? 205 : 168) * linger);
-            float bob = 0.035F * Mth.sin(time * 0.16F + e.entityUuid().hashCode());
+            // 1B. 主过去锚点幽影：炽红余烬（被锁定或携带爆炸因果时转为炽橙熔金高亮！）
+            int r = isLocked ? 255 : (e.hasUndoableActions() ? 250 : 215);
+            int g = isLocked ? 142 : (e.hasUndoableActions() ? 98 : 48);
+            int b = isLocked ? 46 : (e.hasUndoableActions() ? 32 : 24);
+            int a = (int) ((isLocked ? 212 : 178) * linger);
+            float bob = 0.032F * Mth.sin(time * 0.16F + e.entityUuid().hashCode());
             renderGhostEntityAt(dispatcher, modelEntity, e.echoX(), e.echoY() + bob, e.echoZ(), e.yaw(),
                     camPos, pose, buffer, r, g, b, a, "anchor");
         }
 
-        // Pass 2: 脚下双层法阵（外层黑墨水印 + 内层冰青反转时间环；带可撤回爆炸因果的额外浮现炽白因果异常环！）
+        // Pass 2: 脚下漆黑墨印外环 + 炽橙熔金反转时间法阵
         VertexConsumer darkSealVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_seal_ink", TEX_RING));
         for (PastEchoEntry e : snap) {
-            float rad = Math.max(0.95F, e.width() * 1.38F);
+            float rad = Math.max(0.98F, e.width() * 1.42F);
             float spin = (float) Math.toRadians(time * 1.1F);
             drawGroundRing(darkSealVc, pose, camPos, e.echoX(), e.echoY() + 0.04, e.echoZ(), rad, spin,
-                    12, 18, 28, (int) (185 * Mth.clamp(e.lingerRatio(), 0.35F, 1.0F)));
+                    12, 4, 7, (int) (205 * Mth.clamp(e.lingerRatio(), 0.35F, 1.0F)));
         }
         buffer.endBatch();
 
-        VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_seal_cyan", TEX_RING));
+        VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_seal_ember", TEX_RING));
         for (PastEchoEntry e : snap) {
             boolean isLocked = locked != null && locked.entityUuid().equals(e.entityUuid());
             float linger = Mth.clamp(e.lingerRatio(), 0.35F, 1.0F);
-            float rad = Math.max(0.76F, e.width() * 1.12F) * (isLocked ? (1.08F + 0.08F * Mth.sin(time * 0.5F)) : 1.0F);
-            float spin = (float) Math.toRadians(-time * (isLocked ? 3.6F : 2.1F));
+            float rad = Math.max(0.76F, e.width() * 1.12F) * (isLocked ? (1.10F + 0.08F * Mth.sin(time * 0.5F)) : 1.0F);
+            float spin = (float) Math.toRadians(-time * (isLocked ? 3.8F : 2.1F));
             drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.07, e.echoZ(), rad, spin,
-                    isLocked ? 180 : 95, isLocked ? 248 : 224, 255, (int) ((isLocked ? 245 : 210) * linger));
-            // 若该过去残影带有「可回溯爆炸/破坏因果」（如已自爆苦力怕），额外渲染一层脉冲白金警报时间环！
+                    255, isLocked ? 168 : 96, isLocked ? 52 : 26, (int) ((isLocked ? 245 : 210) * linger));
             if (e.hasUndoableActions()) {
                 float pulseR = rad * (1.28F + 0.14F * Mth.sin(time * 0.32F));
                 drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.10, e.echoZ(), pulseR, -spin * 0.7F,
-                        230, 252, 255, (int) (195 * linger));
+                        255, 224, 142, (int) (205 * linger));
             }
         }
         buffer.endBatch();
 
-        // Pass 3: 双层逆流因果丝带（沿 4 帧历史路径平滑弯曲，外层靛青柔光 + 内层纯白细丝！）
+        // Pass 3: 绯红熔金逆流因果丝带（外层深绯红火晕 + 内层炽金白丝，从现世逆流回过去！）
         VertexConsumer threadVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_causal_stream", TEX_GLOW));
         for (PastEchoEntry e : snap) {
             List<TrailNode> trail = e.trail();
@@ -197,7 +197,6 @@ public final class TemporalEchoRenderer {
                 Vec3 view = camPos.subtract(prev.lerp(next, 0.5));
                 Vec3 perp = seg.cross(view);
                 perp = perp.lengthSqr() < 1e-5 ? new Vec3(0, 1, 0) : perp.normalize();
-                // 逆流脉动光波（从现世流向过去锚点！）
                 float flow = 0.65F + 0.35F * Mth.sin(t * 10.0F + time * 0.55F);
                 float hwHalo = (isLocked ? 0.16F : 0.11F) * (0.55F + 0.45F * Mth.sin(t * (float) Math.PI));
                 float hwCore = hwHalo * 0.36F;
@@ -206,30 +205,27 @@ public final class TemporalEchoRenderer {
                         prev.add(perp.scale(hwHalo)), 0.9F, 0.1F,
                         next.add(perp.scale(hwHalo)), 0.9F, 0.9F,
                         next.subtract(perp.scale(hwHalo)), 0.1F, 0.9F,
-                        72, 198, 255, (int) ((isLocked ? 185 : 128) * flow));
+                        238, 66, 24, (int) ((isLocked ? 195 : 138) * flow));
                 emitQuad(threadVc, m,
                         prev.subtract(perp.scale(hwCore)), 0.25F, 0.25F,
                         prev.add(perp.scale(hwCore)), 0.75F, 0.25F,
                         next.add(perp.scale(hwCore)), 0.75F, 0.75F,
                         next.subtract(perp.scale(hwCore)), 0.25F, 0.75F,
-                        235, 252, 255, (int) ((isLocked ? 235 : 175) * flow));
+                        255, 228, 152, (int) ((isLocked ? 240 : 185) * flow));
                 prev = next;
             }
             pose.popPose();
         }
         buffer.endBatch();
 
-        // Pass 4: 「溯往 · 万业蜃楼」过去虚影专属锁定阵（焦黑墨枝裂隙 + 寒青白锋剑尖直指过去虚影咽喉！）
+        // Pass 4: 100% 统一画风的「万业蜃楼 · 溯往」锁定阵（焦黑墨枝粉雾裂隙 + 极速炽橙金剑尖！）
         if (locked != null && lockProg > 0.02F) {
             renderPastMirageLockOn(pose, buffer, camPos, mc.player, locked, lockProg, partial, time);
             buffer.endBatch();
         }
     }
 
-    /**
-     * 渲染与原版「万业蜃楼」同源国漫水墨画风的「溯往蜃楼」锁定阵：
-     * 漆黑狂草枯枝 + 寒青银白空间裂隙 + 蓄势高速微颤的冰白寒锋剑尖直指选中的过去虚影！
-     */
+    /** 100% 统一原版「万业蜃楼」橙黑水墨业火画风的过去虚影锁定阵！ */
     private static void renderPastMirageLockOn(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                                Player player, PastEchoEntry target, float lockProg,
                                                float partial, float time) {
@@ -252,38 +248,38 @@ public final class TemporalEchoRenderer {
         float c1 = 1.70158F;
         float x = Mth.clamp(lockProg, 0.0F, 1.0F) - 1.0F;
         float open = 1.0F + (c1 + 1.0F) * x * x * x + c1 * x * x;
-        float riftRadius = (1.38F + 0.16F * Math.min(2.2F, target.height())) * open;
+        float riftRadius = (1.42F + 0.16F * Math.min(2.2F, target.height())) * open;
         float spinRad = (float) Math.toRadians(-time * 1.15F);
 
         pose.pushPose();
         pose.translate(riftPos.x - camPos.x, riftPos.y - camPos.y, riftPos.z - camPos.z);
         Matrix4f m = pose.last().pose();
 
-        // A. 寒青×漆黑墨枝空间裂隙环（使用冷冽青白染色，一眼区分「溯往」与「现世」！）
+        // A. 原汁原味「万业蜃楼」漆黑墨枝粉红雾裂隙环
         VertexConsumer riftVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_lock_rift", TEX_MIRAGE_RIFT));
-        emitBillboardQuad(riftVc, m, side, up, riftRadius, spinRad, 118, 226, 255, (int) (245 * lockProg));
+        emitBillboardQuad(riftVc, m, side, up, riftRadius, spinRad, 255, 255, 255, (int) (248 * lockProg));
 
-        // B. 10 枝立体焦黑狂草水墨枯枝自裂隙周缘盘旋伸出（纯正「万业蜃楼」灵魂！）
+        // B. 10 枝立体焦黑狂草水墨枯枝盘旋伸出
         VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
         for (int i = 0; i < 10; i++) {
             float a = (float) (2.0 * Math.PI * i / 10.0) - time * 0.025F;
             Vec3 rDir = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
             Vec3 tDir = side.scale(-Mth.sin(a)).add(up.scale(Mth.cos(a)));
-            double len = (0.72 + 0.34 * Mth.sin(i * 3.1F)) * open;
+            double len = (0.76 + 0.34 * Mth.sin(i * 3.1F)) * open;
             double curl = (i % 2 == 0 ? 1 : -1) * 0.38 * len;
             Vec3 b0 = rDir.scale(riftRadius * 0.42).subtract(tDir.scale(0.055 * open));
             Vec3 b1 = rDir.scale(riftRadius * 0.42).add(tDir.scale(0.055 * open));
             Vec3 mid0 = rDir.scale(riftRadius * 0.42 + len * 0.55).add(tDir.scale(curl * 0.48 - 0.03 * open)).add(aimDir.scale(0.22 * len));
             Vec3 mid1 = rDir.scale(riftRadius * 0.42 + len * 0.55).add(tDir.scale(curl * 0.48 + 0.03 * open)).add(aimDir.scale(0.22 * len));
             Vec3 tip = rDir.scale(riftRadius * 0.42 + len).add(tDir.scale(curl)).add(aimDir.scale(0.55 * len));
-            emitDoubleSidedQuad(barkVc, m, b0, b1, mid1, mid0, 10, 10, 18, 255);
-            emitDoubleSidedQuad(barkVc, m, mid0, mid1, tip, tip, 10, 10, 18, 255);
+            emitDoubleSidedQuad(barkVc, m, b0, b1, mid1, mid0, 12, 4, 8, 255);
+            emitDoubleSidedQuad(barkVc, m, mid0, mid1, tip, tip, 12, 4, 8, 255);
         }
 
-        // C. 裂隙正中探出高速微颤的「冰白寒青剑尖」（4 面立体星形残影直指过去虚影咽喉！）
-        VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_lock_tip", TEX_MIRAGE_TIP));
-        float tipLen = (1.50F + 0.16F * Mth.sin(time * 0.45F)) * open;
-        float tipHalfW = 0.54F * open;
+        // C. 裂隙正中探出高速微颤的「极速炽橙金剑尖」直指过去残影咽喉！
+        VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_lock_tip", TEX_MIRAGE_TIP));
+        float tipLen = (1.55F + 0.16F * Mth.sin(time * 0.45F)) * open;
+        float tipHalfW = 0.56F * open;
         float vibX = 0.026F * Mth.sin(time * 3.3F);
         float vibY = 0.026F * Mth.cos(time * 3.9F);
         Vec3 tipBase = side.scale(vibX).add(up.scale(vibY));
@@ -296,25 +292,25 @@ public final class TemporalEchoRenderer {
                     tipBase.add(ax.scale(tipHalfW)), 0.0F, 1.0F,
                     tipHead.add(ax.scale(tipHalfW)), 1.0F, 1.0F,
                     tipHead.subtract(ax.scale(tipHalfW)), 1.0F, 0.0F,
-                    168, 240, 255, (int) (240 * lockProg));
+                    255, 255, 255, (int) (245 * lockProg));
         }
 
-        // D. 16 颗逆向旋入裂隙的漆黑墨屑与银青时间微粒
+        // D. 16 颗逆向旋入裂隙的漆黑墨屑与炽橙火星
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_lock_ink", TEX_INK_FLECK));
         Vec3 toCam = camPos.subtract(riftPos).normalize();
         Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
         ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
         Vec3 iu = toCam.cross(ir).normalize();
         for (int i = 0; i < 16; i++) {
-            float lf = 1.0F - ((time * 0.018F + i * 0.213F) % 1.0F); // 逆流向内旋入！
+            float lf = 1.0F - ((time * 0.018F + i * 0.213F) % 1.0F);
             float ang = i * 2.39996F - lf * 1.8F;
             float rr = riftRadius * (0.38F + 0.65F * lf);
             Vec3 pos = side.scale(Mth.cos(ang) * rr).add(up.scale(Mth.sin(ang) * rr)).add(aimDir.scale(0.18 * lf));
             float sz = 0.038F * (0.5F + 0.5F * lf);
-            boolean cyan = (i % 3 == 0);
+            boolean ember = (i % 3 == 0);
             emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.4F, sz * 0.75F,
-                    cyan ? 150 : 10, cyan ? 238 : 10, cyan ? 255 : 18,
-                    (int) (228 * lockProg * Mth.sin(lf * (float) Math.PI)));
+                    ember ? 255 : 10, ember ? 120 : 4, ember ? 28 : 7,
+                    (int) (230 * lockProg * Mth.sin(lf * (float) Math.PI)));
         }
 
         pose.popPose();

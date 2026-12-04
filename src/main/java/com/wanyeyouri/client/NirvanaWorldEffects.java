@@ -1106,13 +1106,13 @@ public final class NirvanaWorldEffects {
     }
 
     // =========================================================================
-    // 6. 「溯往 · 斩过去」电影级水墨冰青时空断斩演出（裂空刀弧 + 因果回拉雷链 + 墨枝破碎！）
+    // 6. 「溯往 · 斩过去」统一水墨黑×绯红×熔金 精准单点断时斩杀演出！
     // =========================================================================
     private static void renderTemporalSnap(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                            TemporalSnapVfx snap, float partial, float time) {
         float life = (snap.age + partial) / (float) snap.maxAge;
         if (life >= 1.0F) return;
-        float env = life < 0.16F ? easeOutCubic(life / 0.16F) : 1.0F - easeInQuad((life - 0.16F) / 0.84F);
+        float env = life < 0.14F ? easeOutCubic(life / 0.14F) : 1.0F - easeInQuad((life - 0.14F) / 0.86F);
         float expand = easeOutQuart(life);
 
         pose.pushPose();
@@ -1125,80 +1125,66 @@ public final class NirvanaWorldEffects {
         camR = camR.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : camR.normalize();
         Vec3 camU = toCam.cross(camR).normalize();
 
-        // A. 斩断点双层冰青黑墨水墨时间阵爆扩（外黑墨印 + 内炽白青环）
+        // A. 斩断点焦黑墨枝空间裂隙轰然绽开（100% 统一「万业蜃楼」墨火画风！）
+        VertexConsumer riftVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_snap_rift", TEX_MIRAGE_RIFT));
+        float riftR = 1.65F + 1.15F * expand;
+        emitBillboardQuad(riftVc, m, camR, camU, riftR, -life * 1.6F, 255, 255, 255, (int) (240 * env));
+
+        // 脚下焦黑墨印 + 熔金业火反转时间阵
         VertexConsumer darkRingVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_snap_dark_ring", TEX_TEMPORAL_RING));
-        float rOuter = 1.25F + 3.6F * expand;
-        emitBillboardQuad(darkRingVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rOuter * 1.08F, -life * 2.2F, 12, 16, 26, (int) (210 * env));
+        float rOuter = 1.15F + 2.85F * expand;
+        emitBillboardQuad(darkRingVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rOuter * 1.10F, -life * 2.2F, 12, 4, 7, (int) (215 * env));
 
         VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_snap_ring", TEX_TEMPORAL_RING));
-        emitBillboardQuad(ringVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rOuter, life * 3.4F, 130, 234, 255, (int) (245 * env));
-        emitBillboardQuad(ringVc, m, camR, camU, rOuter * 0.78F, -life * 4.0F, 225, 250, 255, (int) (220 * env));
+        emitBillboardQuad(ringVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rOuter, life * 3.2F, 255, 118, 34, (int) (245 * env));
 
-        // B. 3D 立体冰白×靛青「断时新月斩」（斜切 34° 横贯过去锚点，张力拉满！）
-        VertexConsumer arcVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_snap_crescent", TEX_SLASH_ARC));
-        Vec3 slashR = camR.scale(0.84).add(camU.scale(0.54)).normalize();
-        Vec3 slashN = camU.scale(0.84).subtract(camR.scale(0.54)).normalize();
-        float arcRad = (2.1F + 1.9F * expand);
-        float band = 0.78F * (1.0F - 0.45F * life);
-        int segs = 22;
+        // B. 精准干脆的 3D 炽白×熔金×黑墨边「断时一斩」新月弧（紧束于单个目标，不乱炸满屏！）
+        VertexConsumer arcVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_snap_crescent", TEX_SLASH_ARC));
+        Vec3 slashR = camR.scale(0.86).add(camU.scale(0.51)).normalize();
+        Vec3 slashN = camU.scale(0.86).subtract(camR.scale(0.51)).normalize();
+        float arcRad = (1.65F + 1.35F * expand);
+        float band = 0.62F * (1.0F - 0.42F * life);
+        int segs = 20;
         for (int s = 0; s < segs; s++) {
             float u0 = s / (float) segs;
             float u1 = (s + 1) / (float) segs;
-            float a0 = (float) Math.toRadians(Mth.lerp(u0, -82.0F, 82.0F));
-            float a1 = (float) Math.toRadians(Mth.lerp(u1, -82.0F, 82.0F));
+            float a0 = (float) Math.toRadians(Mth.lerp(u0, -78.0F, 78.0F));
+            float a1 = (float) Math.toRadians(Mth.lerp(u1, -78.0F, 78.0F));
             Vec3 d0 = toCam.scale(Mth.cos(a0)).add(slashR.scale(Mth.sin(a0)));
             Vec3 d1 = toCam.scale(Mth.cos(a1)).add(slashR.scale(Mth.sin(a1)));
             float s0 = Mth.sin(u0 * (float) Math.PI);
             float s1 = Mth.sin(u1 * (float) Math.PI);
             Vec3 out0 = d0.scale(arcRad).add(slashN.scale(band * s0));
             Vec3 out1 = d1.scale(arcRad).add(slashN.scale(band * s1));
-            Vec3 in0 = d0.scale(arcRad - band * 1.4F * s0).subtract(slashN.scale(band * 0.45F * s0));
-            Vec3 in1 = d1.scale(arcRad - band * 1.4F * s1).subtract(slashN.scale(band * 0.45F * s1));
+            Vec3 in0 = d0.scale(arcRad - band * 1.35F * s0).subtract(slashN.scale(band * 0.45F * s0));
+            Vec3 in1 = d1.scale(arcRad - band * 1.35F * s1).subtract(slashN.scale(band * 0.45F * s1));
             emitQuadVec(arcVc, m,
                     out0, u0, 0.0F, out1, u1, 0.0F, in1, u1, 1.0F, in0, u0, 1.0F,
-                    182, 245, 255, (int) (248 * env));
+                    255, 255, 255, (int) (248 * env));
         }
 
-        // C. 纵贯过去锚点的冷青分形时空裂隙柱（像玻璃被从时间线上劈开！）
-        VertexConsumer riftColVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_snap_rift_col", TEX_CAUSAL_LIGHTNING));
-        float colH = (7.2F + 4.5F * expand);
-        float colW = (1.35F - 0.55F * life);
-        for (int p = 0; p < 3; p++) {
-            float a = (float) (Math.PI * p / 3.0) + life * 0.9F;
-            Vec3 ax = new Vec3(Mth.cos(a), 0, Mth.sin(a));
-            emitQuadVec(riftColVc, m,
-                    ax.scale(-colW).add(0, -1.2, 0), 0, 1,
-                    ax.scale(colW).add(0, -1.2, 0), 1, 1,
-                    ax.scale(colW * 0.85F).add(0, colH, 0), 1, 0,
-                    ax.scale(-colW * 0.85F).add(0, colH, 0), 0, 0,
-                    165, 240, 255, (int) (215 * env));
-        }
-
-        // D. 若为右键「溯往蜃楼」突刺斩过去，追加冰白极速剑锋贯穿残影！
-        if (snap.isMirage) {
-            VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_snap_mirage_tip", TEX_MIRAGE_TIP));
-            Vec3 relFrom = snap.fromPos.subtract(snap.toPos);
-            Vec3 fwd = relFrom.lengthSqr() > 0.1 ? relFrom.normalize().scale(-1.0) : camR;
-            Vec3 sRef = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
-            Vec3 sSide = sRef.cross(fwd).normalize();
-            Vec3 sUp = fwd.cross(sSide).normalize();
-            Vec3 sp0 = fwd.scale(-3.8);
-            Vec3 sp1 = fwd.scale(4.6 * easeOutQuart(Math.min(1.0F, life * 3.5F)));
-            float hw = 0.82F * env;
-            for (int p = 0; p < 4; p++) {
-                float a = (float) (Math.PI * p / 4.0);
-                Vec3 ax = sSide.scale(Mth.cos(a)).add(sUp.scale(Mth.sin(a)));
-                emitQuadVec(tipVc, m,
-                        sp0.subtract(ax.scale(hw)), 0, 0,
-                        sp0.add(ax.scale(hw)), 0, 1,
-                        sp1.add(ax.scale(hw * 0.6F)), 1, 1,
-                        sp1.subtract(ax.scale(hw * 0.6F)), 1, 0,
-                        188, 246, 255, (int) (240 * env));
-            }
-        }
-
-        // E. 折线分形因果回拉雷链（从弹坑/现世位置狠狠扯回被斩断的过去锚点！）
+        // C. 极速炽橙金剑尖贯穿过去残影心口（精准点杀质感！）
+        VertexConsumer tipVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_snap_mirage_tip", TEX_MIRAGE_TIP));
         Vec3 relFrom = snap.fromPos.subtract(snap.toPos);
+        Vec3 fwd = relFrom.lengthSqr() > 0.1 ? relFrom.normalize().scale(-1.0) : camR;
+        Vec3 sRef = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+        Vec3 sSide = sRef.cross(fwd).normalize();
+        Vec3 sUp = fwd.cross(sSide).normalize();
+        Vec3 sp0 = fwd.scale(-3.2);
+        Vec3 sp1 = fwd.scale(3.8 * easeOutQuart(Math.min(1.0F, life * 3.8F)));
+        float hw = (snap.isMirage ? 0.78F : 0.62F) * env;
+        for (int p = 0; p < 4; p++) {
+            float a = (float) (Math.PI * p / 4.0);
+            Vec3 ax = sSide.scale(Mth.cos(a)).add(sUp.scale(Mth.sin(a)));
+            emitQuadVec(tipVc, m,
+                    sp0.subtract(ax.scale(hw)), 0, 0,
+                    sp0.add(ax.scale(hw)), 0, 1,
+                    sp1.add(ax.scale(hw * 0.55F)), 1, 1,
+                    sp1.subtract(ax.scale(hw * 0.55F)), 1, 0,
+                    255, 255, 255, (int) (245 * env));
+        }
+
+        // D. 绯红熔金折线因果回拉丝链（从现世/爆炸弹坑狠狠拽回被斩断的过去锚点！）
         if (relFrom.lengthSqr() > 0.16) {
             VertexConsumer boltVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_snap_tether", TEX_SOFT_GLOW));
             Vec3 dir = relFrom.normalize();
@@ -1211,8 +1197,8 @@ public final class NirvanaWorldEffects {
             for (int s = 1; s <= zSegs; s++) {
                 float frac = s / (float) zSegs;
                 float envelope = Mth.sin(frac * (float) Math.PI);
-                float j1 = Mth.sin(s * 7.3F + seed * 2.9F) * 0.42F * envelope;
-                float j2 = Mth.cos(s * 5.7F - seed * 2.3F) * 0.36F * envelope;
+                float j1 = Mth.sin(s * 7.3F + seed * 2.9F) * 0.36F * envelope;
+                float j2 = Mth.cos(s * 5.7F - seed * 2.3F) * 0.30F * envelope;
                 Vec3 next = relFrom.scale(1.0 - frac).add(sideT.scale(j1)).add(upT.scale(j2));
                 Vec3 perp = next.subtract(prev).cross(toCam);
                 perp = perp.lengthSqr() < 1e-5 ? upT : perp.normalize();
@@ -1223,28 +1209,28 @@ public final class NirvanaWorldEffects {
                         prev.add(perp.scale(wHalo)), 0.9F, 0.1F,
                         next.add(perp.scale(wHalo)), 0.9F, 0.9F,
                         next.subtract(perp.scale(wHalo)), 0.1F, 0.9F,
-                        105, 224, 255, (int) (190 * env));
+                        245, 76, 26, (int) (205 * env));
                 emitQuadVec(boltVc, m,
                         prev.subtract(perp.scale(wCore)), 0.25F, 0.25F,
                         prev.add(perp.scale(wCore)), 0.75F, 0.25F,
                         next.add(perp.scale(wCore)), 0.75F, 0.75F,
                         next.subtract(perp.scale(wCore)), 0.25F, 0.75F,
-                        255, 255, 255, (int) (248 * env));
+                        255, 236, 172, (int) (248 * env));
                 prev = next;
             }
         }
 
-        // F. 36 颗向四周爆裂飞散的漆黑墨刃与冰青时间碎晶
+        // E. 32 颗爆裂飞散的漆黑墨刃与炽红熔金余烬
         VertexConsumer shardVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("past_snap_shards", TEX_INK_FLECK));
-        for (int i = 0; i < 36; i++) {
+        for (int i = 0; i < 32; i++) {
             float ang = i * 2.39996F;
-            float elev = ((i * 0.37F) % 1.0F) * 2.0F - 0.6F;
-            float dist = (0.45F + 3.4F * expand) * (0.5F + 0.5F * ((i * 0.29F) % 1.0F));
-            Vec3 p = new Vec3(Mth.cos(ang) * dist, elev * (0.9F + 1.4F * expand), Mth.sin(ang) * dist);
-            float sz = (0.055F + 0.055F * (i % 3 == 0 ? 1.0F : 0.5F)) * (1.0F - 0.45F * life);
+            float elev = ((i * 0.37F) % 1.0F) * 1.8F - 0.5F;
+            float dist = (0.45F + 3.0F * expand) * (0.5F + 0.5F * ((i * 0.29F) % 1.0F));
+            Vec3 p = new Vec3(Mth.cos(ang) * dist, elev * (0.85F + 1.25F * expand), Mth.sin(ang) * dist);
+            float sz = (0.052F + 0.052F * (i % 3 == 0 ? 1.0F : 0.5F)) * (1.0F - 0.45F * life);
             boolean ink = (i % 2 == 0);
             emitBillboardAt(shardVc, m, p, camR, camU, sz * 1.65F, sz * 0.75F,
-                    ink ? 10 : 155, ink ? 12 : 240, ink ? 20 : 255, (int) (235 * env));
+                    ink ? 10 : 255, ink ? 4 : 118, ink ? 7 : 30, (int) (235 * env));
         }
 
         pose.popPose();

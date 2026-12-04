@@ -75,6 +75,8 @@ public final class TriRealmEngine {
         Vec3 lastSyncPos = Vec3.ZERO;
         boolean dirty = true;
         int ticks = 0;
+        /** 跃迁刚完成时的静默延后帧数：确保跨维度传包零阻塞秒到，2 tick 后再后台刷新另两界画面！ */
+        int postLeapSyncDelay = 0;
 
         ActiveState(boolean hadMayFly, Vec3 owAnchor, Vec3 netherAnchor, Vec3 endAnchor) {
             this.hadMayFly = hadMayFly;
@@ -208,17 +210,16 @@ public final class TriRealmEngine {
         int cz = Mth.floor(dest.z) >> 4;
         targetLevel.getChunk(cx, cz);
 
-        // 真正跨维度传送！
+        // 真正无延迟秒传：落点区块已在三界视口预载入内存，零阻塞直接传送！
         sp.teleportTo(targetLevel, dest.x, clampedY, dest.z, sp.getYRot(), sp.getXRot());
         sp.resetFallDistance();
         sp.getAbilities().mayfly = true;
         sp.getAbilities().flying = true;
         sp.onUpdateAbilities();
 
-        // 传送后微调新维度锚点，确保其余两界保持丝滑无缝同步
+        // 若 y 被世界高度夹紧，同步微调锚点保持三界丝滑无缝衔接
         Vec3 newDelta = sp.position().subtract(st.anchorFor(targetKey));
         if (Math.abs(newDelta.y - (dest.y - st.anchorFor(targetKey).y)) > 0.5) {
-            // 仅 y 被夹紧时同步修正锚点 y
             if (targetKey.equals(Level.NETHER)) {
                 st.netherAnchor = new Vec3(st.netherAnchor.x, sp.getY(), st.netherAnchor.z);
             } else if (targetKey.equals(Level.END)) {
@@ -229,7 +230,7 @@ public final class TriRealmEngine {
         }
 
         targetLevel.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.TRIREALM_OPEN.get(), SoundSource.PLAYERS, 1.0F, 1.12F);
+                WanYeSounds.TRIREALM_OPEN.get(), SoundSource.PLAYERS, 0.95F, 1.16F);
         String realmKey = switch (targetRealm) {
             case TriRealmSyncPayload.REALM_NETHER -> "hud.wanyeyouri.realm_nether";
             case TriRealmSyncPayload.REALM_END -> "hud.wanyeyouri.realm_end";
@@ -240,14 +241,13 @@ public final class TriRealmEngine {
                         .withStyle(ChatFormatting.GOLD),
                 true);
 
-        // 重发橙黑立场状态并立刻刷新另两界快照！
+        // 零阻塞！不在传送当帧扫 9 万方块卡顿，而是立刻发包把玩家送进新维度，2 tick 后后台静默刷新侧屏！
         WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_TRIREALM_STATE, sp.getId(),
                 sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0, 1.0F, 0.0F));
-        carveTriRealmAuraAroundPlayer(sp);
         st.dirty = true;
+        st.postLeapSyncDelay = 2;
         st.lastSyncPos = sp.position();
-        syncOtherRealmsToPlayer(sp);
         return true;
     }
 
@@ -424,12 +424,16 @@ public final class TriRealmEngine {
                 sp.onUpdateAbilities();
             }
 
+            if (st.postLeapSyncDelay > 0) {
+                st.postLeapSyncDelay--;
+                continue;
+            }
             if (st.ticks % 2 == 0) {
                 carveTriRealmAuraAroundPlayer(sp);
             }
 
             boolean moved = sp.position().distanceToSqr(st.lastSyncPos) > 2.25;
-            if (st.dirty || moved || st.ticks % 6 == 0) {
+            if (st.dirty || moved || st.ticks % 5 == 0) {
                 st.dirty = false;
                 st.lastSyncPos = sp.position();
                 syncOtherRealmsToPlayer(sp);
@@ -450,9 +454,10 @@ public final class TriRealmEngine {
             if (lvl == null) continue;
             boolean isSelfDim = key.equals(sp.serverLevel().dimension());
             Vec3 mappedFeet = st.mappedPosition(sp, key);
-            Vec3 center = mappedFeet.add(0.0, 1.15, 0.0);
-            double rad = isSelfDim ? 3.1 : 3.6;
-            Vec3 carveCenter = isSelfDim ? center : center.add(look.scale(1.2));
+            Vec3 center = mappedFeet.add(0.0, 1.25, 0.0);
+            // 开启三界同观后：周身 4.2 格橙黑立场在三界同步粉碎一切障碍（含黑曜石、熔岩、水体、山石、树木！）
+            double rad = 4.2;
+            Vec3 carveCenter = isSelfDim ? center : center.add(look.scale(1.0));
             int minY = isSelfDim && !flying
                     ? Mth.floor(mappedFeet.y)
                     : Math.max(lvl.getMinBuildHeight() + 2, Mth.floor(carveCenter.y - rad));
@@ -475,12 +480,9 @@ public final class TriRealmEngine {
                         mPos.set(x, y, z);
                         BlockState bs = lvl.getBlockState(mPos);
                         if (bs.isAir()) continue;
-                        if (bs.getDestroySpeed(lvl, mPos) < 0.0F || bs.hasBlockEntity()) continue;
-                        // 保护末地传送门与黑曜石主柱免被周身飞行立场无意拆光
-                        if (bs.is(Blocks.END_PORTAL) || bs.is(Blocks.END_PORTAL_FRAME) || bs.is(Blocks.NETHER_PORTAL)) {
-                            continue;
-                        }
-                        if (key.equals(Level.END) && bs.is(Blocks.OBSIDIAN)) {
+                        if (bs.is(Blocks.BARRIER) || bs.is(Blocks.END_PORTAL) || bs.is(Blocks.END_PORTAL_FRAME)
+                                || bs.is(Blocks.COMMAND_BLOCK) || bs.is(Blocks.CHAIN_COMMAND_BLOCK)
+                                || bs.is(Blocks.REPEATING_COMMAND_BLOCK)) {
                             continue;
                         }
                         CausalJournal.recordBlockBeforeChange(lvl, mPos, bs);

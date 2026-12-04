@@ -245,16 +245,10 @@ public class NirvanaBladeItem extends SwordItem {
         }
     }
 
-    /** 处理客户端发来的左键空挥重斩 / 万业蜃楼 / 地形破坏 / 现世⇄溯往 / 三界同观 / 点击跃迁指令。 */
+    /** 处理客户端发来的左键空挥重斩 / 万业蜃楼 / V 地形 / G 斩过去 / N 三界同观 / 点击秒传指令。 */
     public static void handleActionPacket(ServerPlayer sp, NirvanaActionPayload p) {
         if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE) {
             boolean pastOn = TemporalEchoEngine.togglePastMode(sp);
-            notifyPastModeSwitch(sp, pastOn);
-            return;
-        }
-        if (p.actionType() == NirvanaActionPayload.ACTION_SET_PAST_MODE) {
-            boolean pastOn = p.targetEntityId() != 0;
-            TemporalEchoEngine.setPastMode(sp, pastOn);
             notifyPastModeSwitch(sp, pastOn);
             return;
         }
@@ -291,36 +285,44 @@ public class NirvanaBladeItem extends SwordItem {
         boolean terrain = isTerrainDamageEnabled(blade);
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
-            performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain);
+            performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain, p.targetEchoUuid());
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
-            performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain);
+            performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain, p.targetEchoUuid());
         }
     }
 
     private static void notifyPastModeSwitch(ServerPlayer sp, boolean pastOn) {
         sp.displayClientMessage(
                 Component.translatable(pastOn ? "message.wanyeyouri.mode_past" : "message.wanyeyouri.mode_present")
-                        .withStyle(pastOn ? ChatFormatting.AQUA : ChatFormatting.GOLD),
+                        .withStyle(pastOn ? ChatFormatting.RED : ChatFormatting.GOLD),
                 true);
         sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 0.42F, pastOn ? 1.18F : 0.88F);
+                WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 0.42F, pastOn ? 1.12F : 0.90F);
     }
 
-    /** 「万业蜃楼 / 溯往蜃楼」：溯往模式下优先以冰青墨枝蜃楼精准斩断过去虚影；现世模式下 112 格火锋破山贯敌！ */
+    /** 「万业蜃楼」：G 斩过去模式下仅精准点杀单一锁定的过去残影（绝不误伤现世或炸地形！）；现世/三界模式下破坏一切！ */
     private static void performMirageStrike(ServerLevel level, ServerPlayer player, int hintId,
-                                            Vec3 eye, Vec3 look, boolean terrain) {
-        if (TemporalEchoEngine.tryStrikePastEcho(level, player, eye, look, 72.0, true)) {
-            if (TemporalEchoEngine.isPastModeEnabled(player.getUUID())) {
-                return; // 溯往精准狙杀过去虚影时不叠加现世炽橙蜃楼，保持冰青水墨画风纯粹！
+                                            Vec3 eye, Vec3 look, boolean terrain, java.util.UUID targetEchoUuid) {
+        if (TemporalEchoEngine.isPastModeEnabled(player.getUUID())) {
+            if (!TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
+                level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                        WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.45F, 1.18F);
             }
+            return;
         }
-        executeMirageInLevel(level, player, hintId, eye, look, terrain);
+        // 现世模式下若瞄准已亡爆炸残影亦可顺手斩过去
+        if (TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
+            return;
+        }
+        boolean triAll = TriRealmEngine.isActive(player);
+        boolean doCarve = terrain || triAll;
+        executeMirageInLevel(level, player, hintId, eye, look, doCarve, triAll);
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) ->
-                executeMirageInLevel(other, player, -1, eye.add(offset), look, terrain));
+                executeMirageInLevel(other, player, -1, eye.add(offset), look, true, true));
     }
 
     private static void executeMirageInLevel(ServerLevel level, ServerPlayer player, int hintId,
-                                             Vec3 eye, Vec3 look, boolean terrain) {
+                                             Vec3 eye, Vec3 look, boolean terrain, boolean destroyAll) {
         boolean isPrimary = level == player.serverLevel();
         Entity target = null;
         if (hintId >= 0 && isPrimary) {
@@ -367,7 +369,7 @@ public class NirvanaBladeItem extends SwordItem {
         }
 
         if (terrain) {
-            NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir);
+            NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir, destroyAll);
         }
 
         if (isPrimary) {
@@ -394,8 +396,9 @@ public class NirvanaBladeItem extends SwordItem {
         Vec3 start = eye.add(look.scale(1.55)).add(right.scale(0.35)).add(0.0, -0.18, 0.0);
         Vec3 end = eye.add(look.scale(maxDist));
 
-        if (terrain) {
-            NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power);
+        boolean triAll = TriRealmEngine.isActive(player);
+        if (terrain || triAll) {
+            NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power, triAll);
         }
 
         double beamLen = start.distanceTo(end);
@@ -406,9 +409,7 @@ public class NirvanaBladeItem extends SwordItem {
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) -> {
             Vec3 mStart = start.add(offset);
             Vec3 mEnd = end.add(offset);
-            if (terrain) {
-                NirvanaTerrainSculptor.carveSolarCanyon(other, mStart, mEnd, power);
-            }
+            NirvanaTerrainSculptor.carveSolarCanyon(other, mStart, mEnd, power, true);
             sweepBeamDamage(other, player, mStart, mEnd, look, beamLen, radius, dmg, 2.2, 8);
         });
 
@@ -429,7 +430,8 @@ public class NirvanaBladeItem extends SwordItem {
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
-        double maxDist = terrain
+        boolean triAll = TriRealmEngine.isActive(player);
+        double maxDist = (terrain || triAll)
                 ? NirvanaTerrainSculptor.carveHorizonAnnihilation(level, player.position(), look)
                 : 240.0;
         Vec3 start = eye.add(look.scale(1.95)).add(right.scale(0.20)).add(0.0, -0.12, 0.0);
@@ -440,9 +442,7 @@ public class NirvanaBladeItem extends SwordItem {
 
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) -> {
             Vec3 mappedFeet = player.position().add(offset);
-            double otherDist = terrain
-                    ? NirvanaTerrainSculptor.carveHorizonAnnihilation(other, mappedFeet, look)
-                    : 240.0;
+            double otherDist = NirvanaTerrainSculptor.carveHorizonAnnihilation(other, mappedFeet, look);
             wipeHorizonEntities(other, player, mappedFeet, look, otherDist);
         });
 
@@ -517,13 +517,17 @@ public class NirvanaBladeItem extends SwordItem {
 
     @Override
     public boolean hurtEnemy(ItemStack stack, LivingEntity target, LivingEntity attacker) {
+        if (attacker instanceof ServerPlayer sp && TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
+            // 斩过去模式下绝不直接伤害现世生灵，避免“连着现在一起砍死”！
+            return false;
+        }
         target.igniteForSeconds(8);
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
             NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 32.0F);
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                     target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(),
                     10, 0.35, 0.40, 0.35, 0.12);
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F, isTerrainDamageEnabled(stack));
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F, isTerrainDamageEnabled(stack), null);
         }
         return super.hurtEnemy(stack, target, attacker);
     }
@@ -531,20 +535,27 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND && sp.level() instanceof ServerLevel sLevel) {
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F, isTerrainDamageEnabled(stack));
+            if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
+                // 斩过去模式只走精准目标包（ACTION_LEFT_SLASH），禁止触发 72 格大片横扫与劈山！
+                return false;
+            }
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F, isTerrainDamageEnabled(stack), null);
         }
         return false;
     }
 
     /**
-     * 左键三连斩（支持按地形破坏开关控制是否雕刻山体）。
+     * 左键三连斩：
+     * <ul>
+     *   <li><b>G 键斩过去模式</b>：纯外科手术级单点斩过去——绝不波及现世生灵、绝不劈出 72 格大峡谷！</li>
+     *   <li><b>现世 / N 键三界同观模式</b>：三连爆山裂地重斩；开启三界同观时三界同步破坏一切！</li>
+     * </ul>
      */
     private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look,
-                                               float scale, boolean terrain) {
+                                               float scale, boolean terrain, java.util.UUID targetEchoUuid) {
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
         long delta = now - st[1];
-        // 关键修复：delta < 0 代表进入了新存档/新世界，立即放行并重置连击，绝不再吞掉左键！
         if (delta >= 0L && delta <= 3L) {
             return;
         }
@@ -552,24 +563,29 @@ public class NirvanaBladeItem extends SwordItem {
         st[0] = combo;
         st[1] = now;
 
+        // 1) 斩过去模式（G 键）：只精准斩断单一锁定的过去残影，绝不触发 72 格大片横扫与地形破坏！
+        if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
+            boolean hit = TemporalEchoEngine.tryStrikePastEcho(level, sp, targetEchoUuid, eye, look, 72.0, false);
+            if (!hit) {
+                level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                        WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.50F, 1.15F);
+            }
+            return;
+        }
+
         float tilt = switch (combo) {
             case 1 -> 24.0F;
             case 2 -> -82.0F;
             default -> -26.0F;
         };
 
-        // 0) 「溯往」优先判定：若处于溯往模式（或准心瞄准已亡爆炸残影），挥刀直斩过去虚影并逐帧回溯弹坑！
-        boolean severedPast = TemporalEchoEngine.tryStrikePastEcho(level, sp, eye, look, 68.0, false);
-
-        // 1) 72 格（4.5 区块）广域剑气横扫（主维度 + 三界同观时同步按精确锚点偏移横扫另两界！）
+        // 2) 现世模式：72 格广域剑气横扫（开启三界同观时三界同步破坏一切！）
+        boolean triAll = TriRealmEngine.isActive(sp);
         Vec3 slashOrigin = eye.add(0, -0.18, 0);
-        if (!severedPast || !TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
-            executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain);
-            TriRealmEngine.forEachMirroredRealm(sp, (other, offset) ->
-                    executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, terrain));
-        }
+        executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain || triAll, triAll);
+        TriRealmEngine.forEachMirroredRealm(sp, (other, offset) ->
+                executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, true, true));
 
-        // 3) 温润厚重烈焰破风音效 + 放大版 3D 水墨炽焰斩痕
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                 WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.82F,
                 combo == 2 ? 0.86F : (combo == 1 ? 1.05F : 0.96F));
@@ -582,7 +598,7 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     private static void executeSlashInLevel(ServerLevel level, ServerPlayer sp, Vec3 slashOrigin,
-                                            Vec3 look, int combo, float tilt, boolean terrain) {
+                                            Vec3 look, int combo, float tilt, boolean terrain, boolean destroyAll) {
         Set<LivingEntity> hitSet = new HashSet<>();
         for (int s = 1; s <= 18; s++) {
             double d = 2.4 + s * 3.85;
@@ -600,7 +616,7 @@ public class NirvanaBladeItem extends SwordItem {
             }
         }
         if (terrain) {
-            NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt);
+            NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt, destroyAll);
         }
     }
 

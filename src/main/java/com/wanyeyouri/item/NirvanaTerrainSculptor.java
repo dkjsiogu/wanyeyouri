@@ -79,10 +79,12 @@ public final class NirvanaTerrainSculptor {
         }
     }
 
-    /**
-     * 左键「三连斩」：72 格（4.5 区块）爆山级斜切焦岩剑峡（宽 11→22 格，厚 7→10 格，分 6 tick 波浪推进）。
-     */
+    /** 左键「三连斩」：默认雕刻常规方块；三界同观时传入 {@code destroyAll=true} 粉碎包括黑曜石与液体在内的一切方块！ */
     public static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tiltDeg) {
+        carveSlashTrench(level, origin, look, tiltDeg, false);
+    }
+
+    public static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tiltDeg, boolean destroyAll) {
         Vec3 fwd = look.normalize();
         Vec3 worldUp = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
         Vec3 right0 = worldUp.cross(fwd).normalize();
@@ -101,7 +103,7 @@ public final class NirvanaTerrainSculptor {
             public boolean step() {
                 double d0 = Mth.lerp(slice / (double) totalSlices, startDist, totalDist);
                 double d1 = Mth.lerp((slice + 1) / (double) totalSlices, startDist, totalDist);
-                carveSlashSlice(level, origin, fwd, planeX, planeN, startDist, totalDist, d0, d1);
+                carveSlashSlice(level, origin, fwd, planeX, planeN, startDist, totalDist, d0, d1, destroyAll);
                 slice++;
                 return slice >= totalSlices;
             }
@@ -109,7 +111,7 @@ public final class NirvanaTerrainSculptor {
     }
 
     private static void carveSlashSlice(ServerLevel level, Vec3 origin, Vec3 fwd, Vec3 planeX, Vec3 planeN,
-                                        double startDist, double totalDist, double d0, double d1) {
+                                        double startDist, double totalDist, double d0, double d1, boolean destroyAll) {
         RandomSource rng = level.random;
         double fracEnd = Mth.clamp((d1 - startDist) / Math.max(1.0, totalDist - startDist), 0.0, 1.0);
         double latMax = Mth.lerp(Math.sqrt(fracEnd), 5.5, 11.4) + 1.5;
@@ -155,7 +157,7 @@ public final class NirvanaTerrainSculptor {
 
                     mPos.set(x, y, z);
                     BlockState state = level.getBlockState(mPos);
-                    if (!isCarvable(level, mPos, state)) continue;
+                    if (!isCarvable(level, mPos, state, destroyAll)) continue;
 
                     if (ell <= 1.0) {
                         CausalJournal.recordBlockBeforeChange(level, mPos, state);
@@ -173,25 +175,27 @@ public final class NirvanaTerrainSculptor {
         }
     }
 
-    /**
-     * 「万业蜃楼」：极速火锋贯穿目标后继续爆穿后方 40 格（2.5 区块）山体（半径 3.4 → 5.0 格）。
-     */
     public static void carveMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 impactPos, Vec3 dir) {
-        Vec3 fwd = dir.normalize();
-        double totalLen = Math.min(48.0, riftPos.distanceTo(impactPos) + 34.0);
-        scheduleTunnel(level, riftPos, fwd, totalLen, 5, 3.4, 5.0, 0.92, 1.08, 6, 0.50F, 0.20F, 0.14F);
+        carveMiragePierce(level, riftPos, impactPos, dir, false);
     }
 
-    /**
-     * 右键普通蓄力「日炎」（加长加粗！）：纵深 112 格（7 区块）、半径 6.4 → 13.5 格（宽达 27 格！），分 10 tick 劈开连绵山脉。
-     */
+    public static void carveMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 impactPos, Vec3 dir, boolean destroyAll) {
+        Vec3 fwd = dir.normalize();
+        double totalLen = Math.min(48.0, riftPos.distanceTo(impactPos) + 34.0);
+        scheduleTunnel(level, riftPos, fwd, totalLen, 5, 3.4, 5.0, 0.92, 1.08, 6, 0.50F, 0.20F, 0.14F, destroyAll);
+    }
+
     public static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power) {
+        carveSolarCanyon(level, start, end, power, false);
+    }
+
+    public static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power, boolean destroyAll) {
         Vec3 delta = end.subtract(start);
         double totalLen = Math.min(116.0, delta.length());
         if (totalLen < 2.0) return;
         Vec3 fwd = delta.normalize();
         double scale = 0.85 + 0.22 * power;
-        scheduleTunnel(level, start, fwd, totalLen, 10, 6.2 * scale, 13.2 * scale, 0.80, 1.12, 8, 0.54F, 0.24F, 0.14F);
+        scheduleTunnel(level, start, fwd, totalLen, 10, 6.2 * scale, 13.2 * scale, 0.80, 1.12, 8, 0.54F, 0.24F, 0.14F, destroyAll);
     }
 
     // =========================================================================
@@ -490,7 +494,8 @@ public final class NirvanaTerrainSculptor {
 
     private static void scheduleTunnel(ServerLevel level, Vec3 origin, Vec3 fwd, double totalLen, int totalSlices,
                                        double rStart, double rEnd, double yScaleUp, double yScaleDown,
-                                       int maxDebrisPerSlice, float charChance, float magmaChance, float fireChance) {
+                                       int maxDebrisPerSlice, float charChance, float magmaChance, float fireChance,
+                                       boolean destroyAll) {
         ACTIVE_JOBS.add(new CarveJob() {
             int slice = 0;
 
@@ -499,7 +504,7 @@ public final class NirvanaTerrainSculptor {
                 double d0 = totalLen * (slice / (double) totalSlices);
                 double d1 = totalLen * ((slice + 1) / (double) totalSlices);
                 carveTunnelSliceFast(level, origin, fwd, totalLen, d0, d1,
-                        rStart, rEnd, yScaleUp, yScaleDown, maxDebrisPerSlice, charChance, magmaChance, fireChance);
+                        rStart, rEnd, yScaleUp, yScaleDown, maxDebrisPerSlice, charChance, magmaChance, fireChance, destroyAll);
                 slice++;
                 return slice >= totalSlices;
             }
@@ -509,7 +514,8 @@ public final class NirvanaTerrainSculptor {
     private static void carveTunnelSliceFast(ServerLevel level, Vec3 origin, Vec3 fwd, double totalLen,
                                              double d0, double d1, double rStart, double rEnd,
                                              double yScaleUp, double yScaleDown, int maxDebris,
-                                             float charChance, float magmaChance, float fireChance) {
+                                             float charChance, float magmaChance, float fireChance,
+                                             boolean destroyAll) {
         RandomSource rng = level.random;
         double fracEnd = Mth.clamp(d1 / Math.max(1.0, totalLen), 0.0, 1.0);
         double rMax = Mth.lerp(Math.sqrt(fracEnd), rStart, rEnd) + 1.5;
@@ -552,7 +558,7 @@ public final class NirvanaTerrainSculptor {
 
                     mPos.set(x, y, z);
                     BlockState state = level.getBlockState(mPos);
-                    if (!isCarvable(level, mPos, state)) continue;
+                    if (!isCarvable(level, mPos, state, destroyAll)) continue;
 
                     if (d2 <= radius * radius) {
                         CausalJournal.recordBlockBeforeChange(level, mPos, state);
@@ -624,7 +630,16 @@ public final class NirvanaTerrainSculptor {
     }
 
     private static boolean isCarvable(ServerLevel level, BlockPos pos, BlockState state) {
+        return isCarvable(level, pos, state, false);
+    }
+
+    private static boolean isCarvable(ServerLevel level, BlockPos pos, BlockState state, boolean destroyAll) {
         if (state.isAir()) return false;
+        if (isProtectedForever(state)) return false;
+        if (destroyAll) {
+            // 三界同观破坏一切模式：黑曜石、哭泣黑曜石、熔岩、水体、一切地形全部粉碎，仅留世界最底基岩与传送门！
+            return pos.getY() > level.getMinBuildHeight() + 1;
+        }
         if (state.getDestroySpeed(level, pos) < 0.0F) return false;
         if (state.hasBlockEntity()) return false;
         return !state.is(Blocks.OBSIDIAN) && !state.is(Blocks.CRYING_OBSIDIAN);

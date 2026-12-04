@@ -5,7 +5,6 @@ import com.wanyeyouri.causal.CausalJournal;
 import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
-import com.wanyeyouri.client.BladeWheelScreen;
 import com.wanyeyouri.client.CausalOverlayRenderer;
 import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
@@ -91,9 +90,12 @@ public final class WanYeArtShot {
     private static boolean causalRewindVerified;
     private static boolean causalErasedVerified;
     private static boolean pastCreeperUndoVerified;
+    private static boolean pastSurgicalNoCollateralVerified;
     private static boolean triRealmSyncVerified;
     private static boolean triRealmLeapVerified;
     private static int creeperCraterBefore;
+    private static java.util.UUID bystanderPigUuid;
+    private static java.util.UUID testCreeperUuid;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
     private WanYeArtShot() {
@@ -667,6 +669,8 @@ public final class WanYeArtShot {
                 "strike1=" + causalStrike1Verified + " rewind=" + causalRewindVerified + " erased=" + causalErasedVerified);
         ArtShotSupport.check(SCENARIO, "past_creeper_undo_ok", pastCreeperUndoVerified,
                 "slashing locked creeper past echo progressively rewound blast crater=" + pastCreeperUndoVerified);
+        ArtShotSupport.check(SCENARIO, "past_surgical_no_collateral_ok", pastSurgicalNoCollateralVerified,
+                "past mode slash only severed creeper past without killing bystander pig or carving terrain=" + pastSurgicalNoCollateralVerified);
         ArtShotSupport.check(SCENARIO, "trirealm_sync_ok", triRealmSyncVerified,
                 "trirealm immersive split view loaded Nether & End Main Island snapshots=" + triRealmSyncVerified);
         ArtShotSupport.check(SCENARIO, "trirealm_leap_ok", triRealmLeapVerified,
@@ -836,15 +840,17 @@ public final class WanYeArtShot {
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
+                sp.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WanYeItems.blade()));
                 TemporalEchoEngine.clearAll();
                 TemporalEchoEngine.setPastMode(sp, true);
 
-                // A) 一只猪：沿多帧轨迹走出残影长链 (-4.5 → -2.8 → -1.2 → +1.2)
+                // A) 一只旁观猪：验证在 G 键斩过去模式下斩苦力怕过去残影时，绝不会误伤旁边的现世猪或劈毁地形！
                 Pig pig = EntityType.PIG.create(lvl);
                 if (pig != null) {
                     pig.moveTo(-4.5, 100.0, 2.2, -90.0F, 0.0F);
                     pig.setNoAi(true);
                     lvl.addFreshEntity(pig);
+                    bystanderPigUuid = pig.getUUID();
                 }
                 // B) 一只苦力怕：过去点 (-3.6, 100, -2.5) → 移动至 (+0.5, 100, -2.5) 炸出草地弹坑
                 Creeper creeper = EntityType.CREEPER.create(lvl);
@@ -852,6 +858,7 @@ public final class WanYeArtShot {
                     creeper.moveTo(-3.6, 100.0, -2.5, -90.0F, 0.0F);
                     creeper.setNoAi(true);
                     lvl.addFreshEntity(creeper);
+                    testCreeperUuid = creeper.getUUID();
                 }
             });
         } else if (stageTicks == 262 || stageTicks == 265) {
@@ -889,7 +896,7 @@ public final class WanYeArtShot {
         } else if (stageTicks == 280) {
             ArtShotSupport.grab(mc, "shot-26-past-lock");
         } else if (stageTicks == 286) {
-            // 右键「溯往蜃楼」精准斩断苦力怕过去虚影：触发白青黑墨断时新月斩 + 因果雷链 + 逐帧弹坑缝合！
+            // 实机走真正的左键 ACTION_LEFT_SLASH 包 + 精确锁定苦力怕 UUID：核验精准斩杀过去、弹坑复原且旁边现世猪安然无恙！
             NirvanaTargeter.forcePreviewPastLock(null, 0.0F);
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
@@ -903,13 +910,17 @@ public final class WanYeArtShot {
                 creeperCraterBefore = before;
                 Vec3 eye = sp.getEyePosition();
                 Vec3 aimPast = new Vec3(-3.6, 100.8, -2.5).subtract(eye).normalize();
-                TemporalEchoEngine.tryStrikePastEcho(lvl, sp, eye, aimPast, 48.0, true);
+                NirvanaBladeItem.clearRuntimeState();
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
+                        eye.x, eye.y, eye.z, aimPast.x, aimPast.y, aimPast.z, testCreeperUuid));
+                NirvanaTerrainSculptor.flushAllNow();
             });
         } else if (stageTicks == 290) {
-            // 抓拍白青断时新月斩 + 因果雷链 + 扫描线瞬间！
+            // 抓拍统一水墨黑×绯红熔金「斩过去」单点斩杀瞬间！
             ArtShotSupport.grab(mc, "shot-26b-past-sever");
         } else if (stageTicks == 314) {
-            // 等待 14-tick 逐帧回放完成，核验弹坑 100% 缝合复原！
+            // 等待 14-tick 逐帧回放完成，核验弹坑 100% 复原 + 旁边现世猪安然存活且地面无 72 格误劈沟壑！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -920,9 +931,13 @@ public final class WanYeArtShot {
                         if (lvl.getBlockState(new BlockPos(x, 99, z)).isAir()) after++;
                     }
                 }
+                Entity pig = bystanderPigUuid != null ? lvl.getEntity(bystanderPigUuid) : null;
+                boolean pigAlive = pig != null && pig.isAlive();
+                boolean groundIntact = !lvl.getBlockState(new BlockPos(-4, 99, 2)).isAir();
                 pastCreeperUndoVerified = creeperCraterBefore >= 3 && after == 0;
-                ArtShotSupport.LOG.info("[{}] Past Creeper progressive rewind check: before={} after={} ok={}",
-                        SCENARIO, creeperCraterBefore, after, pastCreeperUndoVerified);
+                pastSurgicalNoCollateralVerified = pigAlive && groundIntact;
+                ArtShotSupport.LOG.info("[{}] Past Creeper rewind & surgical check: before={} after={} pigAlive={} groundIntact={}",
+                        SCENARIO, creeperCraterBefore, after, pigAlive, groundIntact);
                 TemporalEchoEngine.setPastMode(sp, false);
             });
 
@@ -965,31 +980,24 @@ public final class WanYeArtShot {
                     SCENARIO, TriRealmViewportRenderer.isActive(), nFaces, eFaces, triRealmSyncVerified);
             ArtShotSupport.grab(mc, "shot-27b-trirealm-aura");
         } else if (stageTicks == 544) {
-            // 实机核验鼠标点击跨维度跃迁闭环：主世界 → 下界 → 末地主岛 → 主世界！
+            // 实机核验鼠标点击无延迟秒传闭环（主世界 → 下界 → 末地主岛 → 主世界）并打印耗时毫秒！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
+                long t0 = System.nanoTime();
                 boolean toNether = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_NETHER)
                         && sp.serverLevel().dimension().equals(Level.NETHER);
                 boolean toEnd = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_END)
                         && sp.serverLevel().dimension().equals(Level.END);
                 boolean backOw = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_OVERWORLD)
                         && sp.serverLevel().dimension().equals(Level.OVERWORLD);
+                long ms = (System.nanoTime() - t0) / 1_000_000L;
                 triRealmLeapVerified = toNether && toEnd && backOw;
-                ArtShotSupport.LOG.info("[{}] Tri-Realm click-to-leap check: nether={} end={} backOw={} ok={}",
-                        SCENARIO, toNether, toEnd, backOw, triRealmLeapVerified);
+                ArtShotSupport.LOG.info("[{}] Tri-Realm instant leap check ({} ms for 3 leaps): nether={} end={} backOw={} ok={}",
+                        SCENARIO, ms, toNether, toEnd, backOw, triRealmLeapVerified);
                 TriRealmEngine.setActive(sp, false);
             });
-
-        // ---- 5) shot-28: 单键 R 水墨×业火剑境轮盘特写 ----
-        } else if (stageTicks == 556) {
+        } else if (stageTicks == 556 && ArtShotSupport.pendingShots() == 0) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
-            mc.options.hideGui = false;
-            equipBlade(mc);
-            mc.setScreen(new BladeWheelScreen(false));
-        } else if (stageTicks == 562) {
-            ArtShotSupport.grab(mc, "shot-28-blade-wheel");
-        } else if (stageTicks == 570 && ArtShotSupport.pendingShots() == 0) {
-            mc.setScreen(null);
             NirvanaWorldEffects.clearAll();
             CausalOverlayRenderer.clearAll();
             next(Stage.VERIFY);

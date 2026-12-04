@@ -36,14 +36,28 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class WanYeClient {
-    /** 剑境单键控制（默认 R：轻按速切 现世⇄溯往；长按呼出水墨轮盘切换全部功能！）。 */
-    public static final KeyMapping BLADE_WHEEL_KEY = new KeyMapping(
-            "key.wanyeyouri.blade_wheel",
+    /** 地形破坏模式切换热键（默认 V）。 */
+    public static final KeyMapping TOGGLE_TERRAIN_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_terrain",
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_R,
+            GLFW.GLFW_KEY_V,
             "key.categories.wanyeyouri");
 
-    /** 三界同观鼠标点选跃迁键（默认 Left Alt，按住释放光标点击左/右屏直接跨界传送，中键亦可！）。 */
+    /** 斩过去（溯往视界）切换热键（默认 G）。 */
+    public static final KeyMapping TOGGLE_PAST_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_past",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_G,
+            "key.categories.wanyeyouri");
+
+    /** 三界同观 · 三界同斩切换热键（默认 N）。 */
+    public static final KeyMapping TOGGLE_TRIREALM_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_trirealm",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_N,
+            "key.categories.wanyeyouri");
+
+    /** 三界同观鼠标点选秒传键（默认 Left Alt，按住或鼠标中键释放光标点选左右世界秒传！）。 */
     public static final KeyMapping TRIREALM_CURSOR_KEY = new KeyMapping(
             "key.wanyeyouri.trirealm_cursor",
             InputConstants.Type.KEYSYM,
@@ -55,7 +69,9 @@ public final class WanYeClient {
 
     @SubscribeEvent
     public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
-        event.register(BLADE_WHEEL_KEY);
+        event.register(TOGGLE_TERRAIN_KEY);
+        event.register(TOGGLE_PAST_KEY);
+        event.register(TOGGLE_TRIREALM_KEY);
         event.register(TRIREALM_CURSOR_KEY);
     }
 

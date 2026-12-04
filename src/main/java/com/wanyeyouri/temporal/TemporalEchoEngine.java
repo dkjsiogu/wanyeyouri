@@ -38,6 +38,8 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -366,16 +368,27 @@ public final class TemporalEchoEngine {
     }
 
     /**
-     * 在「溯往」模式下挥斩或释放「万业蜃楼」时调用：锁定并斩断准心所指的「过去虚影」！
-     *
-     * @param isMirage {@code true} 表示右键「溯往蜃楼」精准狙杀（更宽容锥角、专属冷青蜃楼裂隙突刺演出）
-     * @return {@code true} 若成功斩断过去虚影
+     * 在「斩过去（G 键）」模式下精确斩断单一选中的过去虚影（优先按客户端精准锁定的 UUID 命中！）。
      */
     public static boolean tryStrikePastEcho(ServerLevel level, ServerPlayer attacker,
+                                            @Nullable UUID exactEchoUuid,
                                             Vec3 eye, Vec3 look, double maxRange, boolean isMirage) {
         long now = level.getGameTime();
+        if (exactEchoUuid != null) {
+            EntityTimeline exact = TIMELINES.get(exactEchoUuid);
+            if (exact != null && exact.dim.equals(level.dimension())) {
+                PosSample past = exact.pickPastSample(now);
+                if (past != null) {
+                    Entity live = level.getEntity(exact.uuid);
+                    Vec3 pastPos = effectivePastPos(exact, past, live);
+                    executePastSeverance(level, attacker, exact, new PosSample(past.tick, pastPos, past.yaw), isMirage);
+                    return true;
+                }
+            }
+        }
+
         Vec3 dir = look.normalize();
-        double minDot = Math.cos(Math.toRadians(isMirage ? 18.0 : 15.5));
+        double minDot = Math.cos(Math.toRadians(isMirage ? 18.0 : 16.0));
 
         EntityTimeline bestPastTl = null;
         PosSample bestPastSample = null;
@@ -390,7 +403,6 @@ public final class TemporalEchoEngine {
             Vec3 pastCenter = pastPos.add(0, tl.height * 0.52, 0);
             double score = rayConeScore(eye, dir, pastCenter, maxRange, minDot);
             if (score < bestScore) {
-                // 在「溯往」模式下优先锁过去虚影；若处于「现世」模式则只有明确瞄准已亡残影（如自爆苦力怕）时才触发！
                 if (!isPastModeEnabled(attacker.getUUID()) && tl.deadSinceTick < 0L) {
                     continue;
                 }
@@ -405,6 +417,12 @@ public final class TemporalEchoEngine {
         }
         executePastSeverance(level, attacker, bestPastTl, bestPastSample, isMirage);
         return true;
+    }
+
+    /** 兼容旧 6 参调用的便捷重载。 */
+    public static boolean tryStrikePastEcho(ServerLevel level, ServerPlayer attacker,
+                                            Vec3 eye, Vec3 look, double maxRange, boolean isMirage) {
+        return tryStrikePastEcho(level, attacker, null, eye, look, maxRange, isMirage);
     }
 
     /**
@@ -447,34 +465,35 @@ public final class TemporalEchoEngine {
             REWIND_JOBS.add(new CraterRewindJob(rewindDim, allDestroyed));
         }
 
-        // 3) 电影级「斩过去」双层演出：白青黑墨时间裂隙斩 + 因果雷链回拉 + 水平银白扫描线！
+        // 3) 统一水墨×业火风格「斩过去」精准单点瞬杀演出（绯红炽金黑墨裂隙 + 因果回拉！）
         level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
-                WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 1.10F, isMirage ? 1.05F : 0.92F);
-        level.sendParticles(ParticleTypes.END_ROD,
-                pastPos.x, pastPos.y + tl.height * 0.5, pastPos.z, 24, 0.75, 0.85, 0.75, 0.09);
+                WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 0.92F, 1.04F);
+        level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
+                WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 0.95F, isMirage ? 1.02F : 0.92F);
+        level.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+                pastPos.x, pastPos.y + tl.height * 0.5, pastPos.z, 26, 0.65, 0.75, 0.65, 0.14);
 
-        // TYPE_TEMPORAL_SNAP (param1 = isMirage ? 1.0F : 0.0F, 均渲染白青×深靛黑墨时间斩裂大特效!)
         WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_TEMPORAL_SNAP, attacker.getId(),
                 fromPos.x, fromPos.y + tl.height * 0.55, fromPos.z,
                 pastPos.x, pastPos.y + tl.height * 0.55, pastPos.z,
-                isMirage ? 1.0F : 0.0F, 32.0F));
+                isMirage ? 1.0F : 0.0F, 28.0F));
 
         if (!allDestroyed.isEmpty()) {
             WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD, attacker.getId(),
                     pastPos.x, pastPos.y, pastPos.z, 0, 0, 0,
-                    0.90F, 28.0F));
+                    0.75F, 24.0F));
             level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
-                    WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.80F, 1.12F);
+                    WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.75F, 1.10F);
             attacker.displayClientMessage(
                     Component.translatable("message.wanyeyouri.temporal_past_undone", allDestroyed.size())
-                            .withStyle(ChatFormatting.AQUA),
+                            .withStyle(ChatFormatting.GOLD),
                     true);
         } else {
             attacker.displayClientMessage(
                     Component.translatable("message.wanyeyouri.temporal_past_severed")
-                            .withStyle(ChatFormatting.AQUA),
+                            .withStyle(ChatFormatting.GOLD),
                     true);
         }
 
