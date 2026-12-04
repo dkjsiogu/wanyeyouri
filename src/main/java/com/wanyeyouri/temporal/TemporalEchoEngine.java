@@ -13,6 +13,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -21,8 +22,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -78,20 +81,28 @@ public final class TemporalEchoEngine {
     private record SavedBlock(BlockPos pos, BlockState state) {
     }
 
+    private record KilledVictim(long tick, UUID victimUuid, ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos, float yaw) {
+    }
+
+    private record LiftedVictim(UUID entityUuid, Vec3 safePos) {
+    }
+
     private record CausalAction(long tick, ResourceKey<Level> dim, Vec3 origin,
                                 List<SavedBlock> destroyedBlocks, Map<UUID, Float> victimDamage) {
     }
 
-    /** 电影级逐层弹坑倒带回放任务：由底向上、由外向内逐帧把被炸毁的草地/山石缝合复原！ */
+    /** 电影级逐层弹坑倒带回放任务：由底向上、由外向内逐帧把被炸毁的草地/山石缝合复原，同时托举刚复活的生灵防卡方块窒息！ */
     private static final class CraterRewindJob {
         final ResourceKey<Level> dim;
         final List<SavedBlock> blocks;
+        final List<LiftedVictim> liftedVictims;
         int cursor = 0;
         final int blocksPerTick;
 
-        CraterRewindJob(ResourceKey<Level> dim, List<SavedBlock> blocks) {
+        CraterRewindJob(ResourceKey<Level> dim, List<SavedBlock> blocks, List<LiftedVictim> liftedVictims) {
             this.dim = dim;
             this.blocks = new ArrayList<>(blocks);
+            this.liftedVictims = liftedVictims;
             // 从下往上排序，让泥土先填平、草方块最后铺满表面，视觉观感极其丝滑震撼！
             this.blocks.sort(Comparator.comparingInt(b -> b.pos().getY()));
             this.blocksPerTick = Math.max(4, (this.blocks.size() + 13) / 14);
@@ -113,7 +124,27 @@ public final class TemporalEchoEngine {
                 }
             }
             cursor = end;
-            return cursor >= blocks.size();
+            boolean done = cursor >= blocks.size();
+            // 托举被因果回溯救活的生灵，避免在弹坑尚未封顶前坠入坑底或被复原的泥土活埋窒息！
+            for (LiftedVictim lv : liftedVictims) {
+                Entity ent = lvl.getEntity(lv.entityUuid());
+                if (ent != null && ent.isAlive()) {
+                    double safeY = done ? lv.safePos().y + 0.05 : lv.safePos().y + 0.18;
+                    BlockPos footPos = BlockPos.containing(lv.safePos().x, safeY, lv.safePos().z);
+                    for (int lift = 0; lift < 3 && lvl.getBlockState(footPos).isSuffocating(lvl, footPos); lift++) {
+                        safeY = footPos.getY() + 1.05;
+                        footPos = footPos.above();
+                    }
+                    ent.teleportTo(lv.safePos().x, safeY, lv.safePos().z);
+                    ent.setDeltaMovement(Vec3.ZERO);
+                    ent.fallDistance = 0.0F;
+                    if (!done) {
+                        lvl.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+                                lv.safePos().x, safeY + 0.3, lv.safePos().z, 2, 0.25, 0.2, 0.25, 0.03);
+                    }
+                }
+            }
+            return done;
         }
     }
 
@@ -125,6 +156,7 @@ public final class TemporalEchoEngine {
         final float width, height;
         final Deque<PosSample> samples = new ArrayDeque<>();
         final List<CausalAction> actions = new ArrayList<>();
+        final List<KilledVictim> killedVictims = new ArrayList<>();
         Vec3 lastKnownPos;
         float lastYaw;
         long lastSeenTick;
@@ -288,12 +320,47 @@ public final class TemporalEchoEngine {
         tl.actions.add(new CausalAction(sl.getGameTime(), sl.dimension(), living.position(), List.of(), dmg));
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel sl)) return;
-        EntityTimeline tl = TIMELINES.get(event.getEntity().getUUID());
+        LivingEntity victim = event.getEntity();
+        long now = sl.getGameTime();
+
+        // 1) 若某生灵被怪物（例如苦力怕自爆、僵尸、骷髅等）杀害，立刻将其完整 NBT 归因记入凶手的时间线！
+        //    只要稍后在 14 秒内斩断凶手的过去残影，被炸死/杀死的猪、村民或宠物就会当场复活归位！
+        if (!(victim instanceof Player) && !(victim instanceof ArmorStand)) {
+            Entity killer = event.getSource().getEntity();
+            if (killer == null) killer = event.getSource().getDirectEntity();
+            if (killer instanceof LivingEntity kLiving && !(kLiving instanceof Player) && kLiving != victim) {
+                EntityTimeline killerTl = TIMELINES.computeIfAbsent(kLiving.getUUID(), id -> new EntityTimeline(kLiving, now));
+                if (killerTl.killedVictims.size() < 24) {
+                    try {
+                        String encodeId = victim.getEncodeId();
+                        if (encodeId != null) {
+                            CompoundTag nbt = new CompoundTag();
+                            nbt.putString("id", encodeId);
+                            victim.saveWithoutId(nbt);
+                            nbt.remove("UUID");
+                            nbt.remove("Motion");
+                            nbt.remove("Passengers");
+                            nbt.putFloat("Health", victim.getMaxHealth());
+                            nbt.putFloat("FallDistance", 0.0F);
+                            nbt.putShort("DeathTime", (short) 0);
+                            nbt.putShort("HurtTime", (short) 0);
+                            nbt.putShort("Fire", (short) 0);
+                            killerTl.killedVictims.add(new KilledVictim(
+                                    now, victim.getUUID(), sl.dimension(), nbt, victim.position(), victim.getYRot()));
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+
+        // 2) 若死亡者本身在追踪账本中，标记死亡时间使其过去残影滞留 14 秒供玩家斩杀回溯
+        EntityTimeline tl = TIMELINES.get(victim.getUUID());
         if (tl != null && tl.deadSinceTick < 0L) {
-            tl.deadSinceTick = sl.getGameTime();
+            tl.deadSinceTick = now;
         }
     }
 
@@ -461,8 +528,56 @@ public final class TemporalEchoEngine {
             }
         }
 
+        // 2B) 逆转生死因果：复活所有在过去锚点之后被该目标（如苦力怕自爆）炸死/杀害的猪、村民与宠物！
+        int rescuedCount = 0;
+        List<LiftedVictim> liftedVictims = new ArrayList<>();
+        for (KilledVictim kv : tl.killedVictims) {
+            if (kv.tick < pastSample.tick - 40L) continue;
+            ServerLevel vLvl = server.getLevel(kv.dim);
+            if (vLvl == null) continue;
+            // 若原尸体仍处于 20-tick 倒地泛红动画中，立刻抹消其残躯并移除其已失效的死亡残影记录
+            Entity oldCorpse = vLvl.getEntity(kv.victimUuid);
+            if (oldCorpse != null && !oldCorpse.isAlive()) {
+                oldCorpse.discard();
+            }
+            TIMELINES.remove(kv.victimUuid);
+            // 清除死亡处及弹坑底部掉落的猪肉/战利品，避免因果回溯刷物品
+            AABB dropBox = new AABB(kv.pos.x - 4.0, kv.pos.y - 4.5, kv.pos.z - 4.0,
+                    kv.pos.x + 4.0, kv.pos.y + 3.0, kv.pos.z + 4.0);
+            for (ItemEntity drop : vLvl.getEntitiesOfClass(ItemEntity.class, dropBox)) {
+                if (drop.getAge() < 320) {
+                    drop.discard();
+                }
+            }
+            try {
+                Entity reborn = EntityType.loadEntityRecursive(kv.nbt.copy(), vLvl, ent -> {
+                    ent.moveTo(kv.pos.x, kv.pos.y + 0.25, kv.pos.z, kv.yaw, 0.0F);
+                    return ent;
+                });
+                if (reborn != null) {
+                    if (reborn instanceof LivingEntity lv) {
+                        lv.setHealth(lv.getMaxHealth());
+                        lv.clearFire();
+                        lv.setDeltaMovement(Vec3.ZERO);
+                        lv.fallDistance = 0.0F;
+                    }
+                    if (vLvl.addFreshEntity(reborn)) {
+                        rescuedCount++;
+                        if (!allDestroyed.isEmpty() && kv.dim.equals(rewindDim)) {
+                            liftedVictims.add(new LiftedVictim(reborn.getUUID(), kv.pos));
+                        }
+                        vLvl.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+                                kv.pos.x, kv.pos.y + 0.6, kv.pos.z, 18, 0.45, 0.55, 0.45, 0.08);
+                        vLvl.sendParticles(ParticleTypes.END_ROD,
+                                kv.pos.x, kv.pos.y + 0.8, kv.pos.z, 14, 0.4, 0.5, 0.4, 0.06);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
         if (!allDestroyed.isEmpty()) {
-            REWIND_JOBS.add(new CraterRewindJob(rewindDim, allDestroyed));
+            REWIND_JOBS.add(new CraterRewindJob(rewindDim, allDestroyed, liftedVictims));
         }
 
         // 3) 统一水墨×业火风格「斩过去」精准单点瞬杀演出（绯红炽金黑墨裂隙 + 因果回拉！）
@@ -479,17 +594,29 @@ public final class TemporalEchoEngine {
                 pastPos.x, pastPos.y + tl.height * 0.55, pastPos.z,
                 isMirage ? 1.0F : 0.0F, 28.0F));
 
-        if (!allDestroyed.isEmpty()) {
+        if (!allDestroyed.isEmpty() || rescuedCount > 0) {
             WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD, attacker.getId(),
                     pastPos.x, pastPos.y, pastPos.z, 0, 0, 0,
                     0.75F, 24.0F));
             level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
                     WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.75F, 1.10F);
-            attacker.displayClientMessage(
-                    Component.translatable("message.wanyeyouri.temporal_past_undone", allDestroyed.size())
-                            .withStyle(ChatFormatting.GOLD),
-                    true);
+            if (rescuedCount > 0 && !allDestroyed.isEmpty()) {
+                attacker.displayClientMessage(
+                        Component.translatable("message.wanyeyouri.temporal_past_undone_and_saved", allDestroyed.size(), rescuedCount)
+                                .withStyle(ChatFormatting.GOLD),
+                        true);
+            } else if (rescuedCount > 0) {
+                attacker.displayClientMessage(
+                        Component.translatable("message.wanyeyouri.temporal_past_saved_only", rescuedCount)
+                                .withStyle(ChatFormatting.GOLD),
+                        true);
+            } else {
+                attacker.displayClientMessage(
+                        Component.translatable("message.wanyeyouri.temporal_past_undone", allDestroyed.size())
+                                .withStyle(ChatFormatting.GOLD),
+                        true);
+            }
         } else {
             attacker.displayClientMessage(
                     Component.translatable("message.wanyeyouri.temporal_past_severed")
@@ -532,7 +659,7 @@ public final class TemporalEchoEngine {
                     pastDrawPos.x, pastDrawPos.y, pastDrawPos.z,
                     cur.x, cur.y, cur.z,
                     past.yaw, tl.width, tl.height,
-                    linger, !tl.actions.isEmpty(), trail));
+                    linger, !tl.actions.isEmpty() || !tl.killedVictims.isEmpty(), trail));
             if (entries.size() >= 64) break;
         }
         WanYeNetworking.sendToPlayer(sp, new TemporalEchoPayload(true, entries));

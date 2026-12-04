@@ -91,10 +91,13 @@ public final class WanYeArtShot {
     private static boolean causalErasedVerified;
     private static boolean pastCreeperUndoVerified;
     private static boolean pastSurgicalNoCollateralVerified;
+    private static boolean pastResurrectVictimVerified;
     private static boolean triRealmSyncVerified;
     private static boolean triRealmLeapVerified;
     private static int creeperCraterBefore;
+    private static boolean victimPigKilledByBlast;
     private static java.util.UUID bystanderPigUuid;
+    private static java.util.UUID doomedPigUuid;
     private static java.util.UUID testCreeperUuid;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
@@ -671,6 +674,8 @@ public final class WanYeArtShot {
                 "slashing locked creeper past echo progressively rewound blast crater=" + pastCreeperUndoVerified);
         ArtShotSupport.check(SCENARIO, "past_surgical_no_collateral_ok", pastSurgicalNoCollateralVerified,
                 "past mode slash only severed creeper past without killing bystander pig or carving terrain=" + pastSurgicalNoCollateralVerified);
+        ArtShotSupport.check(SCENARIO, "past_resurrect_victim_ok", pastResurrectVictimVerified,
+                "slashing creeper past echo resurrected the pig killed by its explosion=" + pastResurrectVictimVerified);
         ArtShotSupport.check(SCENARIO, "trirealm_sync_ok", triRealmSyncVerified,
                 "trirealm immersive split view loaded Nether & End Main Island snapshots=" + triRealmSyncVerified);
         ArtShotSupport.check(SCENARIO, "trirealm_leap_ok", triRealmLeapVerified,
@@ -852,13 +857,22 @@ public final class WanYeArtShot {
                     lvl.addFreshEntity(pig);
                     bystanderPigUuid = pig.getUUID();
                 }
-                // B) 一只苦力怕：过去点 (-3.6, 100, -2.5) → 移动至 (+0.5, 100, -2.5) 炸出草地弹坑
+                // B) 一只苦力怕：过去点 (-3.6, 100, -2.5) → 移动至 (+0.5, 100, -2.5) 炸出草地弹坑并炸死旁边的倒霉小猪！
                 Creeper creeper = EntityType.CREEPER.create(lvl);
                 if (creeper != null) {
                     creeper.moveTo(-3.6, 100.0, -2.5, -90.0F, 0.0F);
                     creeper.setNoAi(true);
                     lvl.addFreshEntity(creeper);
                     testCreeperUuid = creeper.getUUID();
+                }
+                // C) 站在苦力怕爆心 (+0.8, 100, -2.5) 的倒霉小猪（会被苦力怕炸死 → 斩过去后活生生救回来！）
+                Pig doomedPig = EntityType.PIG.create(lvl);
+                if (doomedPig != null) {
+                    doomedPig.moveTo(0.8, 100.0, -2.5, 0.0F, 0.0F);
+                    doomedPig.setNoAi(true);
+                    doomedPig.setCustomName(net.minecraft.network.chat.Component.literal("SavedPig"));
+                    lvl.addFreshEntity(doomedPig);
+                    doomedPigUuid = doomedPig.getUUID();
                 }
             });
         } else if (stageTicks == 262 || stageTicks == 265) {
@@ -867,8 +881,10 @@ public final class WanYeArtShot {
             server.execute(() -> {
                 var lvl = server.overworld();
                 for (Pig pig : lvl.getEntitiesOfClass(Pig.class, new AABB(-10, 96, -10, 10, 106, 10))) {
-                    pig.teleportTo(nextX, 100.0, 2.2);
-                    pig.setYRot(-90.0F);
+                    if (pig.getUUID().equals(bystanderPigUuid)) {
+                        pig.teleportTo(nextX, 100.0, 2.2);
+                        pig.setYRot(-90.0F);
+                    }
                 }
             });
         } else if (stageTicks == 269) {
@@ -876,14 +892,18 @@ public final class WanYeArtShot {
             server.execute(() -> {
                 var lvl = server.overworld();
                 for (Pig pig : lvl.getEntitiesOfClass(Pig.class, new AABB(-10, 96, -10, 10, 106, 10))) {
-                    pig.teleportTo(1.6, 100.0, 2.2);
-                    pig.setYRot(-90.0F);
+                    if (pig.getUUID().equals(bystanderPigUuid)) {
+                        pig.teleportTo(1.6, 100.0, 2.2);
+                        pig.setYRot(-90.0F);
+                    }
                 }
                 for (Creeper cr : lvl.getEntitiesOfClass(Creeper.class, new AABB(-10, 96, -10, 10, 106, 10))) {
                     cr.teleportTo(0.5, 100.0, -2.5);
                     lvl.explode(cr, cr.getX(), cr.getY() + 0.5, cr.getZ(), 3.0F, Level.ExplosionInteraction.MOB);
                     cr.discard();
                 }
+                Entity doomed = doomedPigUuid != null ? lvl.getEntity(doomedPigUuid) : null;
+                victimPigKilledByBlast = (doomed == null || !doomed.isAlive());
             });
         } else if (stageTicks == 276) {
             // 客户端将「溯往蜃楼」锁定到滞留的苦力怕过去残影上，展示专属冰青黑墨锁定裂隙与剑尖！
@@ -934,10 +954,26 @@ public final class WanYeArtShot {
                 Entity pig = bystanderPigUuid != null ? lvl.getEntity(bystanderPigUuid) : null;
                 boolean pigAlive = pig != null && pig.isAlive();
                 boolean groundIntact = !lvl.getBlockState(new BlockPos(-4, 99, 2)).isAir();
+                // 核验被苦力怕炸死的 "SavedPig" 已通过斩杀苦力怕过去残影成功救活重现，且安然立于复原草地之上无窒息掉血！
+                boolean savedPigBackAlive = false;
+                double savedPigY = -1.0;
+                float savedPigHp = -1.0F;
+                for (Pig p : lvl.getEntitiesOfClass(Pig.class, new AABB(-6, 98, -6, 6, 106, 6))) {
+                    if (p.isAlive() && p.hasCustomName() && "SavedPig".equals(p.getCustomName().getString())) {
+                        savedPigY = p.getY();
+                        savedPigHp = p.getHealth();
+                        if (savedPigY >= 99.8 && savedPigHp >= p.getMaxHealth() - 0.5F) {
+                            savedPigBackAlive = true;
+                        }
+                        break;
+                    }
+                }
                 pastCreeperUndoVerified = creeperCraterBefore >= 3 && after == 0;
                 pastSurgicalNoCollateralVerified = pigAlive && groundIntact;
-                ArtShotSupport.LOG.info("[{}] Past Creeper rewind & surgical check: before={} after={} pigAlive={} groundIntact={}",
-                        SCENARIO, creeperCraterBefore, after, pigAlive, groundIntact);
+                pastResurrectVictimVerified = victimPigKilledByBlast && savedPigBackAlive;
+                ArtShotSupport.LOG.info("[{}] Past Creeper rewind & rescue check: before={} after={} pigAlive={} groundIntact={} killedByBlast={} rescuedBack={} savedY={} savedHp={}",
+                        SCENARIO, creeperCraterBefore, after, pigAlive, groundIntact, victimPigKilledByBlast, savedPigBackAlive,
+                        String.format("%.2f", savedPigY), String.format("%.1f", savedPigHp));
                 TemporalEchoEngine.setPastMode(sp, false);
             });
 

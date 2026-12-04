@@ -33,6 +33,8 @@
   "message.wanyeyouri.mode_past": "剑境：溯往（仅精准斩杀过去残影）",
   "message.wanyeyouri.temporal_past_severed": "过去已斩。",
   "message.wanyeyouri.temporal_past_undone": "过去已斩，因果回溯（%s 处复原）。",
+  "message.wanyeyouri.temporal_past_saved_only": "过去已斩，挽回 %s 条生灵。",
+  "message.wanyeyouri.temporal_past_undone_and_saved": "过去已斩，因果回溯（复原 %s 处，挽回 %s 条生灵）。",
   "message.wanyeyouri.trirealm_on": "三界同观：开（三界同破一切 · Alt/中键点选秒传）",
   "message.wanyeyouri.trirealm_off": "三界同观：关",
   "message.wanyeyouri.trirealm_leaped": "已秒传至：%s",

@@ -33,6 +33,8 @@
   "message.wanyeyouri.mode_past": "Blade Mode: Sever Past (Surgical Single-Target)",
   "message.wanyeyouri.temporal_past_severed": "Past severed.",
   "message.wanyeyouri.temporal_past_undone": "Past severed — aftermath rewound (%s blocks restored).",
+  "message.wanyeyouri.temporal_past_saved_only": "Past severed — %s life saved.",
+  "message.wanyeyouri.temporal_past_undone_and_saved": "Past severed — %s blocks restored, %s life saved.",
   "message.wanyeyouri.trirealm_on": "Tri-Realm: ON (Destroy All · Alt/Mid-Click Instant Leap)",
   "message.wanyeyouri.trirealm_off": "Tri-Realm: OFF",
   "message.wanyeyouri.trirealm_leaped": "Leaped to: %s",
