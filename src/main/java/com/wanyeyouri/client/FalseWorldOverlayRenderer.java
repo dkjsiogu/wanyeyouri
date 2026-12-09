@@ -14,29 +14,33 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
- * 「假世真界预取身」国漫真假世界分裂视界滤镜 & 横向墨片错位剪切转场渲染器。
+ * 「假世真界预取身」国漫真假世界分裂视界滤镜 & 水墨板层剪切转场渲染器（v2 工笔重制版）。
  *
- * <h3>1:1 复刻漫画图 3 / 图 4 / 图 5 / 图 6 的压迫感视觉语言：</h3>
+ * <h3>1:1 复刻《日月同错》原画图 3 / 图 5 / 图 6 质感（彻底告别像素锯齿与条形码横条）：</h3>
  * <ol>
- *   <li><b>左假右真 · 撕裂墨缝分裂视界</b>：左侧 ~63% 呈现暖赭绯红「假世」黄昏氛围（边缘浓郁、中景通透保证激战视野）
- *       并伴飘散赤红墨屑；右侧 ~37% 呈现冷灰青蓝「真界」并覆精细洁白碎裂玻璃蛛网（{@code false_world_crack.png}）；
- *       中界以手绘锯齿状漆黑撕裂墨缝 + 荧光绿气边精准割裂两界！</li>
- *   <li><b>横向墨片错位剪切转场</b>：步入假世或「预取未来。」因果兑现瞬间，14 道重墨灰黑长条（{@code ink_slice_strip.png}）
- *       沿屏幕左右剧烈错位拉扯，呈现「本命神通 · 假世真界预取身」与漫画白底黑框「预取未来。」牌匾！</li>
+ *   <li><b>左假右真 · 亚像素手撕墨缝分裂视界</b>：左侧 65% 以 1024px 水彩绯赭画框（{@code false_world_left_frame.png}）
+ *       呈现暖赭薄暮氛围与四角浮空手绘碎石赤尘，中央极致通透；右侧 35% 以冷灰青蓝薄纱叠加 1px 级冰晶碎裂玻璃纹
+ *       （{@code false_world_crack.png}）；中界以 256×1024 抗锯齿手撕墨缝（{@code false_world_seam.png}）一笔割裂两界！</li>
+ *   <li><b>板层水墨剪切转场</b>：入世与「预取未来。」兑现瞬间，双层视差错位滑行的 1024px 手绘斜切墨灰板层
+ *       （{@code ink_slice_strata.png}）挟干笔飞白高速掠过上下与两侧，正中敞开极具张力的漫画主舞台！</li>
  * </ol>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class FalseWorldOverlayRenderer {
-    private static final ResourceLocation TEX_CRACK = ResourceLocation.fromNamespaceAndPath(
-            WanYeYouRi.MOD_ID, "textures/item/pomi/false_world_crack.png");
-    private static final ResourceLocation TEX_INK_SLICE = ResourceLocation.fromNamespaceAndPath(
-            WanYeYouRi.MOD_ID, "textures/item/pomi/ink_slice_strip.png");
+    private static final ResourceLocation TEX_SEAM = pomiTex("false_world_seam.png");
+    private static final ResourceLocation TEX_LEFT_FRAME = pomiTex("false_world_left_frame.png");
+    private static final ResourceLocation TEX_CRACK = pomiTex("false_world_crack.png");
+    private static final ResourceLocation TEX_INK_STRATA = pomiTex("ink_slice_strata.png");
 
     private static int sliceTicksLeft = 0;
     private static int sliceTotalTicks = 1;
     private static boolean sliceIsExtract = false;
 
     private FalseWorldOverlayRenderer() {
+    }
+
+    private static ResourceLocation pomiTex(String name) {
+        return ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "textures/item/pomi/" + name);
     }
 
     public static void triggerInkSlice(boolean isExtract, int durationTicks) {
@@ -68,7 +72,7 @@ public final class FalseWorldOverlayRenderer {
         }
     }
 
-    /** 底层世界滤镜绘制在 HUD 快捷栏与聊天之下，确保血条/武器图标与假世氛围融为一体！ */
+    /** 底层分裂视界画框绘制在快捷栏之下，保证武器图标、血条与世界氛围自然融合！ */
     @SubscribeEvent
     public static void onRenderGuiPre(RenderGuiEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
@@ -84,7 +88,7 @@ public final class FalseWorldOverlayRenderer {
         renderSplitRealityBackdrop(gg, w, h, time);
     }
 
-    /** 顶层状态铭牌 + 横向水墨错位剪切大字演出绘制在最前景！ */
+    /** 顶层极简双界铭牌 + 1024px 手绘斜切水墨板层大字演出！ */
     @SubscribeEvent
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -96,7 +100,7 @@ public final class FalseWorldOverlayRenderer {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float time = mc.level.getGameTime() + partial;
 
-        // 入世大字墨片转场（0.7秒）期间暂时让出顶角小铭牌，保持画面极致纯净无重叠！
+        // 入世水墨板层演出瞬间暂让左上小铭牌，保持画面零重叠
         if (PrefetchBodyRenderer.isLocalActive() && !(sliceTicksLeft > 0 && !sliceIsExtract)) {
             renderFalseWorldHudBadges(gg, mc, w, h);
         }
@@ -108,104 +112,65 @@ public final class FalseWorldOverlayRenderer {
     }
 
     /**
-     * 左 63% 暖赭绯红「假世」 | 锯齿漆黑手绘撕裂墨缝 | 右 37% 冷灰蓝碎裂玻璃「真界」。
+     * 左 65% 水彩绯赭「假世」与浮空碎岩 | 256×1024 抗锯齿手撕漆黑墨缝 | 右 35% 冷灰蓝 1px 冰裂玻璃「真界」。
      */
     private static void renderSplitRealityBackdrop(GuiGraphics gg, int w, int h, float time) {
-        int baseSeamX = Math.round(w * 0.63F);
-        int stripH = Math.max(3, h / 64);
+        int breathe = Math.round(Mth.sin(time * 0.075F) * 1.5F);
+        int seamX = Mth.clamp(Math.round(w * 0.65F) + breathe, 32, Math.max(33, w - 32));
+        int leftW = Math.min(w, seamX + 6);
+        int rightX = Math.max(0, seamX - 6);
+        int rightW = Math.max(1, w - rightX);
 
-        // 1) 右侧「真界」精细白色碎裂玻璃蛛网（用 scissor 精确裁切在撕裂缝以右，绝不溢入左侧假世！）
-        gg.enableScissor(Math.max(0, baseSeamX - 10), 0, w, h);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(0.86F, 0.94F, 1.0F, 0.42F);
-        int crackSize = 256;
-        int rightW = Math.max(1, w - (baseSeamX - 10));
-        gg.blit(TEX_CRACK, Math.max(0, baseSeamX - 10), 0, 0, 0, rightW, h, crackSize, crackSize);
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+
+        // 1) 左侧「假世」：1024px 暖赭绯红水彩晕边 + 四角手绘浮空碎石与赤尘风笔（中央极通透！）
+        gg.enableScissor(0, 0, leftW, h);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 0.78F);
+        gg.blit(TEX_LEFT_FRAME, 0, 0, 0, 0, leftW, h, Math.max(1, leftW), Math.max(1, h));
         gg.disableScissor();
 
-        // 2) 按行扫描渲染左右双色大气洗色与锯齿状手绘黑墨撕裂缝！
-        int prevX = seamXAt(0, baseSeamX, h, time);
-        for (int y = 0; y < h; y += stripH) {
-            int y2 = Math.min(h, y + stripH);
-            int sx = seamXAt(y, baseSeamX, h, time);
-            int midY = (y + y2) >> 1;
-            float ny = midY / (float) Math.max(1, h);
-            float vertEdge = Math.max(0.0F, Math.abs(ny - 0.5F) * 2.0F - 0.32F) / 0.68F;
+        // 2) 右侧「真界」：克制冷峻钢蓝灰滤镜 + 1px 级冰晶碎裂玻璃细网（零平铺接缝！）
+        gg.enableScissor(rightX, 0, w, h);
+        gg.fill(rightX, 0, w, h, 0x42243242);
+        RenderSystem.setShaderColor(0.92F, 0.96F, 1.0F, 0.44F);
+        gg.blit(TEX_CRACK, rightX, 0, 0, 0, rightW, h, Math.max(1, rightW), Math.max(1, h));
+        gg.disableScissor();
 
-            // 左侧「假世」暖赭绯红通透氛围（顶底边缘浓重暗赭赤红，中央轻透清晰不遮视线！）
-            int leftA = (int) (34 + 62 * vertEdge * vertEdge);
-            gg.fill(0, y, Math.max(0, sx - 2), y2, (leftA << 24) | 0x9E261C);
+        // 3) 亚像素平滑手撕墨缝（256×1024 完整拉伸，零像素阶梯锯齿！）
+        int seamW = Math.max(44, w / 14);
+        int seamDrawX = seamX - seamW / 2;
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 0.98F);
+        gg.blit(TEX_SEAM, seamDrawX, 0, 0, 0, seamW, h, Math.max(1, seamW), Math.max(1, h));
 
-            // 左侧贴边深红压边暗角（仿漫画图 3/6 暗赭岩壁边框纵深）
-            int marginW = Math.max(18, w / 11);
-            gg.fill(0, y, marginW, y2, 0x3A58100C);
-
-            // 右侧「真界」冷峻钢灰青蓝滤镜
-            int rightA = (int) (54 + 34 * vertEdge);
-            gg.fill(Math.min(w, sx + 2), y, w, y2, (rightA << 24) | 0x263445);
-
-            // 撕裂墨缝左侧一缕荧光翡翠绿气边（假世灵能渗出感）
-            gg.fill(Math.max(0, sx - 7), y, Math.max(0, sx - 2), y2, 0x4876FF42);
-            // 撕裂墨缝右侧一缕冰白玻璃裂光边
-            gg.fill(Math.min(w, sx + 2), y, Math.min(w, sx + 5), y2, 0x7AE4F0FA);
-            // 中央漆黑手绘粗墨撕裂缝（连贯桥接上一行锯齿，绝不断裂！）
-            int inkL = Math.min(sx, prevX) - 2;
-            int inkR = Math.max(sx, prevX) + 2;
-            gg.fill(Math.max(0, inkL), y, Math.min(w, inkR), y2, 0xF00A070A);
-            prevX = sx;
-        }
-
-        // 3) 左侧假世底部与左上飘散赤红灰烬碎屑（1:1 呼应漫画图 6 左侧飘扬的赤红风尘！）
-        for (int i = 0; i < 16; i++) {
-            int hash = (i * 0x9E3779B1) >>> 16;
-            float speed = 0.85F + (hash & 7) * 0.28F;
-            float fy = ((hash % Math.max(1, h)) + time * speed * 1.4F) % h;
-            float fx = ((hash * 37) % Math.max(1, baseSeamX - 24)) + Mth.sin(time * 0.08F + i) * 8.0F;
-            int ix = Mth.clamp((int) fx, 4, Math.max(5, baseSeamX - 18));
-            int iy = Mth.clamp((int) fy, 4, h - 6);
-            int sw = 6 + (hash & 7);
-            int sh = 2 + ((hash >>> 3) & 1);
-            int ashCol = (i % 3 == 0) ? 0x6678FF4A : 0x7A4B110E;
-            gg.fill(ix, iy, ix + sw, iy + sh, ashCol);
-        }
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
-    /** 确定性有机锯齿墨缝曲线：多频叠加制造手撕纸张/空间裂痕的锋利折角！ */
-    private static int seamXAt(int y, int baseX, int h, float time) {
-        float ny = y / (float) Math.max(1, h);
-        float slow = Mth.sin(ny * 7.8F + 0.6F) * 6.5F + Mth.cos(ny * 19.3F) * 3.8F;
-        float jag = Mth.sin(ny * 61.0F + 1.4F) * 2.8F + Mth.sin(ny * 113.0F) * 1.6F;
-        float breathe = Mth.sin(time * 0.09F + ny * 4.5F) * 1.5F;
-        return baseX + Math.round(slow + jag + breathe);
-    }
-
-    /** 顶角极简国漫双界铭牌、倒计时条、预取因果计数与快捷键提示。 */
+    /** 顶角极简国漫双界铭牌、倒计时条、预取因果计数与紧凑快捷键提示（柔和柠黄×苍绿统一色系）。 */
     private static void renderFalseWorldHudBadges(GuiGraphics gg, Minecraft mc, int w, int h) {
         int rem = PrefetchBodyRenderer.getRemainingTicks();
         int max = PrefetchBodyRenderer.getMaxTicks();
         float frac = Mth.clamp(rem / (float) max, 0.0F, 1.0F);
         int marked = PrefetchBodyRenderer.getTotalMarkedBlades();
 
-        // 1) 左上「假世 · 预取身」翡翠黑墨铭牌 + 倒计时槽
+        // 1) 左上「假世 · 预取身」墨底苍翠铭牌 + 倒计时槽
         Component leftTitle = Component.translatable("hud.wanyeyouri.false_world_left");
         Component leftSub = Component.translatable("hud.wanyeyouri.false_world_marks", marked);
         int lw = Math.max(134, Math.max(mc.font.width(leftTitle), mc.font.width(leftSub)) + 18);
         int lx0 = 10, ly0 = 10, lx1 = lx0 + lw, ly1 = ly0 + 34;
 
-        gg.fill(lx0, ly0, lx1, ly1, 0xB8090F0A);
-        gg.fill(lx0, ly0, lx0 + 3, ly1, 0xFF7EFF44);
-        gg.fill(lx0, ly1 - 1, lx1, ly1, 0x8858CC3A);
-        gg.drawString(mc.font, leftTitle, lx0 + 8, ly0 + 4, 0xFFA2FF66, true);
-        gg.drawString(mc.font, leftSub, lx0 + 8, ly0 + 15, marked > 0 ? 0xFFFFD868 : 0xCC9BB89E, false);
+        gg.fill(lx0, ly0, lx1, ly1, 0xB80B100D);
+        gg.fill(lx0, ly0, lx0 + 3, ly1, 0xFFC8F878);
+        gg.fill(lx0, ly1 - 1, lx1, ly1, 0x885C9868);
+        gg.drawString(mc.font, leftTitle, lx0 + 8, ly0 + 4, 0xFFE2FFA0, true);
+        gg.drawString(mc.font, leftSub, lx0 + 8, ly0 + 15, marked > 0 ? 0xFFFFDC7A : 0xCCA8C0AC, false);
 
         // 假世剩余时间条
         int barX0 = lx0 + 8, barX1 = lx1 - 8, barY = ly1 - 6;
-        gg.fill(barX0, barY, barX1, barY + 3, 0x66162618);
+        gg.fill(barX0, barY, barX1, barY + 3, 0x6616221A);
         int fillW = Math.round((barX1 - barX0) * frac);
         if (fillW > 0) {
-            int barCol = frac > 0.25F ? 0xEE84FF48 : 0xEEFF6B3E;
+            int barCol = frac > 0.25F ? 0xEEC4F676 : 0xEEEC6844;
             gg.fill(barX0, barY, barX0 + fillW, barY + 3, barCol);
         }
 
@@ -213,77 +178,64 @@ public final class FalseWorldOverlayRenderer {
         Component rightTitle = Component.translatable("hud.wanyeyouri.false_world_right");
         int rw = mc.font.width(rightTitle) + 16;
         int rx1 = w - 10, rx0 = rx1 - rw, ry0 = 10, ry1 = ry0 + 18;
-        gg.fill(rx0, ry0, rx1, ry1, 0xA80E1620);
+        gg.fill(rx0, ry0, rx1, ry1, 0xA8101822);
         gg.fill(rx1 - 2, ry0, rx1, ry1, 0xCCD8ECFA);
-        gg.drawString(mc.font, rightTitle, rx0 + 7, ry0 + 5, 0xFFD8EAF8, true);
+        gg.drawString(mc.font, rightTitle, rx0 + 7, ry0 + 5, 0xFFDCECF8, true);
 
-        // 3) 底部居中紧凑操作提示（贴近热键栏上方，绝不遮挡准心与血条）
+        // 3) 底部居中紧凑操作提示（贴近热键栏上方，零遮挡准心与血条）
         Component hint = Component.translatable("hud.wanyeyouri.false_world_hint");
         int hw = mc.font.width(hint) + 14;
         int hx0 = (w - hw) / 2;
         int hy0 = Math.max(48, h - 54);
-        gg.fill(hx0, hy0, hx0 + hw, hy0 + 14, 0x990A0D0A);
-        gg.fill(hx0, hy0 + 13, hx0 + hw, hy0 + 14, 0xAA7EFF44);
-        gg.drawString(mc.font, hint, hx0 + 7, hy0 + 3, 0xFFE6F4E2, false);
+        gg.fill(hx0, hy0, hx0 + hw, hy0 + 14, 0x990B0E0C);
+        gg.fill(hx0, hy0 + 13, hx0 + hw, hy0 + 14, 0xAA9ED876);
+        gg.drawString(mc.font, hint, hx0 + 7, hy0 + 3, 0xFFEAF4E6, false);
     }
 
     /**
-     * 1:1 漫画图 4 & 图 5「横向墨片错位剪切」爆发转场！
-     * 通透暗红/墨灰瞬闪 + 14 道急速横向错位水墨长条 + 漫画大字牌匾（「本命神通 · 假世真界预取身」/「预取未来。」）。
+     * 1:1 漫画图 5「板层水墨剪切转场」：
+     * 通透赭石暗红底雾 + 双层视差错位滑行的 1024px 手绘斜切墨灰板层 + 原味国漫牌匾！
      */
     private static void renderInkSliceTransition(GuiGraphics gg, Minecraft mc, int w, int h,
                                                  float p, boolean isExtract, float time) {
-        // 快进缓出包络：前 20% 剧烈冲击、中段稳稳定格漫画构图、后 45% 干脆消散
-        float env = p < 0.18F
-                ? (p / 0.18F)
-                : (p < 0.55F ? 1.0F : 1.0F - ((p - 0.55F) / 0.45F));
+        // 快进缓出包络：前 16% 迅猛切入、中段稳稳定格漫画构图、后 44% 干脆消散
+        float env = p < 0.16F
+                ? (p / 0.16F)
+                : (p < 0.56F ? 1.0F : 1.0F - ((p - 0.56F) / 0.44F));
         env = Mth.clamp(env, 0.0F, 1.0F);
         if (env <= 0.02F) return;
 
-        // 1) 通透绯红赭石底色瞬闪（保持 <= 38% 透明度，绝不糊白！）
-        int washA = (int) ((isExtract ? 92 : 76) * env);
-        int washRgb = isExtract ? 0x3A1614 : 0x6E1E16;
+        // 平滑滑入阻尼曲线
+        float slideFactor = (1.0F - env) * (1.0F - env);
+
+        // 1) 克制通透暗赭赤红底雾（<= 30% 透明，画面中心灵躯与战场清晰锐利！）
+        int washA = (int) ((isExtract ? 74 : 66) * env);
+        int washRgb = isExtract ? 0x361614 : 0x621E18;
         gg.fill(0, 0, w, h, (washA << 24) | washRgb);
 
-        // 2) 12 道有机不对称横向重墨切片（无平铺接缝，留出画面中央清晰展现灵躯与目标爆炸！）
-        int bands = 12;
+        // 2) 双层视差反向滑行的 1024px 手绘斜切墨灰板层（彻底告别重复矩形条形码与绿激光！）
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        for (int i = 0; i < bands; i++) {
-            int hash = ((i + 5) * 0x9E3779B1) >>> 16;
-            // 避开屏幕最中央 34%~62% 视觉主焦点区，把厚重墨片压在上下与左右边缘制造剧烈撕扯感！
-            float yFrac = (i + 0.10F) / (float) bands;
-            int by = Math.round(yFrac * h);
-            int bh = Math.max(10, (h / bands) - 1 + (hash & 5));
-            boolean centerBand = yFrac > 0.32F && yFrac < 0.62F;
-            boolean toRight = (i & 1) == 0;
-            float slide = (toRight ? 1.0F : -1.0F) * (1.0F - env) * (w * 0.28F);
 
-            int slabW = centerBand
-                    ? (int) (w * (0.24F + ((hash >>> 3) & 3) * 0.05F))
-                    : (int) (w * (0.44F + ((hash >>> 3) & 7) * 0.065F));
-            int bx = toRight
-                    ? Math.round(-w * 0.04F + slide)
-                    : Math.round(w - slabW + w * 0.04F + slide);
+        int overscan = Math.max(24, w / 10);
+        int drawW = w + overscan * 2;
+        int shiftA = Math.round(-overscan - slideFactor * (w * 0.24F));
+        int shiftB = Math.round(-overscan + slideFactor * (w * 0.28F));
 
-            // 使用 1:1 完整拉伸（u=0, texW=slabW, texH=bh），彻底杜绝纹理平铺竖缝！
-            RenderSystem.setShaderColor(0.92F, 0.96F, 0.92F, (centerBand ? 0.72F : 0.84F) * env);
-            gg.blit(TEX_INK_SLICE, bx, by, 0, 0, slabW, bh, Math.max(1, slabW), Math.max(1, bh));
+        // 远景残影板层（低透明度反向微移，拉出空间剪切层次）
+        RenderSystem.setShaderColor(0.84F, 0.90F, 0.88F, 0.34F * env);
+        gg.blit(TEX_INK_STRATA, shiftB, -Math.max(8, h / 28), 0, 0, drawW, h + Math.max(16, h / 14),
+                Math.max(1, drawW), Math.max(1, h + Math.max(16, h / 14)));
 
-            // 仅沿墨片前端勾出锋锐剪切线（不再画呆板全屏网格线！）
-            int lineA = (int) (195 * env);
-            int lineCol = (i % 3 == 0) ? ((lineA << 24) | 0x86FF4A) : ((lineA << 24) | 0x0A0A0E);
-            int lx0 = Math.max(0, bx);
-            int lx1 = Math.min(w, bx + slabW);
-            if (lx1 > lx0) {
-                gg.fill(lx0, by, lx1, by + 1, lineCol);
-            }
-        }
+        // 主前景水墨斜切板层（1:1 复刻漫画图 5 干笔飞白、下三分之一厚重断层与敞开中央主舞台！）
+        RenderSystem.setShaderColor(0.96F, 0.98F, 0.96F, 0.90F * env);
+        gg.blit(TEX_INK_STRATA, shiftA, 0, 0, 0, drawW, h, Math.max(1, drawW), Math.max(1, h));
+
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
-        // 3) 漫画原味书法/方框牌匾！
+        // 3) 漫画原味方框/书法牌匾
         if (isExtract) {
-            // 1:1 漫画图 5 右下角标志性黑框白底漫画牌匾：「预取未来。」（位于动作条上方 y1 = h - 78，零遮挡！）
+            // 1:1 漫画图 5 右下角经典白底粗黑框牌匾：「预取未来。」（热键栏上方 y1 = h - 78，零遮挡！）
             Component text = Component.translatable("hud.wanyeyouri.ink_extract");
             int tw = mc.font.width(text);
             int boxW = tw * 2 + 28;
@@ -293,14 +245,14 @@ public final class FalseWorldOverlayRenderer {
             int y1 = Math.max(54, h - 78);
             int y0 = y1 - boxH;
 
-            int bgA = (int) (245 * env);
+            int bgA = (int) (246 * env);
             int borderA = (int) (255 * env);
-            gg.fill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, (borderA << 24) | 0x08080A);
-            gg.fill(x0, y0, x1, y1, (bgA << 24) | 0xF8F8F4);
+            gg.fill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, (borderA << 24) | 0x0A0B0D);
+            gg.fill(x0, y0, x1, y1, (bgA << 24) | 0xFAF9F4);
             gg.pose().pushPose();
             gg.pose().translate(x0 + 14.0F, y0 + 7.0F, 0.0F);
             gg.pose().scale(2.0F, 2.0F, 1.0F);
-            gg.drawString(mc.font, text, 0, 0, (borderA << 24) | 0x0C0C10, false);
+            gg.drawString(mc.font, text, 0, 0, (borderA << 24) | 0x0E0F12, false);
             gg.pose().popPose();
         } else {
             // 1:1 漫画图 5 左上标题：「本命神通」 / 「假世真界预取身」
@@ -310,18 +262,18 @@ public final class FalseWorldOverlayRenderer {
             int boxW = Math.max(mc.font.width(top) + 20, mainW + 26);
             int x0 = 18;
             int y0 = 18;
-            int bgA = (int) (208 * env);
-            int rimA = (int) (240 * env);
+            int bgA = (int) (210 * env);
+            int rimA = (int) (242 * env);
 
-            gg.fill(x0, y0, x0 + boxW, y0 + 42, (bgA << 24) | 0x0B080A);
-            gg.fill(x0, y0, x0 + 4, y0 + 42, (rimA << 24) | 0x86FF4A);
-            gg.fill(x0, y0 + 40, x0 + boxW, y0 + 42, (rimA << 24) | 0xD83A2E);
-            gg.drawString(mc.font, top, x0 + 12, y0 + 5, (rimA << 24) | 0xB8FF78, true);
+            gg.fill(x0, y0, x0 + boxW, y0 + 42, (bgA << 24) | 0x0C0A0C);
+            gg.fill(x0, y0, x0 + 4, y0 + 42, (rimA << 24) | 0xC8F878);
+            gg.fill(x0, y0 + 40, x0 + boxW, y0 + 42, (rimA << 24) | 0xC83E30);
+            gg.drawString(mc.font, top, x0 + 12, y0 + 5, (rimA << 24) | 0xDCF89C, true);
 
             gg.pose().pushPose();
             gg.pose().translate(x0 + 12.0F, y0 + 18.0F, 0.0F);
             gg.pose().scale(2.0F, 2.0F, 1.0F);
-            gg.drawString(mc.font, main, 0, 0, (rimA << 24) | 0xF8FFF0, true);
+            gg.drawString(mc.font, main, 0, 0, (rimA << 24) | 0xFAFCF4, true);
             gg.pose().popPose();
         }
     }

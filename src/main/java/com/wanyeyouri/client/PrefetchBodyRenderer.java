@@ -17,6 +17,7 @@ import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -47,6 +48,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class PrefetchBodyRenderer {
     private static final ResourceLocation TEX_SPIRIT_FLAME = pomiTex("emerald_spirit_flame.png");
+    private static final ResourceLocation TEX_SPIRIT_SPARK = pomiTex("spirit_spark.png");
     private static final ResourceLocation TEX_SPIRAL_VORTEX = pomiTex("emerald_spiral_vortex.png");
     private static final ResourceLocation TEX_SLASH_ARC = pomiTex("pomi_slash_arc.png");
     private static final ResourceLocation TEX_CRACK = pomiTex("false_world_crack.png");
@@ -75,8 +77,10 @@ public final class PrefetchBodyRenderer {
     private static volatile int totalMarkedBlades = 0;
     private static volatile List<FutureEchoEntry> echoes = Collections.emptyList();
 
-    /** 当前展现「荧光绿焰灵躯」的全部实体 ID（支持本人第三人称与多人联机观测！）。 */
+    /** 当前展现「预取灵躯」的全部实体 ID（支持本人第三人称与多人联机观测！）。 */
     private static final Map<Integer, Integer> ACTIVE_BODY_ENTITIES = new ConcurrentHashMap<>();
+    /** 记录每个实体步入假世的客户端 gameTime，用于驱动首 18 tick 颈部疾旋风环（随后自然消散）。 */
+    private static final Map<Integer, Long> ACTIVE_BODY_START_TICK = new ConcurrentHashMap<>();
 
     // ---- 破迷除信剑 & 假世 3D 世界特效列表 ----
     private static final class PoMiSlashVfx {
@@ -189,6 +193,15 @@ public final class PrefetchBodyRenderer {
         return ACTIVE_BODY_ENTITIES.containsKey(entityId);
     }
 
+    public static int getBodyAgeTicks(int entityId) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return -1;
+        Long start = ACTIVE_BODY_START_TICK.get(entityId);
+        if (start == null) return -1;
+        long age = mc.level.getGameTime() - start;
+        return age < 0 ? 0 : (int) Math.min(age, Integer.MAX_VALUE);
+    }
+
     public static void clearAll() {
         localActive = false;
         localSessionId = 0;
@@ -201,6 +214,7 @@ public final class PrefetchBodyRenderer {
         totalMarkedBlades = 0;
         echoes = Collections.emptyList();
         ACTIVE_BODY_ENTITIES.clear();
+        ACTIVE_BODY_START_TICK.clear();
         SLASHES.clear();
         VOLLEYS.clear();
         LANCES.clear();
@@ -235,6 +249,7 @@ public final class PrefetchBodyRenderer {
         if (p.sessionId() == localSessionId && p.revision() < localRevision) {
             return;
         }
+        boolean wasActive = localActive;
         localActive = true;
         localSessionId = p.sessionId();
         localRevision = p.revision();
@@ -244,6 +259,12 @@ public final class PrefetchBodyRenderer {
         anchorYaw = p.anchorYaw();
         totalMarkedBlades = p.totalMarkedBlades();
         echoes = p.echoes();
+        if (!wasActive) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level != null && mc.player != null) {
+                ACTIVE_BODY_START_TICK.put(mc.player.getId(), mc.level.getGameTime());
+            }
+        }
     }
 
     public static void onEffectPayload(NirvanaEffectPayload p) {
@@ -257,9 +278,13 @@ public final class PrefetchBodyRenderer {
             case NirvanaEffectPayload.TYPE_FALSE_WORLD_STATE -> {
                 boolean enabled = p.param1() >= 0.5F;
                 if (enabled) {
+                    if (!ACTIVE_BODY_ENTITIES.containsKey(p.entityId())) {
+                        ACTIVE_BODY_START_TICK.put(p.entityId(), mc.level.getGameTime());
+                    }
                     ACTIVE_BODY_ENTITIES.put(p.entityId(), Math.max(40, (int) p.param2() + 20));
                 } else {
                     ACTIVE_BODY_ENTITIES.remove(p.entityId());
+                    ACTIVE_BODY_START_TICK.remove(p.entityId());
                 }
             }
             case NirvanaEffectPayload.TYPE_INK_SLICE_REWRITE -> {
@@ -326,7 +351,10 @@ public final class PrefetchBodyRenderer {
         RETREATS.removeIf(v -> ++v.age > v.maxAge);
         BURSTS.removeIf(v -> ++v.age > v.maxAge);
         for (Integer id : List.copyOf(ACTIVE_BODY_ENTITIES.keySet())) {
-            ACTIVE_BODY_ENTITIES.computeIfPresent(id, (k, rem) -> rem <= 1 ? null : rem - 1);
+            Integer next = ACTIVE_BODY_ENTITIES.computeIfPresent(id, (k, rem) -> rem <= 1 ? null : rem - 1);
+            if (next == null) {
+                ACTIVE_BODY_START_TICK.remove(id);
+            }
         }
     }
 
@@ -351,17 +379,14 @@ public final class PrefetchBodyRenderer {
 
         pose.pushPose();
         try {
-            // 1) 渲染所有处于「假世真界预取身」的实体 3D 荧光翡翠绿焰灵躯（第三人称及多人观测！）
+            // 1) 非玩家实体的灵躯兜底（玩家本体已由 SpiritBodyPlayerRenderer 在 RenderPlayerEvent.Pre 全关节实模替换！）
             for (Integer entityId : ACTIVE_BODY_ENTITIES.keySet()) {
                 if (firstPerson && entityId == mc.player.getId()) continue;
                 Entity ent = level.getEntity(entityId);
+                if (ent instanceof Player) continue;
                 if (ent instanceof LivingEntity living && living.isAlive()) {
                     renderEmeraldSpiritBody(pose, buffer, living, camPos, partial, time);
                 }
-            }
-            // 若本地玩家在第三人称且已激活但广播包尚未到达，同样即时呈现灵躯
-            if (localActive && !firstPerson && !ACTIVE_BODY_ENTITIES.containsKey(mc.player.getId())) {
-                renderEmeraldSpiritBody(pose, buffer, mc.player, camPos, partial, time);
             }
 
             // 2) 假世中：渲染真界锚柱 + 附近所有敌对/生灵的未来轨迹弧、真实半透明淡绿实体未来残影与环绕预取 3D 破迷除信剑！
@@ -551,35 +576,35 @@ public final class PrefetchBodyRenderer {
         float h = Math.max(0.9F, e.height());
         float w = Math.max(0.55F, e.width());
 
-        // 1) 真实半透明淡青白实体未来预知剪影（1:1 漫画图 3/6 假世内苍白淡绿未来残影！）+ 地面预知空间环
+        // 1) 真实半透明苍青薄雾未来预知剪影（1:1 漫画图 3/6 假世内淡翠薄雾虚影！）+ 地面细裂预知环
         Entity liveEnt = level.getEntity(e.entityId());
         if (liveEnt != null) {
             TemporalEchoRenderer.renderGhostEntityAt(
                     mc.getEntityRenderDispatcher(), liveEnt,
                     fut.x, fut.y, fut.z, e.yaw(), e.yaw(), 0.0F,
                     camPos, pose, buffer,
-                    178, 246, 186, 132,
+                    182, 232, 186, 128,
                     "fw_future_" + (e.entityId() & 7));
         }
         pose.pushPose();
         pose.translate(fut.x - camPos.x, fut.y - camPos.y, fut.z - camPos.z);
         VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_future_ring", TEX_CRACK));
-        emitHorizontalQuad(ringVc, pose.last().pose(), 0.0F, 0.06F, 0.0F, w * 0.95F,
-                FastColor.ARGB32.color(158, 168, 255, 142));
+        emitHorizontalQuad(ringVc, pose.last().pose(), 0.0F, 0.06F, 0.0F, w * 0.92F,
+                FastColor.ARGB32.color(148, 206, 246, 182));
         pose.popPose();
 
-        // 2) 从真身 → 未来落点的荧光绿金虚线轨迹弧（Additive）
-        VertexConsumer arcVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_future_arc", TEX_SOFT_GLOW));
+        // 2) 从真身 → 未来落点的手绘黑边柠黄星屑轨迹弧（spirit_spark.png — 拒绝模糊圆球！）
+        VertexConsumer arcVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_future_arc_sparks", TEX_SPIRIT_SPARK));
         int dots = 9;
         int dotCol = e.markedBlades() > 0
-                ? FastColor.ARGB32.color(210, 255, 198, 72)
-                : FastColor.ARGB32.color(175, 146, 255, 122);
+                ? FastColor.ARGB32.color(235, 255, 224, 138)
+                : FastColor.ARGB32.color(218, 242, 255, 208);
         for (int i = 1; i < dots; i++) {
-            float t = ((i / (float) dots) + (time * 0.035F)) % 1.0F;
+            float t = ((i / (float) dots) + (time * 0.032F)) % 1.0F;
             Vec3 p = cur.lerp(fut, t).add(0.0, h * 0.5 + Mth.sin(t * Mth.PI) * 0.65, 0.0);
             pose.pushPose();
             pose.translate(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z);
-            emitCrossedQuad(arcVc, pose.last().pose(), 0, 0, 0, 0.14F, 0.14F, dotCol);
+            emitCrossedQuad(arcVc, pose.last().pose(), 0, 0, 0, 0.085F, 0.145F, dotCol);
             pose.popPose();
         }
 
@@ -841,11 +866,11 @@ public final class PrefetchBodyRenderer {
                     sliceCol);
         }
 
-        // 3) 翡翠绿 × 炽金因果冲击环（Additive）
+        // 3) 淡柠黄 × 炽金因果冲击环（Additive — 告别刺眼荧光绿！）
         VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_burst_glow", TEX_SOFT_GLOW));
         float shockR = 1.2F + p * 4.8F;
-        int greenRing = FastColor.ARGB32.color(Mth.clamp((int) (225.0F * alpha), 0, 240), 146, 255, 92);
-        int goldCore = FastColor.ARGB32.color(Mth.clamp((int) (235.0F * alpha), 0, 255), 255, 212, 92);
+        int greenRing = FastColor.ARGB32.color(Mth.clamp((int) (205.0F * alpha), 0, 225), 220, 255, 148);
+        int goldCore = FastColor.ARGB32.color(Mth.clamp((int) (225.0F * alpha), 0, 245), 255, 212, 118);
         emitHorizontalQuad(glowVc, sm, 0.0F, 0.15F, 0.0F, shockR, greenRing);
         emitCrossedQuad(glowVc, sm, 0.0F, 0.45F, 0.0F, 1.35F + p * 1.8F, 1.65F + p * 1.8F, goldCore);
         pose.popPose();

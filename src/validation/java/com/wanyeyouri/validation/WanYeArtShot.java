@@ -681,6 +681,13 @@ public final class WanYeArtShot {
                 "textures/item/pomi/emerald_spiral_vortex.png",
                 "textures/item/pomi/false_world_crack.png",
                 "textures/item/pomi/ink_slice_strip.png",
+                "textures/item/pomi/spirit_body_skin.png",
+                "textures/item/pomi/jade_coat_ribbon.png",
+                "textures/item/pomi/flame_tuft.png",
+                "textures/item/pomi/false_world_seam.png",
+                "textures/item/pomi/false_world_left_frame.png",
+                "textures/item/pomi/ink_slice_strata.png",
+                "textures/item/pomi/spirit_spark.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -1315,6 +1322,7 @@ public final class WanYeArtShot {
                 sp.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
                 sp.getInventory().selected = 0;
                 sp.inventoryMenu.broadcastChanges();
+                sp.inventoryMenu.sendAllDataToRemote();
                 for (Entity old : lvl.getEntities(null, new AABB(-32, 80, -32, 32, 140, 32))) {
                     if (!(old instanceof net.minecraft.world.entity.player.Player)) old.discard();
                 }
@@ -1334,6 +1342,10 @@ public final class WanYeArtShot {
                     fwGolem2Uuid = g2.getUUID();
                 }
             });
+            ArtShotSupport.serverCommand(mc, "item replace entity @a hotbar.0 with wanyeyouri:po_mi_chu_xin");
+            ArtShotSupport.serverCommand(mc, "item replace entity @a hotbar.1 with wanyeyouri:false_world_seal");
+            mc.player.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
+            mc.player.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
             mc.player.getInventory().selected = 0;
             markServerFence(mc);
         } else if (stageTicks == 78) {
@@ -1400,12 +1412,27 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
             markServerFence(mc);
         } else if (stageTicks == 84) {
-            // 抓拍入世瞬间「本命神通 · 假世真界预取身」横向墨片错位剪切转场！
+            // 抓拍入世瞬间「本命神通 · 假世真界预取身」手绘斜切水墨板层 + 颈部疾旋风环（1:1 漫画图 5！）
             ArtShotSupport.grab(mc, "shot-31b-ink-enter");
         } else if (stageTicks == 98) {
-            // 待入世横向墨片转场（16 tick）散去，清晰拍下「假世真界预取身」荧光绿焰灵躯 + 红蓝碎裂分裂视界 + 环绕预取剑刃！
+            // 待入世板层转场（16 tick）与颈环（18 tick）散去，清晰拍下第三人称手绘灵躯 + 亚像素手撕墨缝分裂视界 + 手持破迷除信剑 + 未来残影与环绕剑刃！
             ArtShotSupport.grab(mc, "shot-31-false-world-body");
         } else if (stageTicks == 104) {
+            // 切换正面 3/4 英雄近景特写：完整检视手绘灵躯脸部荧光绿漫画双瞳、3D 燃烧发冠、无缝黑墨描边、猎猎翡翠残袍与手中炽焰破迷除信剑！
+            mc.options.hideGui = true;
+            setFov(mc, 54);
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 156.0 4.0");
+            markServerFence(mc);
+        } else if (stageTicks == 112) {
+            ArtShotSupport.grab(mc, "shot-31c-spirit-body-hero");
+        } else if (stageTicks == 116) {
+            mc.options.hideGui = false;
+            setFov(mc, 72);
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
+            markServerFence(mc);
+        } else if (stageTicks == 120) {
             // 再次按 H 键触发「预取未来。」因果兑现：原子退出假世 + 同步击杀两只铁傀儡 + 回收生存飞行 + 验证过期 J/斩击包被严格拒绝！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
@@ -1456,12 +1483,12 @@ public final class WanYeArtShot {
                         SCENARIO, bothDead, flightCleaned, staleRejected, fwIsolationAndExtractVerified);
             });
             markServerFence(mc);
-        } else if (stageTicks == 108) {
-            // 精准抓拍「预取未来。」横向墨片剪切 + 降临 3D 破迷灵刃爆发高潮帧！
+        } else if (stageTicks == 124) {
+            // 精准抓拍「预取未来。」手绘斜切水墨板层 + 降临 3D 破迷灵刃爆发高潮帧！
             ArtShotSupport.grab(mc, "shot-32-prefetch-extract");
 
         // ---- 5) 假世替死（生存致死 → 40% HP 假世 + 600t 持久冷却）& 三界/溯往双向互斥验收 ----
-        } else if (stageTicks == 124) {
+        } else if (stageTicks == 140) {
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1497,7 +1524,7 @@ public final class WanYeArtShot {
                 FalseWorldEngine.clearAll();
             });
             markServerFence(mc);
-        } else if (stageTicks >= 134 && ArtShotSupport.pendingShots() == 0) {
+        } else if (stageTicks >= 150 && ArtShotSupport.pendingShots() == 0) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             NirvanaWorldEffects.clearAll();
             PrefetchBodyRenderer.clearAll();
