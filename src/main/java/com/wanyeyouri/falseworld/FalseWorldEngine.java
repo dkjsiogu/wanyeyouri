@@ -19,6 +19,7 @@ import com.wanyeyouri.trirealm.TriRealmEngine;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +40,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -50,6 +52,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
@@ -58,6 +61,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -111,6 +115,8 @@ public final class FalseWorldEngine {
 
     private static final ResourceLocation SPEED_MODIFIER_ID =
             ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "false_world_speed");
+    /** 与玩家 abilities 同文件原子落盘的临时飞行基线 NBT 键（杜绝 player.dat 与 SavedData 落盘时序窗口）。 */
+    private static final String NBT_FLIGHT_RECOVERY = "wanyeyouri_fw_flight_recovery";
 
     public enum ExitReason {
         COMMIT_EXTRACT,
@@ -124,13 +130,16 @@ public final class FalseWorldEngine {
     private static final class PrefetchedVerdict {
         final ResourceKey<Level> dim;
         final UUID rootUuid;
+        final int targetDeathGen;
         float damage;
         int blades;
         Vec3 lastPos;
 
-        PrefetchedVerdict(ResourceKey<Level> dim, UUID rootUuid, float damage, int blades, Vec3 lastPos) {
+        PrefetchedVerdict(ResourceKey<Level> dim, UUID rootUuid, int targetDeathGen,
+                          float damage, int blades, Vec3 lastPos) {
             this.dim = dim;
             this.rootUuid = rootUuid;
+            this.targetDeathGen = targetDeathGen;
             this.damage = damage;
             this.blades = blades;
             this.lastPos = lastPos;
@@ -150,6 +159,7 @@ public final class FalseWorldEngine {
         int remainingTicks;
         int revision = 1;
         int tickAge = 0;
+        boolean syncDirty = false;
         final Map<TargetKey, PrefetchedVerdict> verdicts = new LinkedHashMap<>();
 
         FalseWorldSession(int sessionId, ResourceKey<Level> anchorDim, Vec3 anchorPos,
@@ -176,6 +186,7 @@ public final class FalseWorldEngine {
 
     private static final class DelayedRetreatPin {
         final UUID casterUuid;
+        final int casterDeathGen;
         final ResourceKey<Level> dim;
         final @Nullable UUID targetRootUuid;
         final Vec3 impactPos;
@@ -183,9 +194,10 @@ public final class FalseWorldEngine {
         final float damage;
         final int triggerTick;
 
-        DelayedRetreatPin(UUID casterUuid, ResourceKey<Level> dim, @Nullable UUID targetRootUuid,
+        DelayedRetreatPin(UUID casterUuid, int casterDeathGen, ResourceKey<Level> dim, @Nullable UUID targetRootUuid,
                           Vec3 impactPos, boolean brandOnly, float damage, int triggerTick) {
             this.casterUuid = casterUuid;
+            this.casterDeathGen = casterDeathGen;
             this.dim = dim;
             this.targetRootUuid = targetRootUuid;
             this.impactPos = impactPos;
@@ -199,6 +211,7 @@ public final class FalseWorldEngine {
     private static final Map<UUID, Integer> REENTRY_READY_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> INSTANT_PREFETCH_READY_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> LAST_ACTION_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> PLAYER_DEATH_GEN = new ConcurrentHashMap<>();
     private static final List<DelayedRetreatPin> DELAYED_PINS = new ArrayList<>();
     private static int nextSessionId = 1;
     private static int tickCounter = 0;
@@ -211,8 +224,19 @@ public final class FalseWorldEngine {
         REENTRY_READY_TICK.clear();
         INSTANT_PREFETCH_READY_TICK.clear();
         LAST_ACTION_TICK.clear();
+        PLAYER_DEATH_GEN.clear();
         DELAYED_PINS.clear();
         tickCounter = 0;
+    }
+
+    public static void resetCooldowns(UUID id) {
+        REENTRY_READY_TICK.remove(id);
+        INSTANT_PREFETCH_READY_TICK.remove(id);
+        LAST_ACTION_TICK.remove(id);
+    }
+
+    private static int deathGen(UUID id) {
+        return PLAYER_DEATH_GEN.getOrDefault(id, 0);
     }
 
     public static boolean isActive(UUID playerUuid) {
@@ -298,9 +322,12 @@ public final class FalseWorldEngine {
         }
         if (type == NirvanaActionPayload.ACTION_POMI_SLASH) {
             if (!isHoldingPoMiBlade(sp)) return;
+            // 严格核验 sessionId 精确一致：假世中发出的斩击绝不因退出/超时而在真界转为活伤！
+            int currentSid = getActiveSessionId(id);
+            if (p.targetEntityId() != currentSid) return;
             Vec3 eye = sp.getEyePosition();
             Vec3 look = sanitizeLook(sp, p.lx(), p.ly(), p.lz());
-            PoMiBladeItem.handleSlashAction(sp, eye, look);
+            PoMiBladeItem.handleSlashAction(sp, eye, look, currentSid > 0);
         } else if (type == NirvanaActionPayload.ACTION_POMI_VOLLEY) {
             if (!isHoldingPoMiBlade(sp)) return;
             Vec3 eye = sp.getEyePosition();
@@ -320,15 +347,15 @@ public final class FalseWorldEngine {
         return clientLook.dot(serverLook) >= MIN_CLIENT_AIM_DOT ? clientLook : serverLook;
     }
 
-    /** H 键 / 法印右键：未入假世则步入假世（受回气冷却约束）；已在假世则兑现全部预取未来并退出！ */
+    /** H 键 / 法印右键：严格校验 sessionId 精确匹配（0=未激活，>0=激活会话号），彻底杜绝过期连击误触发！ */
     public static boolean handleToggleFalseWorld(ServerPlayer sp, int expectedSessionId) {
         UUID id = sp.getUUID();
         FalseWorldSession active = SESSIONS.get(id);
+        int currentSid = active == null ? 0 : active.sessionId;
+        if (expectedSessionId != currentSid) {
+            return false;
+        }
         if (active != null) {
-            // 会话绑定防连击误触发：若客户端携带了旧会话 ID，则忽略防止兑现瞬间又重入
-            if (expectedSessionId > 0 && expectedSessionId != active.sessionId) {
-                return false;
-            }
             exitSession(sp, ExitReason.COMMIT_EXTRACT);
             return false;
         }
@@ -337,7 +364,7 @@ public final class FalseWorldEngine {
         if (server == null) return false;
         int now = server.getTickCount();
         Integer readyAt = REENTRY_READY_TICK.get(id);
-        if (!sp.isCreative() && readyAt != null && now < readyAt) {
+        if (readyAt != null && now < readyAt) {
             int remSec = Math.max(1, (readyAt - now + 19) / 20);
             sp.displayClientMessage(
                     Component.translatable("message.wanyeyouri.false_world_cooldown", remSec)
@@ -348,14 +375,15 @@ public final class FalseWorldEngine {
         return enterSession(sp, MAX_DURATION_TICKS, false);
     }
 
-    /** J 键 / 法印潜行右键：假世中撤回真界锚点（放弃裁决）；真界中立刻执行一次「预取未来 · 现世提取」！ */
+    /** J 键 / 法印潜行右键：严格校验 sessionId 精确匹配（超时前的旧撤回包绝不会误转为真界 64 伤斩击！）。 */
     public static boolean handlePrefetchOrCancel(ServerPlayer sp, Vec3 eye, Vec3 look, int expectedSessionId) {
         UUID id = sp.getUUID();
         FalseWorldSession active = SESSIONS.get(id);
+        int currentSid = active == null ? 0 : active.sessionId;
+        if (expectedSessionId != currentSid) {
+            return false;
+        }
         if (active != null) {
-            if (expectedSessionId > 0 && expectedSessionId != active.sessionId) {
-                return false;
-            }
             exitSession(sp, ExitReason.CANCEL_RETURN_ANCHOR);
             return true;
         }
@@ -364,7 +392,7 @@ public final class FalseWorldEngine {
         if (server == null) return false;
         int now = server.getTickCount();
         Integer readyAt = INSTANT_PREFETCH_READY_TICK.get(id);
-        if (!sp.isCreative() && readyAt != null && now < readyAt) {
+        if (readyAt != null && now < readyAt) {
             return false;
         }
         INSTANT_PREFETCH_READY_TICK.put(id, now + INSTANT_PREFETCH_COOLDOWN_TICKS);
@@ -384,9 +412,10 @@ public final class FalseWorldEngine {
             TemporalEchoEngine.setPastMode(sp, false);
         }
         NirvanaDomainHandler.deactivateDomain(sp);
-        if (sp.getUseItem().is(WanYeItems.blade())) {
+        if (sp.getUseItem().is(WanYeItems.blade()) || sp.getUseItem().is(WanYeItems.poMiBlade())) {
             sp.stopUsingItem();
         }
+        PoMiBladeItem.invalidatePlayerCasts(id);
 
         boolean hadMayFly = sp.getAbilities().mayfly;
         boolean hadFlying = sp.getAbilities().flying;
@@ -406,7 +435,8 @@ public final class FalseWorldEngine {
                 Math.max(20, durationTicks));
         SESSIONS.put(id, session);
 
-        // 持久化飞行基线，确保异常停服/重启后不会残留永久飞行
+        // 与玩家 abilities.mayfly 原子写入同一份 player.dat（杜绝 saveEverything 玩家先于世界落盘导致的飞行泄漏！）
+        writePlayerFlightRecovery(sp, hadMayFly, hadFlying, activatedGameMode);
         FalseWorldSavedData.get(server).saveFlightRecovery(id,
                 new FlightRecovery(hadMayFly, hadFlying, activatedGameMode));
 
@@ -451,22 +481,24 @@ public final class FalseWorldEngine {
             return 0;
         }
         TargetKey key = new TargetKey(level.dimension(), living.getUUID());
+        int targetDeathGen = living instanceof ServerPlayer tp ? deathGen(tp.getUUID()) : 0;
         PrefetchedVerdict verdict = session.verdicts.get(key);
         if (verdict == null) {
             if (session.verdicts.size() >= MAX_VERDICTS_PER_PLAYER) return 0;
-            verdict = new PrefetchedVerdict(level.dimension(), living.getUUID(), 0.0F, 0, living.position());
+            verdict = new PrefetchedVerdict(level.dimension(), living.getUUID(), targetDeathGen, 0.0F, 0, living.position());
             session.verdicts.put(key, verdict);
         }
         verdict.damage = Math.min(MAX_DAMAGE_PER_TARGET, verdict.damage + Math.max(0.0F, damage));
         verdict.blades = Math.min(MAX_BLADES_PER_TARGET, verdict.blades + Math.max(1, addBlades));
         verdict.lastPos = living.position();
         session.revision++;
+        // 合并同步：本 tick 统一推送 1 份完整快照，避免 32 目标群斩触发 32 次周边扫描与发包风暴！
+        session.syncDirty = true;
 
         // 假世中仅给目标视觉绿焰火星回馈，不触发真界实体伤害或受击击退
         level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                 living.getX(), living.getY() + living.getBbHeight() * 0.55, living.getZ(),
                 8, 0.35, 0.45, 0.35, 0.06);
-        syncSessionToOwner(attacker, session);
         return session.totalBlades();
     }
 
@@ -483,6 +515,11 @@ public final class FalseWorldEngine {
                 : List.of();
         session.verdicts.clear();
 
+        PoMiBladeItem.invalidatePlayerCasts(id);
+        if (sp.getUseItem().is(WanYeItems.poMiBlade())) {
+            sp.stopUsingItem();
+        }
+        clearPlayerFlightRecovery(sp);
         if (server != null) {
             FalseWorldSavedData.get(server).consumeFlightRecovery(id);
             REENTRY_READY_TICK.put(id, server.getTickCount() + MANUAL_REENTRY_COOLDOWN_TICKS);
@@ -524,15 +561,13 @@ public final class FalseWorldEngine {
             for (PrefetchedVerdict v : detached) {
                 ServerLevel targetLevel = server.getLevel(v.dim);
                 if (targetLevel == null) continue;
-                int cx = Mth.floor(v.lastPos.x) >> 4;
-                int cz = Mth.floor(v.lastPos.z) >> 4;
-                if (targetLevel.getChunkSource().getChunkNow(cx, cz) == null) continue;
+                // 直接从已加载实体索引解析（O(1) 且绝不触发同步区块加载），目标移动至相邻已加载区块仍可精准兑现！
                 Entity ent = targetLevel.getEntity(v.rootUuid);
                 if (!(ent instanceof LivingEntity living) || !living.isAlive()) continue;
                 if (living instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
-                if (living instanceof ServerPlayer targetSp
-                        && (!sp.canHarmPlayer(targetSp) || isIsolatedFrom(targetSp, sp))) {
-                    continue;
+                if (living instanceof ServerPlayer targetSp) {
+                    if (deathGen(targetSp.getUUID()) != v.targetDeathGen) continue;
+                    if (!sp.canHarmPlayer(targetSp) || isIsolatedFrom(targetSp, sp)) continue;
                 }
                 Vec3 pos = living.position();
                 // 广播到目标点周边观测者（即使施法者已远离，目标周边玩家仍能完整看到预取剑刃爆发！）
@@ -643,12 +678,14 @@ public final class FalseWorldEngine {
             }
             // 留剑标记（假世栽剑永不转为真界活伤）
             if (DELAYED_PINS.size() < MAX_DELAYED_PINS) {
-                DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), level.dimension(), targetUuid, pinPos,
-                        true, 0.0F, server.getTickCount() + 12));
+                DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), deathGen(sp.getUUID()),
+                        level.dimension(), targetUuid, pinPos, true, 0.0F, server.getTickCount() + 12));
             }
             // 假世中按「退！」：化作绿焰漩涡瞬移回真界锚点，同时兑现已预取因果！
-            Vec3 anchorPos = SESSIONS.get(sp.getUUID()).anchorPos;
-            ResourceKey<Level> anchorDim = SESSIONS.get(sp.getUUID()).anchorDim;
+            FalseWorldSession curSession = SESSIONS.get(sp.getUUID());
+            if (curSession == null) return;
+            Vec3 anchorPos = curSession.anchorPos;
+            ResourceKey<Level> anchorDim = curSession.anchorDim;
             exitSession(sp, ExitReason.COMMIT_EXTRACT);
             ServerLevel anchorLevel = server.getLevel(anchorDim);
             if (anchorLevel != null && sp.isAlive() && !sp.isSpectator()) {
@@ -666,8 +703,8 @@ public final class FalseWorldEngine {
 
         // 真界中按「退！」：留剑 12 tick 后爆裂，自身沿视线反方向后撤至最多 14 格处的已加载安全立足点！
         if (DELAYED_PINS.size() < MAX_DELAYED_PINS) {
-            DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), level.dimension(), targetUuid, pinPos,
-                    false, 48.0F, server.getTickCount() + 12));
+            DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), deathGen(sp.getUUID()),
+                    level.dimension(), targetUuid, pinPos, false, 48.0F, server.getTickCount() + 12));
         }
         Vec3 horizBack = new Vec3(-look.x, 0.0, -look.z);
         if (horizBack.lengthSqr() < 1e-4) horizBack = new Vec3(0.0, 0.0, -1.0);
@@ -701,8 +738,28 @@ public final class FalseWorldEngine {
         }
     }
 
+    /** 假世因果隔绝期间禁止一切投射物生成（防法印携带者用原版弓箭/三叉戟/药水穿透隔绝伤害真界）。 */
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        if (event.getLevel().isClientSide()) return;
+        if (event.getEntity() instanceof Projectile proj
+                && proj.getOwner() instanceof ServerPlayer sp
+                && SESSIONS.containsKey(sp.getUUID())) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+        // 1) 假世中玩家发出的任何常规/投射物/药水活伤一律拦截，保证真假世界双向因果隔绝！
+        Entity attacker = event.getSource().getEntity();
+        if (attacker instanceof ServerPlayer attackerSp
+                && SESSIONS.containsKey(attackerSp.getUUID())
+                && event.getEntity() != attackerSp) {
+            event.setCanceled(true);
+            return;
+        }
+        // 2) 假世中玩家自身免疫常规伤害（绝对服从因果律即死执行与深层虚空！）
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
         UUID id = sp.getUUID();
         if (!SESSIONS.containsKey(id)) return;
@@ -717,9 +774,17 @@ public final class FalseWorldEngine {
     public static void onMobChangeTarget(LivingChangeTargetEvent event) {
         if (event.getNewAboutToBeSetTarget() instanceof ServerPlayer sp && SESSIONS.containsKey(sp.getUUID())) {
             event.setCanceled(true);
-            if (event.getEntity() instanceof Mob mob && mob.getTarget() == sp) {
-                mob.setTarget(null);
+            if (event.getEntity() instanceof Mob mob) {
+                clearMobAggro(mob, sp);
             }
+        }
+    }
+
+    /** 记录玩家真实死亡代数，防止死亡重生后被前世预取标记或留剑误伤。 */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onPlayerActualDeath(LivingDeathEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof ServerPlayer sp) {
+            PLAYER_DEATH_GEN.merge(sp.getUUID(), 1, Integer::sum);
         }
     }
 
@@ -744,7 +809,7 @@ public final class FalseWorldEngine {
 
         saved.setCheatDeathReady(id, owTime + CHEAT_DEATH_COOLDOWN_TICKS);
         event.setCanceled(true);
-        sp.setHealth(Math.max(4.0F, sp.getMaxHealth() * 0.40F));
+        sp.setHealth(Math.min(sp.getMaxHealth(), Math.max(1.0F, sp.getMaxHealth() * 0.40F)));
         sp.clearFire();
         sp.removeAllEffects();
         sp.invulnerableTime = 20;
@@ -760,7 +825,10 @@ public final class FalseWorldEngine {
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
-        if (SESSIONS.containsKey(sp.getUUID())) {
+        UUID id = sp.getUUID();
+        PLAYER_DEATH_GEN.merge(id, 1, Integer::sum);
+        PoMiBladeItem.invalidatePlayerCasts(id);
+        if (SESSIONS.containsKey(id)) {
             exitSession(sp, ExitReason.ABORT_CLEAN);
         }
         reconcileSavedRecovery(sp);
@@ -771,14 +839,15 @@ public final class FalseWorldEngine {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
         UUID id = sp.getUUID();
         exitSession(sp, ExitReason.ABORT_CLEAN);
-        REENTRY_READY_TICK.remove(id);
-        INSTANT_PREFETCH_READY_TICK.remove(id);
+        PoMiBladeItem.invalidatePlayerCasts(id);
         LAST_ACTION_TICK.remove(id);
+        // 刻意保留 REENTRY_READY_TICK 与 INSTANT_PREFETCH_READY_TICK，杜绝通过秒退重登绕过回气冷却！
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        PoMiBladeItem.invalidatePlayerCasts(sp.getUUID());
         if (SESSIONS.containsKey(sp.getUUID())) {
             exitSession(sp, ExitReason.ABORT_CLEAN);
         }
@@ -844,7 +913,9 @@ public final class FalseWorldEngine {
                 SESSIONS.remove(id);
                 continue;
             }
-            if (!sp.isAlive() || sp.isSpectator() || !sp.serverLevel().dimension().equals(s.anchorDim)) {
+            if (!sp.isAlive() || sp.isSpectator()
+                    || !sp.serverLevel().dimension().equals(s.anchorDim)
+                    || !hasFalseWorldEligibility(sp)) {
                 toAbort.add(sp);
                 continue;
             }
@@ -866,7 +937,8 @@ public final class FalseWorldEngine {
             Set<Integer> dilated = dilatedByLevel.computeIfAbsent(sl.dimension(), k -> new HashSet<>());
             applyTimeDilationAround(sl, sp, dilated);
 
-            if (s.tickAge % 2 == 0) {
+            if (s.syncDirty || s.tickAge % 2 == 0) {
+                s.syncDirty = false;
                 syncSessionToOwner(sp, s);
             }
         }
@@ -887,7 +959,10 @@ public final class FalseWorldEngine {
         }
         ServerPlayer caster = server.getPlayerList().getPlayer(pin.casterUuid);
         Vec3 blastPos = pin.impactPos;
-        if (!pin.brandOnly && caster != null && caster.isAlive() && !isActive(caster)) {
+        boolean casterValid = caster != null && caster.isAlive() && !isActive(caster)
+                && caster.serverLevel().dimension().equals(pin.dim)
+                && deathGen(caster.getUUID()) == pin.casterDeathGen;
+        if (!pin.brandOnly && casterValid) {
             Entity pinned = pin.targetRootUuid == null ? null : level.getEntity(pin.targetRootUuid);
             if (pinned instanceof LivingEntity living && living.isAlive() && isValidCombatTarget(caster, living)) {
                 blastPos = living.position().add(0.0, living.getBbHeight() * 0.5, 0.0);
@@ -911,17 +986,27 @@ public final class FalseWorldEngine {
                 WanYeSounds.PREFETCH_EXTRACT.get(), SoundSource.PLAYERS, 0.72F, 1.24F);
     }
 
+    private static boolean isDilatableEntity(Entity e) {
+        if (e instanceof LivingEntity && !(e instanceof Player) && !(e instanceof ArmorStand)) {
+            return true;
+        }
+        return e instanceof AbstractArrow || e instanceof ThrowableProjectile || e instanceof Fireball;
+    }
+
     private static void applyTimeDilationAround(ServerLevel level, ServerPlayer caster, Set<Integer> seenIds) {
-        if (seenIds.size() >= MAX_DILATED_PER_LEVEL) return;
+        int budget = MAX_DILATED_PER_LEVEL - seenIds.size();
+        if (budget <= 0) return;
         AABB box = caster.getBoundingBox().inflate(DILATION_RADIUS);
-        for (Entity e : level.getEntities(caster, box, ent -> ent != caster && ent.isAlive())) {
-            if (seenIds.size() >= MAX_DILATED_PER_LEVEL) break;
+        // 先过滤合格生物/投射物并限额收集，彻底防止掉落物或经验球吞噬 64 实体预算！
+        List<Entity> batch = new ArrayList<>(Math.min(budget, 32));
+        level.getEntities(EntityTypeTest.forClass(Entity.class), box,
+                ent -> ent != caster && ent.isAlive() && !seenIds.contains(ent.getId()) && isDilatableEntity(ent),
+                batch, budget);
+        for (Entity e : batch) {
             if (!seenIds.add(e.getId())) continue;
-            if (e instanceof Player) continue;
-            if (e instanceof LivingEntity living && !(living instanceof ArmorStand)) {
-                if (living instanceof Mob mob && mob.getTarget() == caster) {
-                    mob.setTarget(null);
-                    mob.setLastHurtByMob(null);
+            if (e instanceof LivingEntity living) {
+                if (living instanceof Mob mob) {
+                    clearMobAggro(mob, caster);
                 }
                 MobEffectInstance curSlow = living.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
                 if (curSlow == null || curSlow.getAmplifier() < 4 || curSlow.getDuration() < 6) {
@@ -931,8 +1016,7 @@ public final class FalseWorldEngine {
                 if (vel.horizontalDistanceSqr() > 0.004) {
                     living.setDeltaMovement(vel.x * 0.45, vel.y, vel.z * 0.45);
                 }
-            } else if (e instanceof AbstractArrow || e instanceof ThrowableProjectile || e instanceof Fireball) {
-                Projectile proj = (Projectile) e;
+            } else if (e instanceof Projectile proj) {
                 Vec3 vel = proj.getDeltaMovement();
                 // 下界限幅阻尼：仅在高速时缓速，退出假世后不至于永久悬停死锁
                 if (vel.lengthSqr() > 0.018) {
@@ -942,11 +1026,28 @@ public final class FalseWorldEngine {
         }
     }
 
-    private static void clearNearbyAggro(ServerPlayer sp) {
-        AABB box = sp.getBoundingBox().inflate(DILATION_RADIUS + 8.0);
-        for (Mob mob : sp.serverLevel().getEntitiesOfClass(Mob.class, box, m -> m.isAlive() && m.getTarget() == sp)) {
+    private static void clearMobAggro(Mob mob, ServerPlayer caster) {
+        if (mob.getTarget() == caster) {
             mob.setTarget(null);
             mob.setLastHurtByMob(null);
+        }
+        var brain = mob.getBrain();
+        if (brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
+            brain.getMemory(MemoryModuleType.ATTACK_TARGET).ifPresent(t -> {
+                if (t == caster) brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            });
+        }
+        if (brain.hasMemoryValue(MemoryModuleType.ANGRY_AT)) {
+            brain.getMemory(MemoryModuleType.ANGRY_AT).ifPresent(uid -> {
+                if (uid.equals(caster.getUUID())) brain.eraseMemory(MemoryModuleType.ANGRY_AT);
+            });
+        }
+    }
+
+    private static void clearNearbyAggro(ServerPlayer sp) {
+        AABB box = sp.getBoundingBox().inflate(DILATION_RADIUS + 8.0);
+        for (Mob mob : sp.serverLevel().getEntitiesOfClass(Mob.class, box, Mob::isAlive)) {
+            clearMobAggro(mob, sp);
         }
     }
 
@@ -1051,7 +1152,7 @@ public final class FalseWorldEngine {
     }
 
     private static boolean isDeepVoidDamage(DamageSource source, ServerPlayer sp) {
-        return source.is(DamageTypes.FELL_OUT_OF_WORLD) && sp.getY() < sp.serverLevel().getMinBuildHeight();
+        return source.is(DamageTypes.FELL_OUT_OF_WORLD) && sp.getY() < sp.serverLevel().getMinBuildHeight() - 32.0;
     }
 
     private static void applySpeedModifier(ServerPlayer sp) {
@@ -1069,11 +1170,36 @@ public final class FalseWorldEngine {
         }
     }
 
+    private static void writePlayerFlightRecovery(ServerPlayer sp, boolean hadMayFly, boolean hadFlying, GameType mode) {
+        CompoundTag tag = new CompoundTag();
+        tag.putBoolean("mayfly", hadMayFly);
+        tag.putBoolean("flying", hadFlying);
+        tag.putString("mode", mode.getName());
+        sp.getPersistentData().put(NBT_FLIGHT_RECOVERY, tag);
+    }
+
+    private static void clearPlayerFlightRecovery(ServerPlayer sp) {
+        sp.getPersistentData().remove(NBT_FLIGHT_RECOVERY);
+    }
+
+    @Nullable
+    private static FlightRecovery consumePlayerFlightRecovery(ServerPlayer sp) {
+        CompoundTag pd = sp.getPersistentData();
+        if (!pd.contains(NBT_FLIGHT_RECOVERY, 10)) return null;
+        CompoundTag tag = pd.getCompound(NBT_FLIGHT_RECOVERY);
+        pd.remove(NBT_FLIGHT_RECOVERY);
+        GameType mode = GameType.byName(tag.getString("mode"), GameType.SURVIVAL);
+        return new FlightRecovery(tag.getBoolean("mayfly"), tag.getBoolean("flying"), mode);
+    }
+
     private static void reconcileSavedRecovery(ServerPlayer sp) {
         removeSpeedModifier(sp);
+        FlightRecovery rec = consumePlayerFlightRecovery(sp);
         MinecraftServer server = sp.getServer();
-        if (server == null) return;
-        FlightRecovery rec = FalseWorldSavedData.get(server).consumeFlightRecovery(sp.getUUID());
+        if (server != null) {
+            FlightRecovery legacy = FalseWorldSavedData.get(server).consumeFlightRecovery(sp.getUUID());
+            if (rec == null) rec = legacy;
+        }
         if (rec != null && !TriRealmEngine.isActive(sp)) {
             reconcileFlightOnExit(sp, rec.hadMayFly(), rec.hadFlying(), rec.activatedGameMode());
         }
@@ -1122,9 +1248,25 @@ public final class FalseWorldEngine {
         return null;
     }
 
+    private static boolean areFootprintChunksLoaded(ServerLevel level, AABB box) {
+        AABB expanded = box.inflate(1.0);
+        int minCx = Mth.floor(expanded.minX) >> 4;
+        int maxCx = Mth.floor(expanded.maxX) >> 4;
+        int minCz = Mth.floor(expanded.minZ) >> 4;
+        int maxCz = Mth.floor(expanded.maxZ) >> 4;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isSafeLandingSpot(ServerLevel level, ServerPlayer player, Vec3 pos) {
         AABB box = player.getDimensions(Pose.STANDING).makeBoundingBox(pos);
         if (!level.getWorldBorder().isWithinBounds(box)) return false;
+        // 预检 AABB ±1 格全部邻接区块是否均已加载，彻底杜绝 noBlockCollision 触发同步区块加载！
+        if (!areFootprintChunksLoaded(level, box)) return false;
         BlockPos feet = BlockPos.containing(pos);
         BlockPos head = feet.above();
         BlockPos below = feet.below();

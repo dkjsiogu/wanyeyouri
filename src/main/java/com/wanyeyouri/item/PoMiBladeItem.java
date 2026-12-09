@@ -9,6 +9,7 @@ import com.wanyeyouri.registry.WanYeParticles;
 import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -67,10 +68,12 @@ public class PoMiBladeItem extends SwordItem {
     private static final int VOLLEY_RELEASE_WINDOW = 5;
     private static final int VOLLEY_FALLBACK_DELAY = 3;
 
-    private record UseStart(int startTick, InteractionHand hand, int sessionId) {
+    private record UseStart(int startTick, InteractionHand hand, int sessionId,
+                            ResourceKey<Level> dim, ItemStack stackRef) {
     }
 
-    private record PendingShortRelease(int releaseTick, InteractionHand hand, Vec3 eye, Vec3 look) {
+    private record PendingShortRelease(int releaseTick, InteractionHand hand, int sessionId,
+                                       ResourceKey<Level> dim, ItemStack stackRef, Vec3 eye, Vec3 look) {
     }
 
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
@@ -107,7 +110,13 @@ public class PoMiBladeItem extends SwordItem {
         VOLLEY_COOLDOWN_TICK.remove(id);
     }
 
-    /** 兜底结算：若客户端目标提示包丢失或延后 ≥ 3 tick，由服务端自动以松手时视线执行一次剑阵，保证恒为单次出手。 */
+    /** 在假世入退、切维、死亡重生或登出边界显式失效在途蓄力与待发剑阵，杜绝假世出招蜕变为真界活伤！ */
+    public static void invalidatePlayerCasts(UUID id) {
+        USE_START.remove(id);
+        PENDING_SHORT_RELEASE.remove(id);
+    }
+
+    /** 兜底结算：若客户端目标提示包丢失或延后 ≥ 3 tick，由服务端在同会话/同维度/同剑约束下自动执行一次剑阵，恒为单次出手。 */
     public static void tickPendingVolleys(MinecraftServer server) {
         if (PENDING_SHORT_RELEASE.isEmpty()) return;
         int now = server.getTickCount();
@@ -121,12 +130,19 @@ public class PoMiBladeItem extends SwordItem {
             }
             if (age >= VOLLEY_FALLBACK_DELAY && PENDING_SHORT_RELEASE.remove(id, pending)) {
                 ServerPlayer sp = server.getPlayerList().getPlayer(id);
-                if (sp != null && sp.isAlive() && !sp.isSpectator() && !sp.isUsingItem()
-                        && sp.getItemInHand(pending.hand()).is(WanYeItems.poMiBlade())) {
-                    executeVolley(sp, -1, pending.eye(), pending.look(), now);
+                if (isPendingValidFor(sp, pending)) {
+                    executeVolley(sp, -1, pending.eye(), pending.look(), now, pending.sessionId() > 0);
                 }
             }
         }
+    }
+
+    private static boolean isPendingValidFor(ServerPlayer sp, PendingShortRelease pending) {
+        if (sp == null || !sp.isAlive() || sp.isSpectator() || sp.isUsingItem()) return false;
+        if (FalseWorldEngine.getActiveSessionId(sp.getUUID()) != pending.sessionId()) return false;
+        if (!sp.serverLevel().dimension().equals(pending.dim())) return false;
+        ItemStack current = sp.getItemInHand(pending.hand());
+        return current == pending.stackRef() && current.is(WanYeItems.poMiBlade());
     }
 
     /** 假世中禁止原版近战接触伤，统一走无副作用预取烙印路径。 */
@@ -163,13 +179,22 @@ public class PoMiBladeItem extends SwordItem {
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
         if (player.isUsingItem()) return InteractionResultHolder.consume(stack);
+        // 若上一记短按剑阵尚在等待客户端提示包，连点新一轮使用前先结算上一记，杜绝吞刀零出手！
+        if (player instanceof ServerPlayer sp) {
+            PendingShortRelease prev = PENDING_SHORT_RELEASE.remove(sp.getUUID());
+            if (prev != null && isPendingValidFor(sp, prev)) {
+                executeVolley(sp, -1, prev.eye(), prev.look(),
+                        sp.serverLevel().getServer().getTickCount(), prev.sessionId() > 0);
+            }
+        }
         player.startUsingItem(hand);
         if (player instanceof ServerPlayer sp && sp.isUsingItem()) {
             USE_START.put(sp.getUUID(), new UseStart(
                     sp.serverLevel().getServer().getTickCount(),
                     hand,
-                    FalseWorldEngine.getActiveSessionId(sp.getUUID())));
-            PENDING_SHORT_RELEASE.remove(sp.getUUID());
+                    FalseWorldEngine.getActiveSessionId(sp.getUUID()),
+                    sp.serverLevel().dimension(),
+                    stack));
         }
         return InteractionResultHolder.consume(stack);
     }
@@ -196,18 +221,22 @@ public class PoMiBladeItem extends SwordItem {
         UUID id = sp.getUUID();
         UseStart start = USE_START.remove(id);
         PENDING_SHORT_RELEASE.remove(id);
-        if (start == null || !sp.isAlive() || sp.isSpectator()
-                || !sp.getItemInHand(start.hand()).is(WanYeItems.poMiBlade())) return;
+        if (start == null || !sp.isAlive() || sp.isSpectator()) return;
+        if (FalseWorldEngine.getActiveSessionId(id) != start.sessionId()) return;
+        if (!sp.serverLevel().dimension().equals(start.dim())) return;
+        ItemStack held = sp.getItemInHand(start.hand());
+        if (held != start.stackRef() || !held.is(WanYeItems.poMiBlade())) return;
 
         int now = sp.serverLevel().getServer().getTickCount();
         int used = now - start.startTick();
         if (used < MIN_LANCE_TICKS) {
             PENDING_SHORT_RELEASE.put(id, new PendingShortRelease(
-                    now, start.hand(), sp.getEyePosition(), sp.getLookAngle().normalize()));
+                    now, start.hand(), start.sessionId(), start.dim(), start.stackRef(),
+                    sp.getEyePosition(), sp.getLookAngle().normalize()));
             return;
         }
         float power = Mth.clamp((float) used / (float) FULL_LANCE_TICKS, 0.55F, 1.0F);
-        firePiercingLance(sp, power);
+        firePiercingLance(sp, power, start.sessionId() > 0);
         if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 26);
     }
 
@@ -226,8 +255,8 @@ public class PoMiBladeItem extends SwordItem {
         return super.hurtEnemy(stack, target, attacker);
     }
 
-    /** 权威左键三连斩（假世中烙印预取因果，真界中爆发炽金剑气）。 */
-    public static void handleSlashAction(ServerPlayer sp, Vec3 eye, Vec3 look) {
+    /** 权威左键三连斩（brandOnly 绑定于出招会话，假世斩击绝不转为真界活伤）。 */
+    public static void handleSlashAction(ServerPlayer sp, Vec3 eye, Vec3 look, boolean brandOnly) {
         ServerLevel level = sp.serverLevel();
         int now = level.getServer().getTickCount();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
@@ -243,7 +272,7 @@ public class PoMiBladeItem extends SwordItem {
             default -> -24.0F;
         };
         Vec3 origin = eye.add(0.0, -0.14, 0.0);
-        boolean inFalseWorld = FalseWorldEngine.isActive(sp);
+        boolean inFalseWorld = brandOnly;
         float dmg = combo == 2 ? 58.0F : 40.0F;
         int blades = combo == 2 ? 2 : 1;
 
@@ -291,19 +320,20 @@ public class PoMiBladeItem extends SwordItem {
         int now = level.getServer().getTickCount();
         PendingShortRelease pending = PENDING_SHORT_RELEASE.remove(id);
         if (pending == null || now - pending.releaseTick() < 0
-                || now - pending.releaseTick() > VOLLEY_RELEASE_WINDOW || sp.isUsingItem()) return;
-        if (!sp.getItemInHand(pending.hand()).is(WanYeItems.poMiBlade())) return;
-        executeVolley(sp, hintEntityId, eye, look, now);
+                || now - pending.releaseTick() > VOLLEY_RELEASE_WINDOW) return;
+        if (!isPendingValidFor(sp, pending)) return;
+        executeVolley(sp, hintEntityId, eye, look, now, pending.sessionId() > 0);
     }
 
-    private static void executeVolley(ServerPlayer sp, int hintEntityId, Vec3 eye, Vec3 look, int now) {
+    private static void executeVolley(ServerPlayer sp, int hintEntityId, Vec3 eye, Vec3 look,
+                                      int now, boolean brandOnly) {
         ServerLevel level = sp.serverLevel();
         UUID id = sp.getUUID();
         Integer lastCast = VOLLEY_COOLDOWN_TICK.get(id);
         if (lastCast != null && now - lastCast >= 0 && now - lastCast < VOLLEY_COOLDOWN) return;
         VOLLEY_COOLDOWN_TICK.put(id, now);
 
-        boolean inFalseWorld = FalseWorldEngine.isActive(sp);
+        boolean inFalseWorld = brandOnly;
         List<LivingEntity> targets = collectConeTargets(level, sp, hintEntityId, eye, look, 48.0, 24.0, 5);
         Vec3 fallbackEnd;
         if (targets.isEmpty()) {
@@ -348,7 +378,7 @@ public class PoMiBladeItem extends SwordItem {
     }
 
     /** 权威右键蓄力「破迷 · 贯界长锋」：超长烈焰长剑突刺贯穿前方 68 格！ */
-    private static void firePiercingLance(ServerPlayer sp, float power) {
+    private static void firePiercingLance(ServerPlayer sp, float power, boolean brandOnly) {
         ServerLevel level = sp.serverLevel();
         Vec3 eye = sp.getEyePosition();
         Vec3 look = sp.getLookAngle().normalize();
@@ -356,7 +386,7 @@ public class PoMiBladeItem extends SwordItem {
         Vec3 start = eye.add(look.scale(1.2)).add(0.0, -0.14, 0.0);
         Vec3 end = eye.add(look.scale(maxDist));
 
-        boolean inFalseWorld = FalseWorldEngine.isActive(sp);
+        boolean inFalseWorld = brandOnly;
         float dmg = 65.0F + 60.0F * power;
         int blades = power >= 0.95F ? 3 : 2;
         Set<LivingEntity> hitSet = new HashSet<>();

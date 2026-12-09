@@ -1197,13 +1197,16 @@ public final class WanYeArtShot {
             setFov(mc, 46);
             ArtShotSupport.serverCommand(mc, "difficulty peaceful");
             ArtShotSupport.serverCommand(mc, "time set 14000");
-            ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
             ArtShotSupport.serverCommand(mc, "fill -14 99 -14 14 99 14 minecraft:polished_deepslate");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -14 14 114 14 minecraft:air");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -9 14 114 -9 minecraft:gray_concrete");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.7 6.8 180.0 -3.5");
             server.execute(() -> {
                 var lvl = server.overworld();
+                // 静默 discard 旧实体，避免 /kill 在摄影棚地面留下发红死亡倒地动画！
+                for (Entity old : lvl.getEntities(null, new AABB(-32, 80, -32, 32, 140, 32))) {
+                    if (!(old instanceof net.minecraft.world.entity.player.Player)) old.discard();
+                }
                 // 1) 正面展示盔甲架（直对 +Z 镜头，完美展现镂空双轨钢柄 + 梯形赤红三曲符护手 + 向上飞掠烈焰锋！）
                 ArmorStand stand = new ArmorStand(lvl, -0.55, 100.0, 0.5);
                 stand.setNoGravity(true);
@@ -1312,6 +1315,9 @@ public final class WanYeArtShot {
                 sp.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
                 sp.getInventory().selected = 0;
                 sp.inventoryMenu.broadcastChanges();
+                for (Entity old : lvl.getEntities(null, new AABB(-32, 80, -32, 32, 140, 32))) {
+                    if (!(old instanceof net.minecraft.world.entity.player.Player)) old.discard();
+                }
 
                 IronGolem g1 = EntityType.IRON_GOLEM.create(lvl);
                 if (g1 != null) {
@@ -1328,34 +1334,55 @@ public final class WanYeArtShot {
                     fwGolem2Uuid = g2.getUUID();
                 }
             });
+            mc.player.getInventory().selected = 0;
             markServerFence(mc);
         } else if (stageTicks == 78) {
-            // 步入假世 → 检验伤害隔离 + 破迷除信剑 3 连斩无副作用预取烙印（两只铁傀儡现世血量 100% 不掉！）
+            // 步入假世 → 真实 C2S 包路径检验：伤害隔离 + 投射物生成隔离 + ACTION_POMI_SLASH 烙印（两只铁傀儡现世血量 100% 不掉！）
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
                 FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
                         NirvanaActionPayload.ACTION_TOGGLE_FALSE_WORLD, 0,
                         sp.getX(), sp.getY(), sp.getZ(), 0, 0, -1));
+                int sid = FalseWorldEngine.getActiveSessionId(sp.getUUID());
                 float hpBefore = sp.getHealth();
                 sp.hurt(lvl.damageSources().generic(), 10.0F);
                 boolean blockedDamage = sp.getHealth() >= hpBefore - 0.01F && FalseWorldEngine.isActive(sp);
 
-                // 对两只铁傀儡各烙印 3 刃预取未来（每刃 60+ 伤害，但假世中两傀儡必须仍满血！）
+                // 检验投射物双向隔绝：假世中玩家发射原版箭矢必须被 EntityJoinLevelEvent 拦截！
+                var arrow = EntityType.ARROW.create(lvl);
+                boolean arrowBlocked = false;
+                if (arrow != null) {
+                    arrow.setOwner(sp);
+                    arrow.moveTo(sp.getX(), sp.getEyeY(), sp.getZ(), sp.getYRot(), sp.getXRot());
+                    arrowBlocked = !lvl.addFreshEntity(arrow);
+                }
+
+                // 走真实 ACTION_POMI_SLASH 网络包路由向两只铁傀儡挥斩烙印，再追加 2 刃以达致命斩杀线
                 Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
                 Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
+                Vec3 eye = sp.getEyePosition();
                 if (e1 instanceof IronGolem g1) {
-                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g1, 140.0F, 3);
+                    Vec3 aim1 = g1.getBoundingBox().getCenter().subtract(eye).normalize();
+                    FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                            NirvanaActionPayload.ACTION_POMI_SLASH, sid,
+                            eye.x, eye.y, eye.z, aim1.x, aim1.y, aim1.z));
+                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g1, 100.0F, 2);
                 }
                 if (e2 instanceof IronGolem g2) {
-                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g2, 140.0F, 3);
+                    PoMiBladeItem.clearRuntimeState();
+                    Vec3 aim2 = g2.getBoundingBox().getCenter().subtract(eye).normalize();
+                    FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                            NirvanaActionPayload.ACTION_POMI_SLASH, sid,
+                            eye.x, eye.y, eye.z, aim2.x, aim2.y, aim2.z));
+                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g2, 100.0F, 2);
                 }
                 boolean zeroLiveLoss = (e1 instanceof IronGolem g1 && g1.isAlive() && g1.getHealth() >= g1.getMaxHealth() - 0.1F)
                         && (e2 instanceof IronGolem g2 && g2.isAlive() && g2.getHealth() >= g2.getMaxHealth() - 0.1F);
                 boolean markedOk = FalseWorldEngine.getMarkedBladeCount(sp.getUUID()) >= 6;
-                fwIsolationAndExtractVerified = blockedDamage && zeroLiveLoss && markedOk;
-                ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} zeroLiveLoss={} marked={}",
-                        SCENARIO, blockedDamage, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
+                fwIsolationAndExtractVerified = blockedDamage && arrowBlocked && zeroLiveLoss && markedOk;
+                ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} arrowBlocked={} zeroLiveLoss={} marked={}",
+                        SCENARIO, blockedDamage, arrowBlocked, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
             });
             // 切至第三人称俯瞰荧光翡翠绿焰灵躯 + 左右红蓝碎裂真假视界 + 铁傀儡未来残影与环绕破迷灵剑！
             mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -1368,7 +1395,7 @@ public final class WanYeArtShot {
             // 待入世横向墨片转场（16 tick）散去，清晰拍下「假世真界预取身」荧光绿焰灵躯 + 红蓝碎裂分裂视界 + 环绕预取剑刃！
             ArtShotSupport.grab(mc, "shot-31-false-world-body");
         } else if (stageTicks == 104) {
-            // 再次按 H 键触发「预取未来。」因果兑现：原子退出假世 + 同步击杀两只铁傀儡 + 回收生存飞行！
+            // 再次按 H 键触发「预取未来。」因果兑现：原子退出假世 + 同步击杀两只铁傀儡 + 回收生存飞行 + 验证过期 J/斩击包被严格拒绝！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1380,9 +1407,33 @@ public final class WanYeArtShot {
                 Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
                 boolean bothDead = (e1 == null || !e1.isAlive()) && (e2 == null || !e2.isAlive());
                 boolean flightCleaned = !FalseWorldEngine.isActive(sp) && !sp.getAbilities().mayfly;
-                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified && bothDead && flightCleaned;
-                ArtShotSupport.LOG.info("[{}] False World atomic extract check: bothDead={} flightCleaned={} ok={}",
-                        SCENARIO, bothDead, flightCleaned, fwIsolationAndExtractVerified);
+
+                // 严格验证不变量 #2 & #5：退出假世后携带旧 sessionId 发来的 J 撤回包和左键斩击包必须全部被拒绝，绝不伤及真界猪！
+                Pig guardPig = EntityType.PIG.create(lvl);
+                boolean staleRejected = false;
+                if (guardPig != null) {
+                    Vec3 eye = sp.getEyePosition();
+                    Vec3 look = sp.getLookAngle().normalize();
+                    Vec3 pPos = eye.add(look.scale(4.0));
+                    guardPig.moveTo(pPos.x, 100.0, pPos.z, 0.0F, 0.0F);
+                    guardPig.setNoAi(true);
+                    lvl.addFreshEntity(guardPig);
+                    // 清空防抖/冷却，确保两个过期包是真正被 sessionId 精确匹配守卫拒绝而非节流拒绝！
+                    FalseWorldEngine.resetCooldowns(sp.getUUID());
+                    PoMiBladeItem.clearRuntimeState();
+                    FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                            NirvanaActionPayload.ACTION_PREFETCH_EXTRACT, sid,
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                    FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                            NirvanaActionPayload.ACTION_POMI_SLASH, sid,
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                    staleRejected = guardPig.isAlive() && guardPig.getHealth() >= guardPig.getMaxHealth() - 0.1F;
+                    guardPig.discard();
+                }
+
+                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified && bothDead && flightCleaned && staleRejected;
+                ArtShotSupport.LOG.info("[{}] False World atomic extract & stale-packet check: bothDead={} flightCleaned={} staleRejected={} ok={}",
+                        SCENARIO, bothDead, flightCleaned, staleRejected, fwIsolationAndExtractVerified);
             });
             markServerFence(mc);
         } else if (stageTicks == 108) {

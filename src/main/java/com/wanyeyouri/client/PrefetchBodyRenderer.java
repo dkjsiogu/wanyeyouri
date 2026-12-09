@@ -66,6 +66,8 @@ public final class PrefetchBodyRenderer {
     private static volatile boolean localActive = false;
     private static volatile int localSessionId = 0;
     private static volatile int localRevision = 0;
+    private static volatile int lastClosedSessionId = 0;
+    private static volatile int lastClosedRevision = 0;
     private static volatile int remainingTicks = 0;
     private static volatile int maxTicks = 300;
     private static volatile Vec3 anchorPos = Vec3.ZERO;
@@ -191,6 +193,8 @@ public final class PrefetchBodyRenderer {
         localActive = false;
         localSessionId = 0;
         localRevision = 0;
+        lastClosedSessionId = 0;
+        lastClosedRevision = 0;
         remainingTicks = 0;
         maxTicks = 300;
         anchorPos = Vec3.ZERO;
@@ -206,14 +210,26 @@ public final class PrefetchBodyRenderer {
     }
 
     public static void onSyncPayload(FalseWorldSyncPayload p) {
-        // 丢弃同一会话过期包，防止乱序覆盖最新状态
+        // 严格记录已终结会话与版本号，杜绝乱序旧活跃包把已关闭会话“复活”或误传旧 sessionId！
         if (!p.active()) {
+            if (p.sessionId() > lastClosedSessionId
+                    || (p.sessionId() == lastClosedSessionId && p.revision() > lastClosedRevision)) {
+                lastClosedSessionId = p.sessionId();
+                lastClosedRevision = p.revision();
+            }
             if (p.sessionId() == 0 || p.sessionId() == localSessionId) {
                 localActive = false;
+                localSessionId = 0;
+                localRevision = 0;
                 remainingTicks = 0;
                 totalMarkedBlades = 0;
                 echoes = Collections.emptyList();
             }
+            return;
+        }
+        if (p.sessionId() <= 0
+                || p.sessionId() < lastClosedSessionId
+                || (p.sessionId() == lastClosedSessionId && p.revision() <= lastClosedRevision)) {
             return;
         }
         if (p.sessionId() == localSessionId && p.revision() < localRevision) {

@@ -27,6 +27,11 @@ public record FalseWorldSyncPayload(
 
     public static final int MAX_ECHOES = 32;
     public static final int MAX_TYPE_ID_LEN = 128;
+    public static final int MAX_DURATION_TICKS = 2400;
+    public static final int MAX_TOTAL_BLADES = 512;
+    public static final int MAX_ECHO_BLADES = 12;
+    public static final float MAX_ECHO_DAMAGE = 1000.0F;
+    public static final double MAX_COORD = 30_000_000.0;
 
     public record FutureEchoEntry(
             int entityId,
@@ -48,24 +53,32 @@ public record FalseWorldSyncPayload(
             StreamCodec.of(FalseWorldSyncPayload::encode, FalseWorldSyncPayload::decode);
 
     private static double finite(double v) {
-        return Double.isFinite(v) ? v : 0.0;
+        if (!Double.isFinite(v)) return 0.0;
+        return Math.max(-MAX_COORD, Math.min(MAX_COORD, v));
     }
 
     private static float finite(float v) {
         return Float.isFinite(v) ? v : 0.0F;
     }
 
+    private static float finiteAngle(float v) {
+        if (!Float.isFinite(v)) return 0.0F;
+        return v % 360.0F;
+    }
+
     private static void encode(FriendlyByteBuf buf, FalseWorldSyncPayload p) {
+        int clampedMax = Math.max(1, Math.min(MAX_DURATION_TICKS, p.maxTicks));
+        int clampedRem = Math.max(0, Math.min(clampedMax, p.remainingTicks));
         buf.writeBoolean(p.active);
-        buf.writeVarInt(p.sessionId);
-        buf.writeVarInt(p.revision);
-        buf.writeVarInt(Math.max(0, p.remainingTicks));
-        buf.writeVarInt(Math.max(1, p.maxTicks));
+        buf.writeVarInt(Math.max(0, p.sessionId));
+        buf.writeVarInt(Math.max(0, p.revision));
+        buf.writeVarInt(clampedRem);
+        buf.writeVarInt(clampedMax);
         buf.writeDouble(finite(p.anchorX));
         buf.writeDouble(finite(p.anchorY));
         buf.writeDouble(finite(p.anchorZ));
-        buf.writeFloat(finite(p.anchorYaw));
-        buf.writeVarInt(Math.max(0, p.totalMarkedBlades));
+        buf.writeFloat(finiteAngle(p.anchorYaw));
+        buf.writeVarInt(Math.max(0, Math.min(MAX_TOTAL_BLADES, p.totalMarkedBlades)));
 
         int count = Math.min(MAX_ECHOES, p.echoes == null ? 0 : p.echoes.size());
         buf.writeVarInt(count);
@@ -82,25 +95,26 @@ public record FalseWorldSyncPayload(
             buf.writeDouble(finite(e.futureX));
             buf.writeDouble(finite(e.futureY));
             buf.writeDouble(finite(e.futureZ));
-            buf.writeFloat(finite(e.yaw));
+            buf.writeFloat(finiteAngle(e.yaw));
             buf.writeFloat(Math.max(0.2F, Math.min(12.0F, finite(e.width))));
             buf.writeFloat(Math.max(0.2F, Math.min(16.0F, finite(e.height))));
-            buf.writeVarInt(Math.max(0, Math.min(12, e.markedBlades)));
-            buf.writeFloat(Math.max(0.0F, Math.min(10000.0F, finite(e.storedDamage))));
+            buf.writeVarInt(Math.max(0, Math.min(MAX_ECHO_BLADES, e.markedBlades)));
+            buf.writeFloat(Math.max(0.0F, Math.min(MAX_ECHO_DAMAGE, finite(e.storedDamage))));
         }
     }
 
     private static FalseWorldSyncPayload decode(FriendlyByteBuf buf) {
         boolean active = buf.readBoolean();
-        int sessionId = buf.readVarInt();
-        int revision = buf.readVarInt();
-        int remaining = Math.max(0, buf.readVarInt());
-        int maxTicks = Math.max(1, buf.readVarInt());
+        int sessionId = Math.max(0, buf.readVarInt());
+        int revision = Math.max(0, buf.readVarInt());
+        int rawRemaining = buf.readVarInt();
+        int maxTicks = Math.max(1, Math.min(MAX_DURATION_TICKS, buf.readVarInt()));
+        int remaining = Math.max(0, Math.min(maxTicks, rawRemaining));
         double ax = finite(buf.readDouble());
         double ay = finite(buf.readDouble());
         double az = finite(buf.readDouble());
-        float ayaw = finite(buf.readFloat());
-        int totalMarked = Math.max(0, buf.readVarInt());
+        float ayaw = finiteAngle(buf.readFloat());
+        int totalMarked = Math.max(0, Math.min(MAX_TOTAL_BLADES, buf.readVarInt()));
 
         int count = buf.readVarInt();
         if (count < 0 || count > MAX_ECHOES) {
@@ -113,11 +127,11 @@ public record FalseWorldSyncPayload(
             String typeId = buf.readUtf(MAX_TYPE_ID_LEN);
             double cx = finite(buf.readDouble()), cy = finite(buf.readDouble()), cz = finite(buf.readDouble());
             double fx = finite(buf.readDouble()), fy = finite(buf.readDouble()), fz = finite(buf.readDouble());
-            float yaw = finite(buf.readFloat());
+            float yaw = finiteAngle(buf.readFloat());
             float w = Math.max(0.2F, Math.min(12.0F, finite(buf.readFloat())));
             float h = Math.max(0.2F, Math.min(16.0F, finite(buf.readFloat())));
-            int marked = Math.max(0, Math.min(12, buf.readVarInt()));
-            float dmg = Math.max(0.0F, Math.min(10000.0F, finite(buf.readFloat())));
+            int marked = Math.max(0, Math.min(MAX_ECHO_BLADES, buf.readVarInt()));
+            float dmg = Math.max(0.0F, Math.min(MAX_ECHO_DAMAGE, finite(buf.readFloat())));
             list.add(new FutureEchoEntry(eid, uuid, typeId, cx, cy, cz, fx, fy, fz, yaw, w, h, marked, dmg));
         }
         return new FalseWorldSyncPayload(active, sessionId, revision, remaining, maxTicks, ax, ay, az, ayaw, totalMarked, list);

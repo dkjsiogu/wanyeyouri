@@ -30,10 +30,11 @@ public class FalseWorldSealItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
         if (player instanceof ServerPlayer sp) {
             if (!sp.isAlive() || sp.isSpectator()) return InteractionResultHolder.fail(stack);
+            int sid = FalseWorldEngine.getActiveSessionId(sp.getUUID());
             if (sp.isShiftKeyDown()) {
-                FalseWorldEngine.handlePrefetchOrCancel(sp, sp.getEyePosition(), sp.getLookAngle().normalize(), -1);
+                FalseWorldEngine.handlePrefetchOrCancel(sp, sp.getEyePosition(), sp.getLookAngle().normalize(), sid);
             } else {
-                FalseWorldEngine.handleToggleFalseWorld(sp, -1);
+                FalseWorldEngine.handleToggleFalseWorld(sp, sid);
             }
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);

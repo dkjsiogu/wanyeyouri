@@ -118,6 +118,7 @@ public final class WanYeCommands {
                         .then(Commands.literal("clear").executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();
                             FalseWorldEngine.abortIfActive(sp);
+                            FalseWorldEngine.resetCooldowns(sp.getUUID());
                             FalseWorldSavedData.get(ctx.getSource().getServer()).setCheatDeathReady(sp.getUUID(), 0L);
                             ctx.getSource().sendSuccess(() -> Component.literal("已重置假世与替死冷却。").withStyle(ChatFormatting.GRAY), true);
                             return 1;

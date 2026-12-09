@@ -184,8 +184,9 @@ public final class NirvanaTargeter {
         lastPoMiLeftTick = now;
         Vec3 eye = player.getEyePosition(1.0F);
         Vec3 look = player.getLookAngle().normalize();
+        // 携带当前假世 sessionId（0=真界，>0=假世），服务端严格核验防假世斩击超时后误转为真界活伤！
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                NirvanaActionPayload.ACTION_POMI_SLASH, getLockedTargetId(),
+                NirvanaActionPayload.ACTION_POMI_SLASH, PrefetchBodyRenderer.getLocalSessionId(),
                 eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
