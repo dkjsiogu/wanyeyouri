@@ -98,6 +98,7 @@ public final class CausalJournal {
     private static @Nullable UUID activeRewindOwner = null;
     private static int activeRewindChunkEstimate = 0;
     private static boolean activeRewindIncomplete = false;
+    private static long activeRewindMaxSkippedSeq = 0L;
     private static int blockCount = 0;
     private static int chunkCount = 0;
     private static int entityCount = 0;
@@ -168,6 +169,7 @@ public final class CausalJournal {
         activeRewindOwner = null;
         activeRewindChunkEstimate = 0;
         activeRewindIncomplete = false;
+        activeRewindMaxSkippedSeq = 0L;
         lastRewindTick = -1;
         currentEpoch = 1L;
         nextSeq = 1L;
@@ -347,7 +349,7 @@ public final class CausalJournal {
         markVictimResurrected(originalVictimUuid);
     }
 
-    public record RewindCompletion(UUID owner, boolean incomplete) {
+    public record RewindCompletion(UUID owner, boolean incomplete, long maxSkippedSeq) {
     }
 
     /** 为指定玩家独占开启其 startSeq 之后历史区段的倒序回放（返回本次摘取的条目数；若已有活跃回放返回 -1）。 */
@@ -357,6 +359,7 @@ public final class CausalJournal {
         }
         activeRewindOwner = owner;
         activeRewindIncomplete = false;
+        activeRewindMaxSkippedSeq = 0L;
         int chunks = 0;
         int extracted = 0;
         while (!TIMELINE.isEmpty() && TIMELINE.peekLast().seq() >= startSeq) {
@@ -436,6 +439,7 @@ public final class CausalJournal {
                         }
                         if (restoreChunkSnapshot(lvl, chunk, cs)) {
                             activeRewindIncomplete = true;
+                            activeRewindMaxSkippedSeq = Math.max(activeRewindMaxSkippedSeq, se.seq());
                         }
                     }
                     if (se.epoch() == currentEpoch) {
@@ -482,10 +486,12 @@ public final class CausalJournal {
         if (ACTIVE_REWIND_QUEUE.isEmpty()) {
             UUID finished = activeRewindOwner;
             boolean incomplete = activeRewindIncomplete;
+            long maxSkippedSeq = activeRewindMaxSkippedSeq;
             activeRewindOwner = null;
             activeRewindChunkEstimate = 0;
             activeRewindIncomplete = false;
-            return new RewindCompletion(finished, incomplete);
+            activeRewindMaxSkippedSeq = 0L;
+            return new RewindCompletion(finished, incomplete, maxSkippedSeq);
         }
         return null;
     }

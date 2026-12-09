@@ -125,6 +125,11 @@ public final class CausalLawEngine {
             PlayerCausalState state = new PlayerCausalState();
             state.journalGeneration = CausalJournal.getGeneration();
             state.startSeq = startSeq;
+            if (!adoptPreRecorded && CausalJournal.isRewinding()) {
+                // Another player's multi-tick rewind is writing uncaptured restorations right now,
+                // so this new sentence's baseline cannot be guaranteed complete for Strike 3.
+                state.rewindIncomplete = true;
+            }
             saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), id, state);
             return state;
         });
@@ -137,12 +142,14 @@ public final class CausalLawEngine {
     /** 供指令或演示随时修改剩余倒计时（秒）。 */
     public static void setTimerSeconds(ServerPlayer player, int seconds) {
         PlayerCausalState st = getOrStartState(player);
+        if (st.phase != Phase.COUNTDOWN && st.phase != Phase.WAIT_STRIKE_2) {
+            st.rewindIncomplete = true;
+        }
         st.phase = Phase.COUNTDOWN;
         st.ticksRemaining = Math.max(1, seconds * 20);
         st.stageTimer = 0;
         st.dryRunNoKick = false;
         st.rewindFinished = false;
-        st.rewindIncomplete = false;
         st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
@@ -151,12 +158,14 @@ public final class CausalLawEngine {
     /** 供指令或演示立刻触发 8 分 20 秒因果律之罚与修正全流程！ */
     public static void triggerNow(ServerPlayer player, boolean dryRunNoKick) {
         PlayerCausalState st = getOrStartState(player);
+        if (st.phase != Phase.COUNTDOWN && st.phase != Phase.WAIT_STRIKE_2) {
+            st.rewindIncomplete = true;
+        }
         st.phase = Phase.COUNTDOWN;
         st.ticksRemaining = 1;
         st.stageTimer = 0;
         st.dryRunNoKick = dryRunNoKick;
         st.rewindFinished = false;
-        st.rewindIncomplete = false;
         st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
@@ -390,6 +399,15 @@ public final class CausalLawEngine {
         processPendingDataDeletes(server, exileData, now);
         CausalJournal.RewindCompletion completion = CausalJournal.stepRewind(server);
         if (completion != null) {
+            if (completion.incomplete() && completion.maxSkippedSeq() > 0L) {
+                // Any earlier unfinished sentence whose interval covered the skipped horizon snapshot
+                // also cannot achieve complete world recovery and must not authorize Strike 3.
+                for (PlayerCausalState other : STATES.values()) {
+                    if (needsJournal(other) && other.startSeq <= completion.maxSkippedSeq()) {
+                        other.rewindIncomplete = true;
+                    }
+                }
+            }
             PlayerCausalState finishedState = STATES.get(completion.owner());
             if (finishedState != null && finishedState.phase == Phase.REWINDING) {
                 if (completion.incomplete()) finishedState.rewindIncomplete = true;
@@ -554,8 +572,7 @@ public final class CausalLawEngine {
         if (ringRadius == 0) {
             Vec3 anchor = st.impactPos.lengthSqr() > 0.0 ? st.impactPos : sp.position();
             Vec3 safe = findSafeStandingPos(targetLevel, sp, anchor);
-            if (safe != null) {
-                finishSafeReturn(sp, targetLevel, safe, st.spectatorYaw);
+            if (safe != null && finishSafeReturn(sp, targetLevel, safe, st.spectatorYaw)) {
                 return true;
             }
             ServerLevel overworld = server.overworld();
@@ -564,11 +581,7 @@ public final class CausalLawEngine {
             int spawnY = Math.max(overworld.getMinBuildHeight() + 2,
                     overworld.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ()));
             Vec3 safeSpawn = findSafeStandingPos(overworld, sp, new Vec3(spawn.getX() + 0.5, spawnY, spawn.getZ() + 0.5));
-            if (safeSpawn != null) {
-                finishSafeReturn(sp, overworld, safeSpawn, st.spectatorYaw);
-                return true;
-            }
-            return false;
+            return safeSpawn != null && finishSafeReturn(sp, overworld, safeSpawn, st.spectatorYaw);
         }
         ServerLevel overworld = server.overworld();
         BlockPos spawn = overworld.getSharedSpawnPos();
@@ -580,19 +593,26 @@ public final class CausalLawEngine {
             overworld.getChunk(x >> 4, z >> 4);
             int surfaceY = Mth.clamp(overworld.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), minY, maxY);
             Vec3 safe = findSafeStandingPos(overworld, sp, new Vec3(x + 0.5, surfaceY, z + 0.5));
-            if (safe != null) {
-                finishSafeReturn(sp, overworld, safe, st.spectatorYaw);
+            if (safe != null && finishSafeReturn(sp, overworld, safe, st.spectatorYaw)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static void finishSafeReturn(ServerPlayer sp, ServerLevel level, Vec3 safePos, float yaw) {
+    private static boolean finishSafeReturn(ServerPlayer sp, ServerLevel level, Vec3 safePos, float yaw) {
         sp.teleportTo(level, safePos.x, safePos.y, safePos.z, yaw, 0.0F);
+        // ServerPlayer#teleportTo returns void and can be vetoed by dimension-travel or teleport hooks.
+        if (sp.serverLevel() != level || sp.position().distanceToSqr(safePos) > 1.0) {
+            return false;
+        }
+        if (!isSafeStandingSpot(level, sp, sp.position())) {
+            return false;
+        }
         sp.setDeltaMovement(Vec3.ZERO);
         sp.resetFallDistance();
         sp.setGameMode(GameType.SURVIVAL);
+        return true;
     }
 
     @Nullable
