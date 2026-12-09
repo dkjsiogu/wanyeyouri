@@ -189,7 +189,10 @@ public final class WanYeArtShot {
                 }
             }
             case SETTLE -> {
-                if (stageTicks == 35) {
+                boolean wallReady = mc.level != null
+                        && mc.level.getBlockState(new BlockPos(0, 105, -9)).is(Blocks.GRAY_CONCRETE)
+                        && mc.level.getBlockState(new BlockPos(0, 99, 0)).is(Blocks.POLISHED_DEEPSLATE);
+                if (stageTicks >= 55 && (wallReady || stageTicks >= 120)) {
                     verifyResources(mc);
                     prepareShots();
                     next(Stage.SHOTS);
@@ -830,10 +833,14 @@ public final class WanYeArtShot {
                         SCENARIO, sp.gameMode.getGameModeForPlayer(), sp.isAlive(), causalStrike1Verified);
             });
             mc.player.respawn();
-        } else if (stageTicks >= 80 && stageTicks <= 165 && !shot25Grabbed) {
-            // 当服务端稳定进入 REWINDING 且初始雷闪已淡出后，抓拍清晰的水平银白扫描线旁观者倒带画面！
+        } else if (stageTicks >= 34 && stageTicks <= 165 && !shot25Grabbed) {
+            // 复活后立刻监听服务端进入 REWINDING，避免低 FPS 软渲染环境下服务端先跑完 65-tick 倒带！
             var st = CausalLawEngine.getState(mc.player.getUUID());
-            if (st != null && st.phase == CausalLawEngine.Phase.REWINDING && st.stageTimer >= 24) {
+            if (st != null && st.phase == CausalLawEngine.Phase.REWINDING && st.stageTimer >= 16) {
+                causalRewindPhaseObserved = true;
+                shot25Grabbed = true;
+                ArtShotSupport.grab(mc, "shot-25-causal-correction");
+            } else if (st != null && st.phase == CausalLawEngine.Phase.WAIT_STRIKE_3) {
                 causalRewindPhaseObserved = true;
                 shot25Grabbed = true;
                 ArtShotSupport.grab(mc, "shot-25-causal-correction");
