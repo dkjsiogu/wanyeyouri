@@ -166,12 +166,15 @@ public final class TemporalEchoRenderer {
         VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("past_seal_ember", TEX_RING));
         for (PastEchoEntry e : snap) {
             boolean isLocked = locked != null && locked.entityUuid().equals(e.entityUuid());
+            boolean hasUndoableActions = e.hasUndoableActions();
             float linger = Mth.clamp(e.lingerRatio(), 0.35F, 1.0F);
             float rad = Math.max(0.76F, e.width() * 1.12F) * (isLocked ? (1.10F + 0.08F * Mth.sin(time * 0.5F)) : 1.0F);
             float spin = (float) Math.toRadians(-time * (isLocked ? 3.8F : 2.1F));
+            float ringAlpha = isLocked ? 245.0F : (hasUndoableActions ? 210.0F * 0.62F : 118.0F);
+            int green = isLocked ? 168 : (hasUndoableActions ? 109 : 73);
             drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.07, e.echoZ(), rad, spin,
-                    255, isLocked ? 168 : 96, isLocked ? 52 : 26, (int) ((isLocked ? 245 : 210) * linger));
-            if (e.hasUndoableActions() || isLocked) {
+                    255, green, isLocked ? 52 : 26, (int) (ringAlpha * linger));
+            if (isLocked) {
                 float pulseR = rad * (1.28F + 0.14F * Mth.sin(time * 0.32F));
                 drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.10, e.echoZ(), pulseR, -spin * 0.7F,
                         255, 195, 79, (int) (220 * linger));

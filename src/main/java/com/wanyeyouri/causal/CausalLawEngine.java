@@ -33,6 +33,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -84,7 +85,9 @@ public final class CausalLawEngine {
         public boolean dryRunNoKick = false; // 仅供无头自动化验收场景校验状态机，不真正锁死测试世界
         public @Nullable ResourceKey<Level> spectatorDim;
         public Vec3 spectatorAnchor = Vec3.ZERO;
+        public Vec3 impactPos = Vec3.ZERO;
         public float spectatorYaw = 0.0F;
+        public long journalGeneration = 0L;
         private boolean rewindFinished;
     }
 
@@ -106,6 +109,7 @@ public final class CausalLawEngine {
         return STATES.computeIfAbsent(player.getUUID(), id -> {
             CausalJournal.beginRecording();
             PlayerCausalState state = new PlayerCausalState();
+            state.journalGeneration = CausalJournal.getGeneration();
             saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), id, state);
             return state;
         });
@@ -122,6 +126,7 @@ public final class CausalLawEngine {
         st.ticksRemaining = Math.max(1, seconds * 20);
         st.stageTimer = 0;
         st.dryRunNoKick = false;
+        st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
     }
@@ -133,6 +138,7 @@ public final class CausalLawEngine {
         st.ticksRemaining = 1;
         st.stageTimer = 0;
         st.dryRunNoKick = dryRunNoKick;
+        st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
     }
@@ -151,14 +157,16 @@ public final class CausalLawEngine {
     }
 
     private static void saveState(CausalExistenceSavedData data, UUID id, PlayerCausalState state) {
+        data.setJournalGeneration(CausalJournal.getGeneration());
         if (state.dryRunNoKick || state.phase == Phase.ERASED) {
             data.removeTimer(id);
             return;
         }
         Vec3 anchor = state.spectatorAnchor;
+        Vec3 impact = state.impactPos;
         data.saveTimer(id, new SavedCausalTimer(state.phase.name(), state.ticksRemaining, state.spectatorDim,
                 anchor.x, anchor.y, anchor.z, state.spectatorYaw, state.stageTimer, state.aliveAfterStrike1Ticks,
-                state.rewindFinished));
+                state.rewindFinished, impact.x, impact.y, impact.z, state.journalGeneration));
     }
 
     // ---- 存在抹除入口拦截：被抹除 UUID 永远无法再进入该存档！ ----
@@ -191,8 +199,21 @@ public final class CausalLawEngine {
         state.aliveAfterStrike1Ticks = Math.max(0, timer.aliveAfterStrike1Ticks());
         state.spectatorDim = timer.spectatorDim();
         state.spectatorAnchor = new Vec3(timer.sx(), timer.sy(), timer.sz());
+        state.impactPos = new Vec3(timer.impactX(), timer.impactY(), timer.impactZ());
         state.spectatorYaw = timer.syaw();
+        state.journalGeneration = timer.journalGeneration();
         state.rewindFinished = timer.rewindFinished();
+        long generation = CausalJournal.getGeneration();
+        if (state.journalGeneration != generation) {
+            // Records from another session can belong to other players even if the journal is no longer empty.
+            if (state.phase == Phase.WAIT_STRIKE_2 || state.phase == Phase.REWINDING) {
+                WanYeYouRi.LOGGER.warn("Resetting interrupted causal correction for {} after losing its journal", id);
+                if (state.phase == Phase.REWINDING && sp.isSpectator()) sp.setGameMode(GameType.SURVIVAL);
+                state = new PlayerCausalState();
+            }
+            state.journalGeneration = generation;
+            saveState(data, id, state);
+        }
         STATES.put(id, state);
         if (usesJournal(state.phase)) CausalJournal.beginRecording();
         if (state.phase == Phase.REWINDING && !state.rewindFinished) CausalJournal.startRewind();
@@ -207,13 +228,17 @@ public final class CausalLawEngine {
         PlayerCausalState state = STATES.get(id);
         if (state != null && state.phase == Phase.ERASING) {
             // Leaving during the lightning ends the viewing interval and still commits the erasure.
-            markErased(server, id, state, data);
-            STATES.remove(id);
+            if (markErased(server, id, state, data)) STATES.remove(id);
         } else if (data.isErased(id)) {
+            data.markPendingDelete(id);
             PENDING_DATA_DELETE.put(id, server.getTickCount() + 3);
             STATES.remove(id);
         } else if (state != null) {
             saveState(data, id, state);
+            if (state.phase == Phase.COUNTDOWN) {
+                STATES.remove(id);
+                CausalJournal.stopRecordingIfIdle();
+            }
         }
     }
 
@@ -277,6 +302,17 @@ public final class CausalLawEngine {
     }
 
     @SubscribeEvent
+    public static void onServerStarted(ServerStartedEvent event) {
+        MinecraftServer server = event.getServer();
+        CausalExistenceSavedData data = CausalExistenceSavedData.get(server);
+        CausalJournal.startSession(data.getJournalGeneration());
+        data.setJournalGeneration(CausalJournal.getGeneration());
+        int now = server.getTickCount();
+        for (UUID id : data.getPendingDeleteUuids()) PENDING_DATA_DELETE.put(id, now);
+        processPendingDataDeletes(server, data, now);
+    }
+
+    @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         if (!STATES.isEmpty()) {
             CausalExistenceSavedData data = CausalExistenceSavedData.get(event.getServer());
@@ -286,14 +322,7 @@ public final class CausalLawEngine {
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
-        MinecraftServer server = event.getServer();
-        if (!PENDING_DATA_DELETE.isEmpty()) {
-            CausalExistenceSavedData data = CausalExistenceSavedData.get(server);
-            for (UUID id : PENDING_DATA_DELETE.keySet()) {
-                if (data.isErased(id)) deletePlayerDataFiles(server, id);
-            }
-            PENDING_DATA_DELETE.clear();
-        }
+        PENDING_DATA_DELETE.clear();
         clearAll();
     }
 
@@ -383,7 +412,7 @@ public final class CausalLawEngine {
                     }
                 }
                 case ERASING -> {
-                    if (++st.stageTimer >= 18) {
+                    if (++st.stageTimer == 18 || (st.stageTimer > 18 && now % 40 == 0)) {
                         eraseExistence(server, sp, st, exileData);
                     }
                 }
@@ -400,12 +429,8 @@ public final class CausalLawEngine {
      */
     private static void executeStrikeOne(ServerPlayer sp, PlayerCausalState st) {
         ServerLevel level = sp.serverLevel();
-        Vec3 lookH = new Vec3(sp.getLookAngle().x, 0.0, sp.getLookAngle().z);
-        lookH = lookH.lengthSqr() < 1e-4 ? new Vec3(0, 0, -1) : lookH.normalize();
-        st.spectatorAnchor = sp.position().subtract(lookH.scale(6.5)).add(0.0, 7.5, 0.0);
-        st.spectatorDim = level.dimension();
-        st.spectatorYaw = sp.getYRot();
-        spawnSilentCausalLightning(sp, 1.0F, 34.0F);
+        setStrikeImpact(sp, st);
+        spawnSilentCausalLightning(sp, st.impactPos, 1.0F, 34.0F);
 
         sp.displayClientMessage(
                 Component.translatable("message.wanyeyouri.causal_strike_1").withStyle(ChatFormatting.AQUA),
@@ -417,6 +442,14 @@ public final class CausalLawEngine {
         st.phase = Phase.WAIT_STRIKE_2;
         st.stageTimer = 0;
         st.aliveAfterStrike1Ticks = 0;
+    }
+
+    private static void setStrikeImpact(ServerPlayer sp, PlayerCausalState st) {
+        st.impactPos = sp.position();
+        st.spectatorDim = sp.serverLevel().dimension();
+        st.spectatorYaw = sp.getYRot();
+        Vec3 forward = Vec3.directionFromRotation(0.0F, st.spectatorYaw);
+        st.spectatorAnchor = st.impactPos.subtract(forward.scale(8.0)).add(0.0, 7.5, 0.0);
     }
 
     /**
@@ -432,9 +465,14 @@ public final class CausalLawEngine {
         stripAllProtections(sp);
         sp.setGameMode(GameType.SPECTATOR);
         ServerLevel anchorLevel = st.spectatorDim == null ? null : server.getLevel(st.spectatorDim);
-        Vec3 view = anchorLevel != null ? st.spectatorAnchor : sp.position().add(0, 10, 0);
-        sp.teleportTo(anchorLevel != null ? anchorLevel : sp.serverLevel(), view.x, view.y, view.z, st.spectatorYaw, 28.0F);
-        spawnSilentCausalLightning(sp, 2.0F, 44.0F);
+        if (anchorLevel == null) {
+            setStrikeImpact(sp, st);
+            anchorLevel = sp.serverLevel();
+        }
+        Vec3 view = st.spectatorAnchor;
+        // Frame the lower bolt and keep the impact site in the lower part of the view.
+        sp.teleportTo(anchorLevel, view.x, view.y, view.z, st.spectatorYaw, 24.0F);
+        spawnSilentCausalLightning(sp, st.impactPos, 2.0F, 16.0F);
 
         sp.displayClientMessage(
                 Component.translatable("message.wanyeyouri.causal_strike_2").withStyle(ChatFormatting.AQUA),
@@ -447,6 +485,7 @@ public final class CausalLawEngine {
                 WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
 
         st.phase = Phase.REWINDING;
+        st.journalGeneration = CausalJournal.getGeneration();
         st.stageTimer = 0;
         st.rewindFinished = false;
     }
@@ -455,7 +494,7 @@ public final class CausalLawEngine {
      * 第三击「因果律之罚 · 存在抹除」：彻底灰飞烟灭——清空玩家数据、删除 playerdata/<uuid>.dat、永久禁止该 UUID 进入此存档！
      */
     private static void executeStrikeThree(ServerPlayer sp, PlayerCausalState st) {
-        spawnSilentCausalLightning(sp, 3.0F, 52.0F);
+        spawnSilentCausalLightning(sp, sp.position(), 3.0F, 52.0F);
         st.phase = st.dryRunNoKick ? Phase.ERASED : Phase.ERASING;
         st.stageTimer = 0;
         if (st.dryRunNoKick) sp.displayClientMessage(Component.translatable("message.wanyeyouri.causal_erased"), true);
@@ -463,7 +502,7 @@ public final class CausalLawEngine {
 
     private static void eraseExistence(MinecraftServer server, ServerPlayer sp, PlayerCausalState st,
                                        CausalExistenceSavedData data) {
-        markErased(server, sp.getUUID(), st, data);
+        if (!markErased(server, sp.getUUID(), st, data)) return;
         sp.getInventory().clearContent();
         sp.getEnderChestInventory().clearContent();
         sp.setExperienceLevels(0);
@@ -473,27 +512,39 @@ public final class CausalLawEngine {
         sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
     }
 
-    private static void markErased(MinecraftServer server, UUID id, PlayerCausalState state, CausalExistenceSavedData data) {
-        state.phase = Phase.ERASED;
+    private static boolean markErased(MinecraftServer server, UUID id, PlayerCausalState state,
+                                      CausalExistenceSavedData data) {
         data.markErased(id);
+        data.markPendingDelete(id);
+        if (!data.flushPendingDelete(server, id)) {
+            data.restore(id);
+            saveState(data, id, state);
+            return false;
+        }
+        state.phase = Phase.ERASED;
         PENDING_DATA_DELETE.put(id, server.getTickCount() + 3);
+        return true;
     }
 
     private static void processPendingDataDeletes(MinecraftServer server, CausalExistenceSavedData data, int now) {
+        boolean deleted = false;
         Iterator<Map.Entry<UUID, Integer>> it = PENDING_DATA_DELETE.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<UUID, Integer> entry = it.next();
             UUID uuid = entry.getKey();
-            if (!data.isErased(uuid)) {
+            if (!data.isErased(uuid) || !data.getPendingDeleteUuids().contains(uuid)) {
                 it.remove();
             } else if (now - entry.getValue() >= 0 && server.getPlayerList().getPlayer(uuid) == null) {
-                if (deletePlayerDataFiles(server, uuid)) {
+                if (data.flushPendingDelete(server, uuid) && deletePlayerDataFiles(server, uuid)) {
+                    data.clearPendingDelete(uuid);
+                    deleted = true;
                     it.remove();
                 } else {
                     entry.setValue(now + 40);
                 }
             }
         }
+        if (deleted) server.overworld().getDataStorage().save();
     }
 
     private static boolean deletePlayerDataFiles(MinecraftServer server, UUID uuid) {
@@ -556,15 +607,15 @@ public final class CausalLawEngine {
                 1.0F, durationTicks));
     }
 
-    private static void spawnSilentCausalLightning(ServerPlayer sp, float stage, float durationTicks) {
+    private static void spawnSilentCausalLightning(ServerPlayer sp, Vec3 impact, float stage, float durationTicks) {
         ServerLevel level = sp.serverLevel();
         // 悄无声息、冷冽霸道的因果雷音效（非喧闹雷声）
-        level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+        level.playSound(null, impact.x, impact.y, impact.z,
                 WanYeSounds.CAUSAL_STRIKE.get(), SoundSource.PLAYERS, 0.90F, 1.0F - (stage - 1.0F) * 0.06F);
         WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING, sp.getId(),
-                sp.getX(), sp.getY(), sp.getZ(),
-                sp.getX(), sp.getY() + 34.0, sp.getZ(),
+                impact.x, impact.y, impact.z,
+                impact.x, impact.y + 34.0, impact.z,
                 stage, durationTicks));
     }
 

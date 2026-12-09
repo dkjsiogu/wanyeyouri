@@ -1,6 +1,7 @@
 package com.wanyeyouri.temporal;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalJournal;
 import com.wanyeyouri.item.NirvanaCausalEngine;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TemporalEchoPayload;
@@ -8,6 +9,7 @@ import com.wanyeyouri.network.TemporalEchoPayload.PastEchoEntry;
 import com.wanyeyouri.network.TemporalEchoPayload.TrailNode;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
+import com.wanyeyouri.registry.WanYeParticles;
 import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -21,6 +23,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,6 +31,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -40,6 +44,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -69,7 +74,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>切换至<b>「溯往」模式</b>后，向玩家推送每个生灵的 4 帧历史残影长链；即便苦力怕已自爆消失，其过去残影仍滞留 14 秒；</li>
  *   <li>配合客户端「溯往蜃楼」青黑墨枝锁定阵，一刀或一记蜃楼斩断其过去虚影：
  *       活体瞬间回拉死于过去落点，后续活动不复存在；其后造成的一切爆炸坑洞将以<b>逐层逆向回放动画（~0.8 秒由下至上缝合）</b>
- *       伴随水平银白扫描线与微光星尘彻底复原！</li>
+ *       伴随业火余烬与金色星尘彻底复原！</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
@@ -90,7 +95,8 @@ public final class TemporalEchoEngine {
     private record SavedBlock(BlockPos pos, BlockState state, @Nullable CompoundTag blockEntityTag) {
     }
 
-    private record KilledVictim(long tick, UUID victimUuid, ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos, float yaw) {
+    private record KilledVictim(long tick, UUID victimUuid, ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos,
+                                float yaw, Map<UUID, ItemStack> dropUuids) {
     }
 
     private record LiftedVictim(UUID entityUuid, Vec3 safePos) {
@@ -138,6 +144,11 @@ public final class TemporalEchoEngine {
                                 sb.pos().getX() + 0.5, sb.pos().getY() + 0.9, sb.pos().getZ() + 0.5,
                                 1, 0.16, 0.16, 0.16, 0.03);
                     }
+                    if ((i & 7) == 0) {
+                        lvl.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
+                                sb.pos().getX() + 0.5, sb.pos().getY() + 0.9, sb.pos().getZ() + 0.5,
+                                2, 0.25, 0.20, 0.25, 0.05);
+                    }
                 }
             }
             cursor = end;
@@ -159,7 +170,7 @@ public final class TemporalEchoEngine {
                     ent.setDeltaMovement(Vec3.ZERO);
                     ent.fallDistance = 0.0F;
                     if (!done) {
-                        lvl.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+                        lvl.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                                 lv.safePos().x, safeY + 0.3, lv.safePos().z, 2, 0.25, 0.2, 0.25, 0.03);
                     }
                 }
@@ -388,8 +399,7 @@ public final class TemporalEchoEngine {
         // 1) 若某生灵被怪物（例如苦力怕自爆、僵尸、骷髅等）杀害，立刻将其完整 NBT 归因记入凶手的时间线！
         //    只要稍后在 14 秒内斩断凶手的过去残影，被炸死/杀死的猪、村民或宠物就会当场复活归位！
         if (!(victim instanceof Player) && !(victim instanceof ArmorStand)) {
-            Entity killer = event.getSource().getEntity();
-            if (killer == null) killer = event.getSource().getDirectEntity();
+            Entity killer = deathCauser(event.getSource());
             if (killer instanceof LivingEntity kLiving && !(kLiving instanceof Player) && kLiving != victim) {
                 EntityTimeline killerTl = getOrCreateTimeline(kLiving, now);
                 if (killerTl != null) {
@@ -408,7 +418,8 @@ public final class TemporalEchoEngine {
                             nbt.putShort("HurtTime", (short) 0);
                             nbt.putShort("Fire", (short) 0);
                             killerTl.addKilledVictim(new KilledVictim(
-                                    now, victim.getUUID(), sl.dimension(), nbt, victim.position(), victim.getYRot()));
+                                    now, victim.getUUID(), sl.dimension(), nbt, victim.position(), victim.getYRot(),
+                                    new HashMap<>()));
                         }
                     } catch (Throwable ignored) {
                     }
@@ -421,6 +432,28 @@ public final class TemporalEchoEngine {
         if (tl != null && tl.dim.equals(sl.dimension()) && tl.deadSinceTick < 0L) {
             tl.deadSinceTick = now;
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onLivingDrops(LivingDropsEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim instanceof Player || !(victim.level() instanceof ServerLevel level)) return;
+        Entity killer = deathCauser(event.getSource());
+        if (killer == null) return;
+        EntityTimeline timeline = TIMELINES.get(killer.getUUID());
+        if (timeline == null) return;
+        for (KilledVictim killed : timeline.killedVictims.reversed()) {
+            if (killed.dim.equals(level.dimension()) && killed.victimUuid.equals(victim.getUUID())) {
+                for (ItemEntity drop : event.getDrops()) killed.dropUuids.put(drop.getUUID(), drop.getItem());
+                return;
+            }
+        }
+    }
+
+    @Nullable
+    private static Entity deathCauser(DamageSource source) {
+        Entity killer = source.getEntity();
+        return killer != null ? killer : source.getDirectEntity();
     }
 
     @SubscribeEvent
@@ -648,22 +681,21 @@ public final class TemporalEchoEngine {
                     }
                     if (vLvl.addFreshEntity(reborn)) {
                         rescuedCount++;
+                        CausalJournal.consumeDeadEntity(kv.victimUuid);
                         if (oldCorpse != null) oldCorpse.discard();
                         TIMELINES.computeIfPresent(kv.victimUuid,
                                 (uuid, victimTl) -> victimTl.dim.equals(kv.dim) ? null : victimTl);
-                        AABB dropBox = new AABB(kv.pos.x - 4.0, kv.pos.y - 4.5, kv.pos.z - 4.0,
-                                kv.pos.x + 4.0, kv.pos.y + 3.0, kv.pos.z + 4.0);
-                        long now = vLvl.getGameTime();
-                        for (ItemEntity drop : vLvl.getEntitiesOfClass(ItemEntity.class, dropBox)) {
-                            if (drop.getAge() <= (now - kv.tick) + 10L) {
+                        kv.dropUuids.forEach((uuid, originalStack) -> {
+                            // A vanilla merge replaces the stack, even when the receiving entity keeps its UUID.
+                            if (vLvl.getEntity(uuid) instanceof ItemEntity drop && drop.getItem() == originalStack) {
                                 drop.discard();
                             }
-                        }
+                        });
                         if (destroyedByDimension.containsKey(kv.dim)) {
                             liftedByDimension.computeIfAbsent(kv.dim, dim -> new ArrayList<>())
                                     .add(new LiftedVictim(reborn.getUUID(), kv.pos));
                         }
-                        vLvl.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+                        vLvl.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                                 kv.pos.x, kv.pos.y + 0.6, kv.pos.z, 18, 0.45, 0.55, 0.45, 0.08);
                         vLvl.sendParticles(ParticleTypes.END_ROD,
                                 kv.pos.x, kv.pos.y + 0.8, kv.pos.z, 14, 0.4, 0.5, 0.4, 0.06);
@@ -681,7 +713,7 @@ public final class TemporalEchoEngine {
                 WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 0.92F, 1.04F);
         level.playSound(null, realPastPos.x, realPastPos.y, realPastPos.z,
                 WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 0.95F, isMirage ? 1.02F : 0.92F);
-        level.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
+        level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                 realPastPos.x, realPastPos.y + tl.height * 0.5, realPastPos.z, 26, 0.65, 0.75, 0.65, 0.14);
 
         WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
@@ -691,12 +723,6 @@ public final class TemporalEchoEngine {
                 isMirage ? 1.0F : 0.0F, 28.0F));
 
         if (destroyedBlockCount > 0 || rescuedCount > 0) {
-            WanYeNetworking.sendToPlayer(attacker, new NirvanaEffectPayload(
-                    NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD, attacker.getId(),
-                    realPastPos.x, realPastPos.y, realPastPos.z, 0, 0, 0,
-                    0.75F, 24.0F));
-            level.playSound(null, realPastPos.x, realPastPos.y, realPastPos.z,
-                    WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.75F, 1.10F);
             if (rescuedCount > 0 && destroyedBlockCount > 0) {
                 attacker.displayClientMessage(
                         Component.translatable("message.wanyeyouri.temporal_past_undone_and_saved", destroyedBlockCount, rescuedCount)

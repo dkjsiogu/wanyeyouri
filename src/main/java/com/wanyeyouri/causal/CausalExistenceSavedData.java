@@ -1,5 +1,7 @@
 package com.wanyeyouri.causal;
 
+import com.wanyeyouri.WanYeYouRi;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -12,8 +14,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.neoforge.common.IOUtilities;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,18 +35,29 @@ import java.util.UUID;
 public final class CausalExistenceSavedData extends SavedData {
     private static final String DATA_NAME = "wanyeyouri_causal_exile";
     private static final String KEY_ERASED = "erased_uuids";
+    private static final String KEY_PENDING_DELETE = "pending_delete_uuids";
     private static final String KEY_TIMERS = "active_timers";
+    private static final String KEY_GENERATION = "journal_generation";
 
     public record SavedCausalTimer(String phaseName, int ticksRemaining, @Nullable ResourceKey<Level> spectatorDim,
                                    double sx, double sy, double sz, float syaw, int stageTimer,
-                                   int aliveAfterStrike1Ticks, boolean rewindFinished) {
+                                   int aliveAfterStrike1Ticks, boolean rewindFinished,
+                                   double impactX, double impactY, double impactZ, long journalGeneration) {
+        public SavedCausalTimer(String phaseName, int ticksRemaining, @Nullable ResourceKey<Level> spectatorDim,
+                                double sx, double sy, double sz, float syaw, int stageTimer,
+                                int aliveAfterStrike1Ticks, boolean rewindFinished) {
+            this(phaseName, ticksRemaining, spectatorDim, sx, sy, sz, syaw, stageTimer,
+                    aliveAfterStrike1Ticks, rewindFinished, sx, sy, sz, 0L);
+        }
     }
 
     private static final SavedData.Factory<CausalExistenceSavedData> FACTORY =
             new SavedData.Factory<>(CausalExistenceSavedData::new, CausalExistenceSavedData::load);
 
     private final Set<UUID> erasedUuids = new HashSet<>();
+    private final Set<UUID> pendingDeleteUuids = new HashSet<>();
     private final Map<UUID, SavedCausalTimer> activeTimers = new HashMap<>();
+    private long journalGeneration = 0L;
 
     public CausalExistenceSavedData() {
     }
@@ -54,13 +69,10 @@ public final class CausalExistenceSavedData extends SavedData {
 
     private static CausalExistenceSavedData load(CompoundTag tag, HolderLookup.Provider lookup) {
         CausalExistenceSavedData data = new CausalExistenceSavedData();
-        ListTag list = tag.getList(KEY_ERASED, Tag.TAG_STRING);
-        for (int i = 0; i < list.size(); i++) {
-            try {
-                data.erasedUuids.add(UUID.fromString(list.getString(i)));
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
+        readUuids(tag.getList(KEY_ERASED, Tag.TAG_STRING), data.erasedUuids);
+        readUuids(tag.getList(KEY_PENDING_DELETE, Tag.TAG_STRING), data.pendingDeleteUuids);
+        data.pendingDeleteUuids.retainAll(data.erasedUuids);
+        data.journalGeneration = tag.getLong(KEY_GENERATION);
         ListTag timers = tag.getList(KEY_TIMERS, Tag.TAG_COMPOUND);
         for (int i = 0; i < timers.size(); i++) {
             CompoundTag entry = timers.getCompound(i);
@@ -73,24 +85,44 @@ public final class CausalExistenceSavedData extends SavedData {
             double y = entry.getDouble("sy");
             double z = entry.getDouble("sz");
             float yaw = entry.getFloat("syaw");
+            double impactX = entry.getDouble("impactX");
+            double impactY = entry.getDouble("impactY");
+            double impactZ = entry.getDouble("impactZ");
             boolean validAnchor = dimension != null && Double.isFinite(x) && Double.isFinite(y)
-                    && Double.isFinite(z) && Float.isFinite(yaw);
+                    && Double.isFinite(z) && Float.isFinite(yaw)
+                    && Double.isFinite(impactX) && Double.isFinite(impactY) && Double.isFinite(impactZ);
             data.activeTimers.put(id, new SavedCausalTimer(entry.getString("phaseName"), entry.getInt("ticksRemaining"),
                     validAnchor ? ResourceKey.create(Registries.DIMENSION, dimension) : null,
                     validAnchor ? x : 0.0, validAnchor ? y : 0.0, validAnchor ? z : 0.0,
                     validAnchor ? yaw : 0.0F, entry.getInt("stageTimer"), entry.getInt("aliveAfterStrike1Ticks"),
-                    entry.getBoolean("rewindFinished")));
+                    entry.getBoolean("rewindFinished"), validAnchor ? impactX : 0.0, validAnchor ? impactY : 0.0,
+                    validAnchor ? impactZ : 0.0, entry.getLong(KEY_GENERATION)));
         }
         return data;
     }
 
-    @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider lookup) {
+    private static void readUuids(ListTag list, Set<UUID> uuids) {
+        for (int i = 0; i < list.size(); i++) {
+            try {
+                uuids.add(UUID.fromString(list.getString(i)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private static ListTag writeUuids(Set<UUID> uuids) {
         ListTag list = new ListTag();
-        for (UUID id : erasedUuids) {
+        for (UUID id : uuids) {
             list.add(StringTag.valueOf(id.toString()));
         }
-        tag.put(KEY_ERASED, list);
+        return list;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider lookup) {
+        tag.put(KEY_ERASED, writeUuids(erasedUuids));
+        tag.put(KEY_PENDING_DELETE, writeUuids(pendingDeleteUuids));
+        tag.putLong(KEY_GENERATION, journalGeneration);
         ListTag timers = new ListTag();
         activeTimers.forEach((id, timer) -> {
             CompoundTag entry = new CompoundTag();
@@ -105,6 +137,10 @@ public final class CausalExistenceSavedData extends SavedData {
             entry.putInt("stageTimer", timer.stageTimer());
             entry.putInt("aliveAfterStrike1Ticks", timer.aliveAfterStrike1Ticks());
             entry.putBoolean("rewindFinished", timer.rewindFinished());
+            entry.putDouble("impactX", timer.impactX());
+            entry.putDouble("impactY", timer.impactY());
+            entry.putDouble("impactZ", timer.impactZ());
+            entry.putLong(KEY_GENERATION, timer.journalGeneration());
             timers.add(entry);
         });
         tag.put(KEY_TIMERS, timers);
@@ -135,8 +171,51 @@ public final class CausalExistenceSavedData extends SavedData {
         }
     }
 
+    public void markPendingDelete(UUID uuid) {
+        if (erasedUuids.contains(uuid) && pendingDeleteUuids.add(uuid)) setDirty();
+    }
+
+    public void clearPendingDelete(UUID uuid) {
+        if (pendingDeleteUuids.remove(uuid)) setDirty();
+    }
+
+    public Set<UUID> getPendingDeleteUuids() {
+        return Collections.unmodifiableSet(pendingDeleteUuids);
+    }
+
+    long getJournalGeneration() {
+        return journalGeneration;
+    }
+
+    void setJournalGeneration(long generation) {
+        if (generation > journalGeneration) {
+            journalGeneration = generation;
+            setDirty();
+        }
+    }
+
+    boolean flushPendingDelete(MinecraftServer server, UUID uuid) {
+        var storage = server.overworld().getDataStorage();
+        storage.save();
+        IOUtilities.waitUntilIOWorkerComplete();
+        // NeoForge logs write failures without propagating them to the caller.
+        try {
+            CompoundTag written = storage.readTagFromDisk(DATA_NAME, null,
+                    SharedConstants.getCurrentVersion().getDataVersion().getVersion()).getCompound("data");
+            StringTag id = StringTag.valueOf(uuid.toString());
+            if (written.getList(KEY_ERASED, Tag.TAG_STRING).contains(id)
+                    && written.getList(KEY_PENDING_DELETE, Tag.TAG_STRING).contains(id)) return true;
+            WanYeYouRi.LOGGER.warn("Could not verify the saved causal exile for {}", uuid);
+        } catch (IOException | SecurityException e) {
+            WanYeYouRi.LOGGER.warn("Could not read the saved causal exile for {}", uuid, e);
+        }
+        setDirty();
+        return false;
+    }
+
     public boolean restore(UUID uuid) {
         if (erasedUuids.remove(uuid)) {
+            clearPendingDelete(uuid);
             setDirty();
             return true;
         }

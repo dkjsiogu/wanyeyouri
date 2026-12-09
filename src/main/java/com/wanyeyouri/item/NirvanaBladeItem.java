@@ -80,6 +80,7 @@ public class NirvanaBladeItem extends SwordItem {
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
     private static final int MIRAGE_COOLDOWN = 5;
     private static final int MIRAGE_RELEASE_WINDOW = 5;
+    private static final double MIN_CLIENT_AIM_DOT = Math.cos(Math.toRadians(35.0));
     private static final Map<UUID, Integer> MIRAGE_COOLDOWN_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> USE_START_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SHORT_RELEASE_TICK = new ConcurrentHashMap<>();
@@ -272,7 +273,7 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (level.isClientSide) {
-            if (entity instanceof Player && getUseDuration(stack, entity) - timeLeft < MIN_BEAM_TICKS) {
+            if (entity instanceof Player && getUseDuration(stack, entity) - timeLeft < MIN_BEAM_TICKS + 4) {
                 WanYeNetworking.triggerClientMirageStrike();
             }
             return;
@@ -358,8 +359,9 @@ public class NirvanaBladeItem extends SwordItem {
         }
 
         Vec3 eye = sp.getEyePosition();
+        Vec3 serverLook = sp.getLookAngle().normalize();
         Vec3 look = new Vec3(p.lx(), p.ly(), p.lz()).normalize();
-        if (!isUsableDirection(look)) look = sp.getLookAngle().normalize();
+        if (!isUsableDirection(look) || look.dot(serverLook) < MIN_CLIENT_AIM_DOT) look = serverLook;
         if (!isFinite(eye) || !isUsableDirection(look)) return;
         boolean terrain = isTerrainDamageEnabled(blade);
 

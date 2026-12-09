@@ -33,6 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 因果律历史账本：记录拿起「万业有日涅槃无枝」后发生的一切方块变动、整区块视距涤空快照与死亡生灵，
@@ -64,7 +65,10 @@ public final class CausalJournal {
     public record SectionCopy(int sectionIndex, PalettedContainer<BlockState> states) {
     }
 
-    public record DeadEntityRecord(ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos) {
+    public record DeadEntityRecord(ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos, @Nullable UUID originalUuid) {
+        public DeadEntityRecord(ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos) {
+            this(dim, nbt, pos, nbt.hasUUID("UUID") ? nbt.getUUID("UUID") : null);
+        }
     }
 
     private static volatile boolean recordingActive = false;
@@ -74,6 +78,8 @@ public final class CausalJournal {
     private static final Deque<Object> TIMELINE = new ArrayDeque<>();
     private static final Set<DimBlockKey> SEEN_BLOCK_FIRST_STATE = new HashSet<>();
     private static final Map<DimChunkKey, BitSet> SEEN_CHUNK_FIRST_STATE = new HashMap<>();
+    private static final Set<UUID> CONSUMED_VICTIMS = new HashSet<>();
+    private static long generation = 0L;
     private static int blockCount = 0;
     private static int chunkCount = 0;
     private static int entityCount = 0;
@@ -94,7 +100,17 @@ public final class CausalJournal {
         return rewinding;
     }
 
+    public static long getGeneration() {
+        return generation;
+    }
+
+    static void startSession(long savedGeneration) {
+        generation = Math.max(generation, savedGeneration);
+        clearAll();
+    }
+
     public static void clearAll() {
+        generation++;
         recordingActive = false;
         rewinding = false;
         lastRewindTick = -1;
@@ -105,6 +121,7 @@ public final class CausalJournal {
     private static void resetCaptureTracking() {
         SEEN_BLOCK_FIRST_STATE.clear();
         SEEN_CHUNK_FIRST_STATE.clear();
+        CONSUMED_VICTIMS.clear();
         blockCount = 0;
         chunkCount = 0;
         entityCount = 0;
@@ -205,10 +222,14 @@ public final class CausalJournal {
             nbt.putShort("DeathTime", (short) 0);
             nbt.putShort("HurtTime", (short) 0);
             nbt.putShort("Fire", (short) 0);
-            TIMELINE.addLast(new DeadEntityRecord(level.dimension(), nbt, entity.position()));
+            TIMELINE.addLast(new DeadEntityRecord(level.dimension(), nbt, entity.position(), entity.getUUID()));
             entityCount++;
         } catch (Throwable ignored) {
         }
+    }
+
+    public static void consumeDeadEntity(UUID originalVictimUuid) {
+        if (entityCount > 0) CONSUMED_VICTIMS.add(originalVictimUuid);
     }
 
     /** 开启倒序回放模式。 */
@@ -224,7 +245,8 @@ public final class CausalJournal {
         if (lastRewindTick == now) return TIMELINE.isEmpty();
         lastRewindTick = now;
         int pending = TIMELINE.size();
-        int blockBudget = Math.max(2400, Math.min(12000, pending / 45));
+        int blockBudget = pending <= 1200 ? Math.max(10, (pending + 34) / 35)
+                : Math.max(800, Math.min(12000, pending / 42));
         int chunkBudget = Math.max(6, Math.min(16, chunkCount / 30 + 6));
         int entityBudget = 4;
         int unloadedChunkBudget = 1;
@@ -275,6 +297,7 @@ public final class CausalJournal {
                 }
                 chunkBudget--;
             } else if (entry instanceof DeadEntityRecord de) {
+                if (CONSUMED_VICTIMS.contains(de.originalUuid())) continue;
                 if (entityBudget > 0) {
                     ServerLevel lvl = server.getLevel(de.dim());
                     if (lvl != null) {
@@ -297,9 +320,8 @@ public final class CausalJournal {
     }
 
     static void stopRecordingIfIdle() {
-        if (TIMELINE.isEmpty() && !CausalLawEngine.hasActiveJournalUsers()) {
+        if (!CausalLawEngine.hasActiveJournalUsers()) {
             recordingActive = false;
-            rewinding = false;
         }
     }
 

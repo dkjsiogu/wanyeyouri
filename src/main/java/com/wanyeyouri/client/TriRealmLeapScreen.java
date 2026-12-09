@@ -59,7 +59,7 @@ public final class TriRealmLeapScreen extends Screen {
             int panel = panelAt((int) mouseX);
             if (panel == 1) return true;
             byte targetRealm = TriRealmViewportRenderer.currentPanelRealms(mc.level)[panel];
-            if (TriRealmViewportRenderer.getLoadedFaceCount(targetRealm) == 0) return true;
+            if (!TriRealmViewportRenderer.hasLoadedSnapshot(targetRealm)) return true;
             var eye = mc.player.getEyePosition(1.0F);
             var look = mc.player.getLookAngle().normalize();
             WanYeNetworking.sendToServer(new NirvanaActionPayload(

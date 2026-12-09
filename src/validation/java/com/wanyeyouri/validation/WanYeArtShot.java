@@ -343,33 +343,35 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 24) {
                     ArtShotSupport.grab(mc, "shot-16-great-sun-domain");
                 } else if (stageTicks == 32) {
-                    // 相机退后到侧前方，直拍长达 22 格贯穿长空「涅槃日炎柱」完整侧景（如漫画图4！）
+                    // 相机退后到侧前方，略压俯仰角避开云层，直拍长达 22 格贯穿长空「涅槃日炎柱」完整侧景！
                     NirvanaWorldEffects.clearAll();
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     clearHands(mc);
                     setFov(mc, 72);
-                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f -150.0 -14.0", CX + 4.5, CY, CZ + 11.5));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f -148.0 -8.0", CX + 4.8, CY, CZ + 11.8));
+                    markServerFence(mc);
                 } else if (stageTicks == 42) {
-                    // 从展示台盔甲架手部向斜上方天空轰出跨区块「涅槃日炎柱」
+                    // 从展示台盔甲架手部向低空斜上方轰出跨区块「涅槃日炎柱」（避开云层切穿枪尖）
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_SOLAR_BEAM, mc.player.getId(),
                             CX + 0.2, CY + 2.2, CZ + 0.2,
-                            CX + 26.5, CY + 19.5, CZ - 14.5, 1.0F, 30.0F));
+                            CX + 26.5, CY + 12.2, CZ - 14.5, 1.0F, 30.0F));
                 } else if (stageTicks == 47) {
                     ArtShotSupport.grab(mc, "shot-17-solar-beam");
                 } else if (stageTicks == 56) {
-                    // 第三人称展示立体 3D 月牙炽焰斩痕
+                    // 第三人称斜 3/4 视角展示立体 3D 月牙炽焰斩痕与前推墨焰锋面
                     NirvanaWorldEffects.clearAll();
                     equipBlade(mc);
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 145.0 -6.0", CX + 6.0, CY, CZ + 4.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 132.0 -4.0", CX + 6.5, CY + 0.8, CZ + 5.0));
+                    markServerFence(mc);
                 } else if (stageTicks == 64) {
                     var eye = mc.player.getEyePosition().add(0, -0.15, 0);
                     var look = mc.player.getLookAngle().normalize();
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_SLASH, mc.player.getId(),
-                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -26.0F, 1.22F));
-                } else if (stageTicks == 66) {
+                            eye.x, eye.y, eye.z, look.x, look.y, look.z, -24.0F, 1.28F));
+                } else if (stageTicks == 67) {
                     ArtShotSupport.grab(mc, "shot-18-slash-arc");
                 } else if (stageTicks == 74) {
                     // 4. 展示「万业蜃楼」64格实时索敌锁定效果（召唤铁傀儡 + 侧前方墨枝裂隙探出炽橙剑尖！）
@@ -561,6 +563,10 @@ public final class WanYeArtShot {
     }
 
     private static void buildStudio(Minecraft mc) {
+        // 清理验收世界里的教程气泡与指令刷屏，保证 HUD 与三界铭文无遮挡
+        mc.options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
+        mc.getTutorial().stop();
+        ArtShotSupport.serverCommand(mc, "gamerule sendCommandFeedback false");
         ArtShotSupport.serverCommand(mc, "gamerule doDaylightCycle false");
         ArtShotSupport.serverCommand(mc, "gamerule doWeatherCycle false");
         ArtShotSupport.serverCommand(mc, "gamerule doMobSpawning false");
@@ -834,9 +840,9 @@ public final class WanYeArtShot {
             });
             mc.player.respawn();
         } else if (stageTicks >= 34 && stageTicks <= 165 && !shot25Grabbed) {
-            // 复活后立刻监听服务端进入 REWINDING，避免低 FPS 软渲染环境下服务端先跑完 65-tick 倒带！
+            // 复活后立刻监听服务端进入 REWINDING，在 16-tick 地面雷瀑退散后（stageTimer >= 20）抓拍清晰的石碑倒带画面！
             var st = CausalLawEngine.getState(mc.player.getUUID());
-            if (st != null && st.phase == CausalLawEngine.Phase.REWINDING && st.stageTimer >= 16) {
+            if (st != null && st.phase == CausalLawEngine.Phase.REWINDING && st.stageTimer >= 20) {
                 causalRewindPhaseObserved = true;
                 shot25Grabbed = true;
                 ArtShotSupport.grab(mc, "shot-25-causal-correction");
@@ -957,17 +963,17 @@ public final class WanYeArtShot {
                 Entity doomed = doomedPigUuid != null ? lvl.getEntity(doomedPigUuid) : null;
                 victimPigKilledByBlast = (doomed == null || !doomed.isAlive());
             });
-        } else if (stageTicks == 276) {
-            // 客户端将「溯往蜃楼」锁定到滞留的苦力怕过去残影上，展示专属冰青黑墨锁定裂隙与剑尖！
+        } else if (stageTicks == 280) {
+            // 待苦力怕爆炸烟雾散去后再将「万业蜃楼」锁定到苦力怕过去残影，清晰呈现炽金双环与墨枝裂隙！
             for (var e : TemporalEchoRenderer.getCurrentEchoes()) {
                 if (e.entityTypeId().contains("creeper")) {
                     NirvanaTargeter.forcePreviewPastLock(e, 1.0F);
                     break;
                 }
             }
-        } else if (stageTicks == 280) {
+        } else if (stageTicks == 285) {
             ArtShotSupport.grab(mc, "shot-26-past-lock");
-        } else if (stageTicks == 286) {
+        } else if (stageTicks == 289) {
             // 实机走真正的左键 ACTION_LEFT_SLASH 包 + 精确锁定苦力怕 UUID：核验精准斩杀过去、弹坑复原且旁边现世猪安然无恙！
             NirvanaTargeter.forcePreviewPastLock(null, 0.0F);
             server.execute(() -> {
@@ -988,8 +994,8 @@ public final class WanYeArtShot {
                         eye.x, eye.y, eye.z, aimPast.x, aimPast.y, aimPast.z, testCreeperUuid));
                 NirvanaTerrainSculptor.flushAllNow();
             });
-        } else if (stageTicks == 290) {
-            // 抓拍统一水墨黑×绯红熔金「斩过去」单点斩杀瞬间！
+        } else if (stageTicks == 293) {
+            // 抓拍统一水墨黑×绯红熔金「斩过去」单点斩杀瞬间（无冰青扫描线混色）！
             ArtShotSupport.grab(mc, "shot-26b-past-sever");
         } else if (stageTicks == 314) {
             // 等待 14-tick 逐帧回放完成，核验弹坑 100% 复原 + 旁边现世猪安然存活且地面无 72 格误劈沟壑！

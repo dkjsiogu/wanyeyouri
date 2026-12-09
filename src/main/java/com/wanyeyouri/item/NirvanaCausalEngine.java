@@ -67,7 +67,7 @@ public final class NirvanaCausalEngine {
 
     static boolean tryDealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
         Entity target = resolveRoot(rawTarget);
-        if (target == null || target == attacker || !target.isAlive()) return false;
+        if (target == null || !canHarmTarget(attacker, target) || target == attacker || !target.isAlive()) return false;
         DamageSource src = causalSource(level, attacker);
         if (isProtected(target, src)) return false;
         target.igniteForSeconds(10);
@@ -82,12 +82,17 @@ public final class NirvanaCausalEngine {
         return target.isInvulnerableTo(src) || target instanceof Player p && (p.isCreative() || p.isSpectator());
     }
 
+    private static boolean canHarmTarget(@Nullable ServerPlayer attacker, Entity target) {
+        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) return false;
+        return attacker == null || !(target instanceof ServerPlayer targetSp) || attacker.canHarmPlayer(targetSp);
+    }
+
     /**
      * 「万业蜃楼 · 破法枭首」：极速橙金剑尖穿透一切防御法宝，瞬杀枭首！
      */
     public static boolean executeMirageDecapitation(ServerLevel level, ServerPlayer attacker, Entity rawTarget) {
         Entity target = resolveRoot(rawTarget);
-        if (target == null || target == attacker || !target.isAlive()) return false;
+        if (target == null || !canHarmTarget(attacker, target) || target == attacker || !target.isAlive()) return false;
         DamageSource src = causalSource(level, attacker);
         if (isProtected(target, src)) return false;
         target.igniteForSeconds(12);

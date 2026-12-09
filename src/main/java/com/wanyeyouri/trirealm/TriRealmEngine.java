@@ -18,12 +18,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockCollisions;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -81,18 +83,22 @@ public final class TriRealmEngine {
     private static final class ActiveState {
         final boolean hadMayFly;
         final boolean hadFlying;
+        final GameType activatedGameMode;
         Vec3 overworldAnchor;
         Vec3 netherAnchor;
         Vec3 endAnchor;
         Vec3 lastSyncPos = Vec3.ZERO;
         boolean dirty = true;
         int ticks = 0;
+        int lastSyncTick = 0;
         /** 跃迁刚完成时的静默延后帧数：确保跨维度传包零阻塞秒到，2 tick 后再后台刷新另两界画面！ */
         int postLeapSyncDelay = 0;
 
-        ActiveState(boolean hadMayFly, boolean hadFlying, Vec3 owAnchor, Vec3 netherAnchor, Vec3 endAnchor) {
+        ActiveState(boolean hadMayFly, boolean hadFlying, GameType activatedGameMode,
+                    Vec3 owAnchor, Vec3 netherAnchor, Vec3 endAnchor) {
             this.hadMayFly = hadMayFly;
             this.hadFlying = hadFlying;
+            this.activatedGameMode = activatedGameMode;
             this.overworldAnchor = owAnchor;
             this.netherAnchor = netherAnchor;
             this.endAnchor = endAnchor;
@@ -129,7 +135,7 @@ public final class TriRealmEngine {
     private record Arrival(Vec3 pos, boolean carve) {
     }
 
-    private record FlightState(boolean mayFly, boolean flying) {
+    private record FlightState(boolean mayFly, boolean flying, GameType gameMode) {
     }
 
     private static final Map<UUID, ActiveState> ACTIVE = new ConcurrentHashMap<>();
@@ -172,8 +178,10 @@ public final class TriRealmEngine {
             if (!ACTIVE.containsKey(sp.getUUID())) {
                 boolean hadMayFly = sp.getAbilities().mayfly;
                 boolean hadFlying = sp.getAbilities().flying;
+                GameType gameMode = sp.gameMode.getGameModeForPlayer();
                 Vec3[] anchors = computeInitialAnchors(server, sp);
-                ACTIVE.put(sp.getUUID(), new ActiveState(hadMayFly, hadFlying, anchors[0], anchors[1], anchors[2]));
+                ACTIVE.put(sp.getUUID(), new ActiveState(hadMayFly, hadFlying, gameMode,
+                        anchors[0], anchors[1], anchors[2]));
                 sp.getAbilities().mayfly = true;
                 sp.getAbilities().flying = true;
                 sp.onUpdateAbilities();
@@ -198,7 +206,11 @@ public final class TriRealmEngine {
         ActiveState previous = ACTIVE.remove(player.getUUID());
         if (previous == null && !sendIfInactive) return;
         if (previous != null) {
-            restoreFlight(player, previous.hadMayFly, previous.hadFlying);
+            if (player.gameMode.getGameModeForPlayer() == previous.activatedGameMode) {
+                restoreFlight(player, previous.hadMayFly, previous.hadFlying);
+            } else if (!player.isCreative() && !player.isSpectator()) {
+                restoreFlight(player, false, false);
+            }
         }
         WanYeNetworking.broadcast(player, realmStatePayload(player, false));
         WanYeNetworking.sendToPlayer(player, new TriRealmSyncPayload(
@@ -207,7 +219,6 @@ public final class TriRealmEngine {
     }
 
     private static void restoreFlight(ServerPlayer player, boolean mayFly, boolean flying) {
-        if (player.isCreative() || player.isSpectator()) return;
         player.getAbilities().mayfly = mayFly;
         player.getAbilities().flying = flying;
         player.onUpdateAbilities();
@@ -404,7 +415,9 @@ public final class TriRealmEngine {
             ServerLevel nether = server.getLevel(Level.NETHER);
             int nx = Mth.floor(owAnchor.x / 8.0);
             int nz = Mth.floor(owAnchor.z / 8.0);
-            netherAnchor = nether != null ? findOpenNetherVista(nether, nx, nz) : new Vec3(nx + 0.5, 58.0, nz + 0.5);
+            Vec3 facing = Vec3.directionFromRotation(0.0F, sp.getYRot());
+            netherAnchor = nether != null ? findOpenNetherVista(nether, nx, nz, facing.x, facing.z)
+                    : new Vec3(nx + 0.5, 58.0, nz + 0.5);
         }
 
         // 3. 末地锚点：固定在「末地传送门主岛黑曜石柱环带」，一眼尽览末地石悬崖、黑曜石巨柱与末影水晶！
@@ -424,7 +437,7 @@ public final class TriRealmEngine {
     }
 
     /** 在下界真实区块中快速扫描开阔熔岩洞窟（找有大段连续空气且临近熔岩/地表的绝佳观景点！）。 */
-    private static Vec3 findOpenNetherVista(ServerLevel nether, int baseX, int baseZ) {
+    private static Vec3 findOpenNetherVista(ServerLevel nether, int baseX, int baseZ, double lookX, double lookZ) {
         int bestScore = -1;
         Vec3 bestPos = new Vec3(baseX + 0.5, 56.0, baseZ + 0.5);
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
@@ -449,7 +462,7 @@ public final class TriRealmEngine {
                 } else {
                     if (airRun >= 7) {
                         int midY = runStart + Math.min(airRun / 2, 10);
-                        int score = scoreNetherVista(nether, x, midY, z, airRun);
+                        int score = scoreNetherVista(nether, x, midY, z, airRun, lookX, lookZ);
                         if (score > bestScore) {
                             bestScore = score;
                             bestPos = new Vec3(x + 0.5, midY, z + 0.5);
@@ -460,26 +473,32 @@ public final class TriRealmEngine {
             }
             if (airRun >= 7) {
                 int midY = runStart + Math.min(airRun / 2, 10);
-                int score = scoreNetherVista(nether, x, midY, z, airRun);
+                int score = scoreNetherVista(nether, x, midY, z, airRun, lookX, lookZ);
                 if (score > bestScore) {
                     bestScore = score;
                     bestPos = new Vec3(x + 0.5, midY, z + 0.5);
                 }
             }
-            if (bestScore >= 38) break;
+            if (bestScore >= 160) break;
         }
         return bestPos;
     }
 
-    private static int scoreNetherVista(ServerLevel nether, int x, int y, int z, int vertAir) {
+    private static int scoreNetherVista(ServerLevel nether, int x, int y, int z, int vertAir,
+                                       double lookX, double lookZ) {
         int score = Math.min(20, vertAir);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        // 周围 6 格水平方向越通透分越高（保证不是狭窄竖井！）
-        int[][] dirs = {{6, 0}, {-6, 0}, {0, 6}, {0, -6}, {10, 10}, {-10, -10}};
-        for (int[] d : dirs) {
-            p.set(x + d[0], y, z + d[1]);
-            if (nether.hasChunk(p.getX() >> 4, p.getZ() >> 4) && nether.getBlockState(p).isAir()) {
-                score += 4;
+        // Favor deep, continuous clearance from eye level in the player's viewing direction.
+        for (int distance = 1; distance <= 16; distance++) {
+            p.set(Mth.floor(x + 0.5 + lookX * distance), y + 1, Mth.floor(z + 0.5 + lookZ * distance));
+            if (!nether.getBlockState(p).isAir()) break;
+            score += distance >= 6 ? 10 : 2;
+        }
+        for (int side : new int[]{-6, 6}) {
+            for (int ahead = 0; ahead <= 12; ahead += 6) {
+                p.set(Mth.floor(x + 0.5 + lookX * ahead - lookZ * side), y + 1,
+                        Mth.floor(z + 0.5 + lookZ * ahead + lookX * side));
+                if (nether.getBlockState(p).isAir()) score += 4;
             }
         }
         // 下方若有熔岩海再加氛围分
@@ -506,8 +525,9 @@ public final class TriRealmEngine {
     private static void deactivateForDeath(ServerPlayer player) {
         ActiveState state = ACTIVE.get(player.getUUID());
         if (state == null) return;
-        if (!player.isCreative() && !player.isSpectator()) {
-            RESPAWN_FLIGHT.put(player.getUUID(), new FlightState(state.hadMayFly, state.hadFlying));
+        GameType gameMode = player.gameMode.getGameModeForPlayer();
+        if (!player.isCreative() && !player.isSpectator() && gameMode == state.activatedGameMode) {
+            RESPAWN_FLIGHT.put(player.getUUID(), new FlightState(state.hadMayFly, state.hadFlying, gameMode));
         }
         deactivate(player, false);
     }
@@ -517,7 +537,9 @@ public final class TriRealmEngine {
         if (event.getEntity() instanceof ServerPlayer player) {
             FlightState previous = RESPAWN_FLIGHT.remove(player.getUUID());
             deactivate(player, true);
-            if (previous != null) restoreFlight(player, previous.mayFly, previous.flying);
+            if (previous != null && player.gameMode.getGameModeForPlayer() == previous.gameMode) {
+                restoreFlight(player, previous.mayFly, previous.flying);
+            }
         }
     }
 
@@ -570,9 +592,8 @@ public final class TriRealmEngine {
             }
 
             boolean moved = sp.position().distanceToSqr(st.lastSyncPos) > 2.25;
-            if (st.dirty || moved || st.ticks % 15 == 0) {
-                st.dirty = false;
-                st.lastSyncPos = sp.position();
+            int ticksSinceSync = st.ticks - st.lastSyncTick;
+            if ((st.dirty && ticksSinceSync >= 2) || (moved && ticksSinceSync >= 4) || ticksSinceSync >= 15) {
                 syncOtherRealmsToPlayer(sp);
             }
         }
@@ -618,6 +639,7 @@ public final class TriRealmEngine {
                         BlockState bs = lvl.getBlockState(mPos);
                         if (bs.isAir() || isProtectedBlock(bs)) continue;
                         CausalJournal.recordBlockBeforeChange(lvl, mPos, bs);
+                        if (bs.hasBlockEntity()) Clearable.tryClear(lvl.getBlockEntity(mPos));
                         lvl.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_CARVE_FLAGS);
                     }
                 }
@@ -664,6 +686,9 @@ public final class TriRealmEngine {
                 WanYeNetworking.sendToPlayer(sp, buildRealmSnapshot(end, TriRealmSyncPayload.REALM_END, off, center));
             }
         }
+        st.lastSyncTick = st.ticks;
+        st.lastSyncPos = sp.position();
+        st.dirty = false;
     }
 
     public static TriRealmSyncPayload buildRealmSnapshot(ServerLevel level, byte realm, Vec3 camOffset, BlockPos center) {

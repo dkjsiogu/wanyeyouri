@@ -47,7 +47,7 @@ public final class WanYeNetworking {
 
     private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
         event.registrar(WanYeYouRi.MOD_ID)
-                .versioned("5")
+                .versioned("6")
                 .playToClient(NirvanaEffectPayload.TYPE, NirvanaEffectPayload.STREAM_CODEC, WanYeNetworking::handleClient)
                 .playToClient(TemporalEchoPayload.TYPE, TemporalEchoPayload.STREAM_CODEC, WanYeNetworking::handleTemporal)
                 .playToClient(TriRealmSyncPayload.TYPE, TriRealmSyncPayload.STREAM_CODEC, WanYeNetworking::handleTriRealm)

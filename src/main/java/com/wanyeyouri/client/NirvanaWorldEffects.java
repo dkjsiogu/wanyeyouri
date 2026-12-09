@@ -743,8 +743,7 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        renderBeamVortices(buffer, m, fwd, side, up, curLen, widthMul, tipStart, life, env, time,
-                horizonBeam ? 5 : (superBeam ? 4 : 3));
+        renderBeamVortices(buffer, m, fwd, side, up, curLen, widthMul, tipStart, life, env, time);
 
         // 超级大蓄专属：多道沿遮天洪流奔向天际的巨型水墨×炽白马赫激波环！
         if (superBeam) {
@@ -862,28 +861,39 @@ public final class NirvanaWorldEffects {
 
     private static void renderBeamVortices(MultiBufferSource buffer, Matrix4f m, Vec3 fwd, Vec3 side, Vec3 up,
                                            double length, float width, float tipStart, float life, float env,
-                                           float time, int count) {
+                                           float time) {
         VertexConsumer vortex = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_ink_ember_vortex", TEX_SLASH_ARC));
-        for (int i = 0; i < count; i++) {
-            float t = (i / (float) count + life * 2.15F) % 1.0F;
-            float along = Mth.lerp(t, 0.09F, 0.91F);
+        double axialSpan = Math.min(length * 0.20, width * 4.0);
+        for (int i = 0; i < 2; i++) {
+            float t = (i * 0.5F + life * 2.15F) % 1.0F;
+            float along = Mth.lerp(t, 0.12F, 0.88F);
             float radius = (1.85F + 2.35F * Mth.sqrt(along)) * width * beamTipProfile(along, tipStart);
-            Vec3 center = fwd.scale(length * along);
-            float turn = i * 2.4F - time * 0.29F;
+            double axialCenter = length * along;
+            float phase = i * 2.7F - time * 0.21F;
+            float turn = phase + along * 4.0F;
+            float turnSpan = i == 0 ? 2.05F : 2.20F;
             int alpha = (int) (210.0F * env * Mth.sin(t * (float) Math.PI));
-            for (int j = 0; j < 20; j++) {
-                float u0 = j / 20.0F;
-                float u1 = (j + 1) / 20.0F;
-                Vec3 d0 = radialDir(side, up, turn + u0 * 5.2F);
-                Vec3 d1 = radialDir(side, up, turn + u1 * 5.2F);
-                Vec3 c0 = center.add(fwd.scale(width * (u0 - 0.5F)));
-                Vec3 c1 = center.add(fwd.scale(width * (u1 - 0.5F)));
+            Vec3 prevOuter = fwd.scale(axialCenter - axialSpan * 0.5)
+                    .add(radialDir(side, up, turn).scale(radius * 0.94F));
+            Vec3 prevInner = prevOuter;
+            for (int j = 1; j <= 20; j++) {
+                float u = j / 20.0F;
+                float taper = Math.max(0.0F, Mth.sin(u * (float) Math.PI));
+                float flick = taper * Mth.sin(u * 12.0F + phase);
+                Vec3 dir = radialDir(side, up, turn + u * turnSpan + 0.10F * flick);
+                Vec3 center = fwd.scale(axialCenter + axialSpan * (u - 0.5F + 0.10F * flick));
+                float outerRadius = radius * (0.94F + 0.13F * u + 0.09F * flick);
+                float strokeWidth = radius * taper * (0.39F - 0.24F * u)
+                        * (1.0F + 0.18F * Mth.sin(u * 23.0F + phase));
+                Vec3 outer = center.add(dir.scale(outerRadius));
+                Vec3 inner = center.add(dir.scale(outerRadius - strokeWidth))
+                        .subtract(fwd.scale(strokeWidth * 0.35F));
                 emitQuadVec(vortex, m,
-                        c0.add(d0.scale(radius * 0.88F)), u0, 0.0F,
-                        c1.add(d1.scale(radius * 0.88F)), u1, 0.0F,
-                        c1.add(d1.scale(radius)), u1, 1.0F,
-                        c0.add(d0.scale(radius)), u0, 1.0F,
-                        255, 177, 79, alpha);
+                        prevOuter, (j - 1) / 20.0F, 0.0F, outer, u, 0.0F,
+                        inner, u, 1.0F, prevInner, (j - 1) / 20.0F, 1.0F,
+                        255, 192, 117, alpha);
+                prevOuter = outer;
+                prevInner = inner;
             }
         }
     }
@@ -990,10 +1000,11 @@ public final class NirvanaWorldEffects {
         float span = Mth.lerp(travel, 2.9F, 7.2F) * scale;
         float intensity = Mth.clamp(life / 0.12F, 0.0F, 1.0F) * fade;
         VertexConsumer ink = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_travel_front", TEX_SLASH_ARC));
-        emitSlashFront(ink, m, fwd, across, normal, reach, span, 0.92F * scale, 255, 184, 94, (int) (248 * intensity));
+        emitSlashFront(ink, m, fwd, across, normal, reach, span, 1.52F * scale,
+                255, 154, 125, (int) (248 * intensity));
         VertexConsumer edge = buffer.getBuffer(BladeRenderTypes.additiveLayer("slash_travel_edge", TEX_SOFT_GLOW));
-        emitSlashFront(edge, m, fwd, across, normal, reach + 0.08F, span * 0.92F, 0.19F * scale,
-                255, 169, 52, (int) (210 * intensity));
+        emitSlashFront(edge, m, fwd, across, normal, reach + 0.08F, span * 0.92F, 0.13F * scale,
+                255, 234, 170, (int) (210 * intensity));
     }
 
     private static void emitSlashFront(VertexConsumer consumer, Matrix4f m, Vec3 fwd, Vec3 across, Vec3 normal,
@@ -1056,7 +1067,8 @@ public final class NirvanaWorldEffects {
         VertexConsumer boltVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("causal_bolt_sheets", TEX_CAUSAL_LIGHTNING));
         float mainH = 44.0F * strikeIn * scaleMul;
         float mainHalfW = (2.8F + 0.7F * bolt.stage) * (0.65F + 0.35F * env);
-        int mainAlpha = (int) (162 * env * flicker);
+        float sheetOpacity = 0.68F * env * flicker;
+        int mainAlpha = (int) (162 * sheetOpacity);
         for (int p = 0; p < 5; p++) {
             float a = (float) (Math.PI * p / 5.0) + 0.12F * Mth.sin(time * 0.9F + p);
             Vec3 ax = new Vec3(Mth.cos(a), 0.0, Mth.sin(a));
@@ -1081,7 +1093,7 @@ public final class NirvanaWorldEffects {
             float hw1 = 5.25F * scaleMul;
             Vec3 base = radial.scale(0.85 + (i % 2) * 0.55);
             Vec3 tip = base.add(rayDir.scale(rayLen));
-            int fanA = (int) ((155 + (i % 2) * 42) * env * flicker);
+            int fanA = (int) ((155 + (i % 2) * 42) * sheetOpacity);
             float uFlip0 = (i % 2 == 0) ? 0.0F : 1.0F;
             float uFlip1 = (i % 2 == 0) ? 1.0F : 0.0F;
             emitQuadVec(boltVc, m,
@@ -1155,7 +1167,7 @@ public final class NirvanaWorldEffects {
     private static void renderTriRealmAura(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
                                            Player player, float partial, float time, boolean firstPersonSelf) {
         double px = Mth.lerp(partial, player.xo, player.getX());
-        double py = Mth.lerp(partial, player.yo, player.getY()) + (firstPersonSelf ? 0.12 : 1.05);
+        double py = Mth.lerp(partial, player.yo, player.getY()) + (firstPersonSelf ? 0.12 : 0.75);
         double pz = Mth.lerp(partial, player.zo, player.getZ());
 
         pose.pushPose();
@@ -1171,12 +1183,13 @@ public final class NirvanaWorldEffects {
         // 水平底环（第一人称仅呈现脚下外扩光环，绝不挡准心！）
         emitBillboardQuad(auraVc, m, new Vec3(1, 0, 0), new Vec3(0, 0, 1), rad, spin1, 255, 255, 255, ringAlpha);
         if (!firstPersonSelf) {
+            int tiltedAlpha = (int) (ringAlpha * 0.62F);
             Vec3 tiltR1 = new Vec3(Mth.cos(0.54F), Mth.sin(0.54F), 0);
             Vec3 tiltU1 = new Vec3(-Mth.sin(0.54F) * 0.4F, Mth.cos(0.54F) * 0.4F, 0.92F).normalize();
-            emitBillboardQuad(auraVc, m, tiltR1, tiltU1, rad * 0.94F, spin2, 255, 232, 195, (int) (ringAlpha * 0.88F));
+            emitTiltedAuraRing(auraVc, m, tiltR1, tiltU1, rad * 0.94F, spin2, 230, 186, tiltedAlpha);
             Vec3 tiltR2 = new Vec3(Mth.cos(-0.54F), Mth.sin(-0.54F), 0);
             Vec3 tiltU2 = new Vec3(Mth.sin(0.54F) * 0.4F, Mth.cos(0.54F) * 0.4F, -0.92F).normalize();
-            emitBillboardQuad(auraVc, m, tiltR2, tiltU2, rad * 0.88F, spin1 * 1.25F, 255, 210, 165, (int) (ringAlpha * 0.76F));
+            emitTiltedAuraRing(auraVc, m, tiltR2, tiltU2, rad * 0.88F, spin1 * 1.25F, 168, 122, tiltedAlpha);
         }
 
         // 第三人称渲染 16 枝绕立场边缘狂舞的立体漆黑水墨枯枝；第一人称只保留脚下环与微细星火，画面 100% 通透！
@@ -1221,6 +1234,33 @@ public final class NirvanaWorldEffects {
         }
 
         pose.popPose();
+    }
+
+    private static void emitTiltedAuraRing(VertexConsumer vc, Matrix4f m, Vec3 right, Vec3 up,
+                                          float radius, float spin, int green, int blue, int alpha) {
+        // Keep the outer rim and compress the brushstroke toward it to open the center.
+        float innerRadius = radius * 0.64F;
+        float innerUv = 0.20F;
+        float outerUv = 0.50F;
+        int segments = 32;
+        Vec3 previous = radialDir(right, up, spin);
+        float prevCos = 1.0F;
+        float prevSin = 0.0F;
+        for (int i = 1; i <= segments; i++) {
+            float angle = (float) (2.0 * Math.PI * i / segments);
+            float cos = Mth.cos(angle);
+            float sin = Mth.sin(angle);
+            Vec3 next = radialDir(right, up, spin + angle);
+            emitQuadVec(vc, m,
+                    previous.scale(radius), 0.5F + outerUv * prevCos, 0.5F - outerUv * prevSin,
+                    next.scale(radius), 0.5F + outerUv * cos, 0.5F - outerUv * sin,
+                    next.scale(innerRadius), 0.5F + innerUv * cos, 0.5F - innerUv * sin,
+                    previous.scale(innerRadius), 0.5F + innerUv * prevCos, 0.5F - innerUv * prevSin,
+                    255, green, blue, alpha);
+            previous = next;
+            prevCos = cos;
+            prevSin = sin;
+        }
     }
 
     // =========================================================================

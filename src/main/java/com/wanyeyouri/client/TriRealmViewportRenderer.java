@@ -24,6 +24,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
@@ -94,12 +96,14 @@ public final class TriRealmViewportRenderer {
     }
 
     private static final class RealmScene {
+        final TriRealmSyncPayload snapshot;
         final double camOffsetX, camOffsetY, camOffsetZ;
         final Vec3 min, max;
         final List<CachedFace> faces;
         final List<RealmEntitySnap> entities;
 
         RealmScene(TriRealmSyncPayload payload, List<CachedFace> faces) {
+            this.snapshot = payload;
             this.camOffsetX = payload.camOffsetX();
             this.camOffsetY = payload.camOffsetY();
             this.camOffsetZ = payload.camOffsetZ();
@@ -128,6 +132,8 @@ public final class TriRealmViewportRenderer {
     private static final Map<BlockState, BlockUVSet> UV_CACHE = new HashMap<>();
     private static final Map<String, Entity> DUMMY_ENTITIES = new HashMap<>();
     private static ClientLevel lastClientLevel;
+    private static TextureAtlas lastBlockAtlas;
+    private static TextureAtlasSprite lastMissingSprite;
 
     private TriRealmViewportRenderer() {
     }
@@ -146,6 +152,10 @@ public final class TriRealmViewportRenderer {
 
     public static void setHoveredPanel(int panel) {
         hoveredPanel = panel;
+    }
+
+    public static boolean hasLoadedSnapshot(byte realm) {
+        return SCENES.containsKey(realm);
     }
 
     public static int getLoadedFaceCount(byte realm) {
@@ -197,7 +207,20 @@ public final class TriRealmViewportRenderer {
         active = true;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        refreshBlockAtlas(mc);
         SCENES.put(payload.realm(), buildSceneMesh(mc, payload));
+    }
+
+    private static void refreshBlockAtlas(Minecraft mc) {
+        TextureAtlas atlas = mc.getModelManager().getAtlas(InventoryMenu.BLOCK_ATLAS);
+        // Atlas uploads replace sprites in place, and the meshes also hold baked UVs.
+        TextureAtlasSprite missingSprite = atlas.getSprite(MissingTextureAtlasSprite.getLocation());
+        if (atlas == lastBlockAtlas && missingSprite == lastMissingSprite) return;
+
+        UV_CACHE.clear();
+        SCENES.replaceAll((realm, scene) -> buildSceneMesh(mc, scene.snapshot));
+        lastBlockAtlas = atlas;
+        lastMissingSprite = missingSprite;
     }
 
     @SubscribeEvent
@@ -223,6 +246,7 @@ public final class TriRealmViewportRenderer {
         int fbW = mc.getWindow().getWidth();
         int fbH = mc.getWindow().getHeight();
         if (fbW < 30 || fbH < 30) return;
+        if (!SCENES.isEmpty()) refreshBlockAtlas(mc);
 
         int panelW = fbW / 3;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -285,7 +309,7 @@ public final class TriRealmViewportRenderer {
             gg.fill(px0, 0, px0 + 3, h, border);
             gg.fill(px1 - 3, 0, px1, h, border);
 
-            boolean ready = hov != 1 && getLoadedFaceCount(realms[hov]) > 0;
+            boolean ready = hov != 1 && hasLoadedSnapshot(realms[hov]);
             Component prompt = hov == 1
                     ? Component.translatable("hud.wanyeyouri.realm_current", Component.translatable(realmLangKey(realms[hov])))
                     : ready ? Component.translatable("hud.wanyeyouri.realm_click_leap",
@@ -302,10 +326,10 @@ public final class TriRealmViewportRenderer {
             gg.drawCenteredString(mc.font, prompt, cx, cy - 3, accent);
         }
 
-        if (hov != 0 && getLoadedFaceCount(realms[0]) == 0) {
+        if (hov != 0 && !hasLoadedSnapshot(realms[0])) {
             gg.drawCenteredString(mc.font, Component.literal("Syncing..."), xLeft / 2, h / 2, 0xFFE7BA87);
         }
-        if (hov != 2 && getLoadedFaceCount(realms[2]) == 0) {
+        if (hov != 2 && !hasLoadedSnapshot(realms[2])) {
             gg.drawCenteredString(mc.font, Component.literal("Syncing..."), xRight + (w - xRight) / 2, h / 2, 0xFFE7BA87);
         }
 
