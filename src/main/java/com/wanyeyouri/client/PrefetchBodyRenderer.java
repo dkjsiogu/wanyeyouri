@@ -560,10 +560,15 @@ public final class PrefetchBodyRenderer {
         emitHorizontalQuad(crackVc, rm, 0.0F, 0.08F, 0.0F, 1.35F, col);
         pose.popPose();
 
-        // 垂直冷白空间锚线
-        VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_anchor_pillar", TEX_SOFT_GLOW));
-        int pillarCol = FastColor.ARGB32.color(118, 186, 226, 255);
-        emitCrossedQuad(glowVc, m, 0.0F, 1.8F, 0.0F, 0.42F, 2.2F, pillarCol);
+        // 垂直冷白空间锚线（仅在玩家离开锚点 1.4 格后才渐显，防止站在原位时白光柱直穿角色肩头！）
+        Minecraft mc = Minecraft.getInstance();
+        double playerDist = mc.player == null ? 9.0 : mc.player.position().distanceTo(anchor);
+        float pillarVis = Mth.clamp((float) ((playerDist - 1.1) / 1.4), 0.0F, 1.0F);
+        if (pillarVis > 0.04F) {
+            VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_anchor_pillar", TEX_SOFT_GLOW));
+            int pillarCol = FastColor.ARGB32.color((int) (108 * pillarVis), 186, 226, 255);
+            emitCrossedQuad(glowVc, m, 0.0F, 1.8F, 0.0F, 0.38F, 2.1F, pillarCol);
+        }
 
         pose.popPose();
     }

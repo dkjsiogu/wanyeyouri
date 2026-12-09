@@ -1308,7 +1308,7 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "time set 12800");
             ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
             ArtShotSupport.serverCommand(mc, "fill -16 99 -16 16 99 16 minecraft:polished_deepslate");
-            ArtShotSupport.serverCommand(mc, "fill -16 100 -16 16 112 16 minecraft:air");
+            ArtShotSupport.serverCommand(mc, "fill -16 100 -16 16 116 16 minecraft:air");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 6.5 180.0 6.0");
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
@@ -1418,11 +1418,11 @@ public final class WanYeArtShot {
             // 待入世板层转场（16 tick）与颈环（18 tick）散去，清晰拍下第三人称手绘灵躯 + 亚像素手撕墨缝分裂视界 + 手持破迷除信剑 + 未来残影与环绕剑刃！
             ArtShotSupport.grab(mc, "shot-31-false-world-body");
         } else if (stageTicks == 104) {
-            // 切换正面 3/4 英雄近景特写：完整检视手绘灵躯脸部荧光绿漫画双瞳、3D 燃烧发冠、无缝黑墨描边、猎猎翡翠残袍与手中炽焰破迷除信剑！
+            // 切换正面 3/4 英雄近景特写（微移 2 格远离锚柱，无杂物穿插！）：完整检视手绘灵躯、双瞳、雕塑炎冠与手中炽焰破迷除信剑！
             mc.options.hideGui = true;
-            setFov(mc, 54);
+            setFov(mc, 52);
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 156.0 4.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.2 3.2 152.0 4.0");
             markServerFence(mc);
         } else if (stageTicks == 112) {
             ArtShotSupport.grab(mc, "shot-31c-spirit-body-hero");

@@ -115,30 +115,37 @@ public final class FalseWorldOverlayRenderer {
      * 左 65% 水彩绯赭「假世」与浮空碎岩 | 256×1024 抗锯齿手撕漆黑墨缝 | 右 35% 冷灰蓝 1px 冰裂玻璃「真界」。
      */
     private static void renderSplitRealityBackdrop(GuiGraphics gg, int w, int h, float time) {
-        int breathe = Math.round(Mth.sin(time * 0.075F) * 1.5F);
+        int breathe = Math.round(Mth.sin(time * 0.075F) * 1.2F);
         int seamX = Mth.clamp(Math.round(w * 0.65F) + breathe, 32, Math.max(33, w - 32));
-        int leftW = Math.min(w, seamX + 6);
-        int rightX = Math.max(0, seamX - 6);
+        int leftW = Math.min(w, seamX + 10);
+        int rightX = Math.max(0, seamX - 2);
         int rightW = Math.max(1, w - rightX);
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        // 1) 左侧「假世」：1024px 暖赭绯红水彩晕边 + 四角手绘浮空碎石与赤尘风笔（中央极通透！）
+        // 1) 左侧「假世」：1024px 暖赭绯红水彩晕边（右缘已平滑羽化至 0，绝无垂直硬切线！）
         gg.enableScissor(0, 0, leftW, h);
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 0.78F);
         gg.blit(TEX_LEFT_FRAME, 0, 0, 0, 0, leftW, h, Math.max(1, leftW), Math.max(1, h));
         gg.disableScissor();
 
-        // 2) 右侧「真界」：克制冷峻钢蓝灰滤镜 + 1px 级冰晶碎裂玻璃细网（零平铺接缝！）
+        // 2) 右侧「真界」：羽化过渡的冷峻钢蓝灰滤镜 + 1px 冰晶碎裂玻璃细网
         gg.enableScissor(rightX, 0, w, h);
-        gg.fill(rightX, 0, w, h, 0x42243242);
+        int rampW = Math.min(18, rightW);
+        for (int dx = 0; dx < rampW; dx += 3) {
+            int a = Math.round(0x42 * ((dx + 1.5F) / rampW));
+            gg.fill(rightX + dx, 0, Math.min(w, rightX + dx + 3), h, (a << 24) | 0x243242);
+        }
+        if (rightX + rampW < w) {
+            gg.fill(rightX + rampW, 0, w, h, 0x42243242);
+        }
         RenderSystem.setShaderColor(0.92F, 0.96F, 1.0F, 0.44F);
         gg.blit(TEX_CRACK, rightX, 0, 0, 0, rightW, h, Math.max(1, rightW), Math.max(1, h));
         gg.disableScissor();
 
-        // 3) 亚像素平滑手撕墨缝（256×1024 完整拉伸，零像素阶梯锯齿！）
-        int seamW = Math.max(44, w / 14);
+        // 3) 锐利窄幅 256×1024 抗锯齿手撕墨缝（1:1 漫画图 3 & 6 干脆漆黑撕纸边，杜绝粗绿光带！）
+        int seamW = Math.max(26, w / 26);
         int seamDrawX = seamX - seamW / 2;
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 0.98F);
         gg.blit(TEX_SEAM, seamDrawX, 0, 0, 0, seamW, h, Math.max(1, seamW), Math.max(1, h));
@@ -182,14 +189,15 @@ public final class FalseWorldOverlayRenderer {
         gg.fill(rx1 - 2, ry0, rx1, ry1, 0xCCD8ECFA);
         gg.drawString(mc.font, rightTitle, rx0 + 7, ry0 + 5, 0xFFDCECF8, true);
 
-        // 3) 底部居中紧凑操作提示（贴近热键栏上方，零遮挡准心与血条）
+        // 3) 紧凑快捷键提示贴放于右上角真界铭牌正下方，彻底避开底部动作条与物品名提示，零文字重叠！
         Component hint = Component.translatable("hud.wanyeyouri.false_world_hint");
-        int hw = mc.font.width(hint) + 14;
-        int hx0 = (w - hw) / 2;
-        int hy0 = Math.max(48, h - 54);
-        gg.fill(hx0, hy0, hx0 + hw, hy0 + 14, 0x990B0E0C);
-        gg.fill(hx0, hy0 + 13, hx0 + hw, hy0 + 14, 0xAA9ED876);
-        gg.drawString(mc.font, hint, hx0 + 7, hy0 + 3, 0xFFEAF4E6, false);
+        int hw = mc.font.width(hint) + 12;
+        int hx1 = w - 10;
+        int hx0 = Math.max(10, hx1 - hw);
+        int hy0 = ry1 + 4;
+        gg.fill(hx0, hy0, hx1, hy0 + 14, 0x990B0E0C);
+        gg.fill(hx1 - 2, hy0, hx1, hy0 + 14, 0xAA9ED876);
+        gg.drawString(mc.font, hint, hx0 + 6, hy0 + 3, 0xFFEAF4E6, false);
     }
 
     /**

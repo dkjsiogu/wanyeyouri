@@ -29,8 +29,8 @@ public final class BladeModeHudRenderer {
                 ? mc.player.getMainHandItem()
                 : (mc.player.getOffhandItem().is(WanYeItems.blade()) ? mc.player.getOffhandItem() : ItemStack.EMPTY);
         if (held.isEmpty()) {
-            // 若手持「破迷除信剑」或「假世真界预取身」法印且当前在真界，显示简洁的赤金翡翠右下角状态铭牌！
-            if (!PrefetchBodyRenderer.isLocalActive()) {
+            // 若手持「破迷除信剑」或「假世真界预取身」法印且在真界非转场期，显示简洁的赤金苍翠状态铭牌！
+            if (!PrefetchBodyRenderer.isLocalActive() && !FalseWorldOverlayRenderer.isSliceTransitionActive()) {
                 boolean holdingPoMiOrSeal = mc.player.getMainHandItem().is(WanYeItems.poMiBlade())
                         || mc.player.getOffhandItem().is(WanYeItems.poMiBlade())
                         || mc.player.getMainHandItem().is(WanYeItems.falseWorldSeal())
@@ -79,15 +79,15 @@ public final class BladeModeHudRenderer {
         int boxW = Math.max(mc.font.width(title), mc.font.width(sub)) + 16;
         int x1 = w - 10;
         int x0 = x1 - boxW;
-        // 若高 GUI 缩放下右下角会碰到快捷栏（w/2 + 95），自动上移避让快捷栏，永不重叠！
+        // 若高 GUI 缩放下右下角会碰到快捷栏或饥饿值（w/2 + 98），自动挪至右上角清爽区域，绝不遮挡血条/饥饿栏！
         int hotbarRight = (w / 2) + 98;
-        int y1 = x0 < hotbarRight ? Math.max(36, h - 30) : (h - 10);
+        int y1 = x0 < hotbarRight ? 36 : (h - 10);
         int y0 = y1 - 26;
 
-        gg.fill(x0, y0, x1, y1, 0xAC080C0A);
-        gg.fill(x0, y0, x0 + 2, y1, 0xEE84FF48);
-        gg.fill(x0, y1 - 1, x1, y1, 0x99E84634);
-        gg.drawString(mc.font, title, x0 + 8, y0 + 4, 0xFFFFB24A, true);
-        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCA8CFA8, false);
+        gg.fill(x0, y0, x1, y1, 0xAC0B0F0D);
+        gg.fill(x0, y0, x0 + 2, y1, 0xEEC8F878);
+        gg.fill(x0, y1 - 1, x1, y1, 0x99DC4E38);
+        gg.drawString(mc.font, title, x0 + 8, y0 + 4, 0xFFFFBA54, true);
+        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCB6CCA8, false);
     }
 }

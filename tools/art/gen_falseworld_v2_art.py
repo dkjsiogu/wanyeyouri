@@ -193,19 +193,15 @@ def gen_spirit_body_skin():
         by_in  = cy - eh - 2
         draw.line([(p_out[0], by_out), (p_in[0], by_in)], fill=(18, 42, 24, 195), width=2)
 
-    # Soft alpha-blended painterly coat-shoulder & waist shading on Torso (100% organic flame-gouache!)
+    # Pure luminous painterly gouache across torso (subtle sunlit cream upper chest fading smoothly into sage-jade waist)
     overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay, "RGBA")
-    # Front torso (160..224, 160..256): soft darker sage-jade outer coat flanks framing luminous cream chest!
-    odraw.polygon([(160, 164), (178, 164), (189, 220), (160, 220)], fill=(52, 114, 70, 72))
-    odraw.polygon([(224, 164), (206, 164), (195, 220), (224, 220)], fill=(52, 114, 70, 72))
-    odraw.rectangle([160, 220, 224, 256], fill=(42, 92, 60, 68))
-    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=4))
+    # Soft diagonal manga flame-shadow flanks on lower torso sides (NO boxy vertical stripes or stiff waist curve!)
+    odraw.polygon([(160, 198), (174, 214), (182, 256), (160, 256)], fill=(44, 96, 62, 74))
+    odraw.polygon([(224, 198), (210, 214), (202, 256), (224, 256)], fill=(44, 96, 62, 74))
+    odraw.rectangle([160, 232, 224, 256], fill=(38, 84, 56, 62))
+    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=6))
     pil = Image.alpha_composite(pil, overlay)
-    draw = ImageDraw.Draw(pil, "RGBA")
-    # Whisper-thin organic sash crease so waist reads cleanly
-    draw.line([(162, 220), (182, 224), (202, 224), (222, 220)], fill=(18, 42, 26, 115), width=2)
-    draw.line([(258, 220), (288, 225), (318, 220)], fill=(18, 42, 26, 105), width=2)
 
     out_path = TEX_POMI / "spirit_body_skin.png"
     pil.save(out_path)
@@ -277,39 +273,58 @@ def gen_jade_coat_ribbon():
 
 
 # =============================================================================
-# 3. Delicate Hand-Inked Flame Tuft (256x512) — Hair Crown & Shoulder Wisps!
-#    Airy, sharp, curving pale yellow-white -> chartreuse flame lick with thin black ink contour.
+# 3. Sculptural Sweeping Multi-Tongued Manga Flame Hair & Shoulder Crest (512x512)
+#    Replaces skinny needle spikes with rich 3-tongued blazing cream-yellow manga fire wave
+#    with razor-crisp black ink contours — breaks the boxy MC head/shoulder silhouette 1:1!
 # =============================================================================
 def gen_flame_tuft():
-    H, W = 512, 256
+    H, W = 512, 512
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     u = xx / (W - 1.0)
-    v = 1.0 - yy / (H - 1.0)  # 0 = base, 1 = sharp tip
+    v = 1.0 - yy / (H - 1.0)  # 0 = wide attached root, 1 = sweeping fiery tips
 
-    n1 = fbm(H, W, [56, 24, 10], [0.55, 0.30, 0.15], seed=907)
-    # Graceful S-curving upward flame spine
-    spine = 0.50 + 0.16 * np.sin(v * 4.4) * (v ** 0.85) + (n1 - 0.5) * 0.10 * v
-    half_w = 0.26 * (1.0 - v ** 0.78) * smoothstep(0.0, 0.12, v)
-    # Side secondary lick curling off halfway up
-    lick = 0.10 * np.exp(-((v - 0.46) / 0.14) ** 2) * smoothstep(0.45, 0.62, u)
-    d_in = (half_w + lick) - np.abs(u - spine)
+    n1 = fbm(H, W, [64, 28, 12], [0.55, 0.30, 0.15], seed=907)
+    n2 = fbm(H, W, [36, 16], [0.65, 0.35], seed=941)
 
-    alpha = smoothstep(0.002, 0.015, d_in)
-    ink_rim = smoothstep(0.002, 0.012, d_in) * (1.0 - smoothstep(0.015, 0.032, d_in))
+    # 3 sweeping wind-blown manga flame tongues uniting seamlessly at a broad base (v < 0.35)!
+    def tongue_sdf(cx0, sweep, height, base_w, ph):
+        t = np.clip(v / max(height, 1e-4), 0.0, 1.2)
+        spine = cx0 + sweep * (t ** 1.25) + 0.055 * np.sin(t * 4.8 + ph) * t + (n1 - 0.5) * 0.07 * t
+        hw = base_w * np.maximum(0.0, 1.0 - (t ** 0.88)) * (0.85 + 0.25 * np.sin(t * 3.1))
+        hw *= np.where(v <= height, 1.0, 0.0)
+        return hw - np.abs(u - spine)
 
-    c_white = np.array([1.00, 1.00, 0.84], dtype=np.float32)
-    c_yel   = np.array([0.92, 1.00, 0.54], dtype=np.float32)
-    c_lime  = np.array([0.64, 0.92, 0.46], dtype=np.float32)
-    c_ink   = np.array([0.07, 0.14, 0.09], dtype=np.float32)
+    d_left  = tongue_sdf(0.28, -0.10, 0.78, 0.22, 0.4)
+    d_main  = tongue_sdf(0.49,  0.14, 0.96, 0.28, 1.5)
+    d_right = tongue_sdf(0.70,  0.18, 0.72, 0.22, 2.9)
+    # Broad curved base mantle connecting all 3 tongues cleanly so it overlaps the cube top seamlessly!
+    base_dome = (0.40 * (1.0 - smoothstep(0.18, 0.48, v)) - np.abs(u - 0.50)) * (1.0 - smoothstep(0.32, 0.50, v))
+    d_in = np.maximum(np.maximum(d_left, d_main), np.maximum(d_right, base_dome))
+    # Taper softly at very bottom edge so it blends into head/shoulders without a hard flat bar
+    d_in *= smoothstep(0.0, 0.05, v)
 
-    core_t = np.clip(v * 0.85 + np.abs(u - spine) * 1.4, 0.0, 1.0)
-    rgb = c_white * (1.0 - smoothstep(0.0, 0.45, core_t)[..., None]) + c_yel * smoothstep(0.0, 0.45, core_t)[..., None]
-    rgb = rgb * (1.0 - smoothstep(0.45, 0.95, core_t)[..., None]) + c_lime * smoothstep(0.45, 0.95, core_t)[..., None]
-    rgb = rgb * (1.0 - ink_rim[..., None] * 0.90) + c_ink * (ink_rim[..., None] * 0.90)
+    alpha = smoothstep(0.002, 0.016, d_in)
+    # Crisp hand-drawn manga black ink contour on upper/side flame edges (fading out along attached root v < 0.12!)
+    ink_rim = smoothstep(0.002, 0.014, d_in) * (1.0 - smoothstep(0.018, 0.036, d_in)) * smoothstep(0.06, 0.22, v)
+
+    c_white = np.array([1.00, 1.00, 0.86], dtype=np.float32)
+    c_yel   = np.array([0.92, 1.00, 0.56], dtype=np.float32)
+    c_lime  = np.array([0.62, 0.91, 0.48], dtype=np.float32)
+    c_ink   = np.array([0.06, 0.11, 0.08], dtype=np.float32)
+
+    grad = np.clip(v * 0.90 + (n2 - 0.5) * 0.24 - d_in * 1.15, 0.0, 1.0)
+    rgb = c_white * (1.0 - smoothstep(0.0, 0.46, grad)[..., None]) + c_yel * smoothstep(0.0, 0.46, grad)[..., None]
+    rgb = rgb * (1.0 - smoothstep(0.46, 0.95, grad)[..., None]) + c_lime * smoothstep(0.46, 0.95, grad)[..., None]
+
+    # Delicate internal curved manga flame-hair ink wisps inside the crest
+    wisp = np.abs(np.sin((u * 7.5 - v * 2.2 + (n1 - 0.5) * 2.0) * math.pi))
+    inner_ink = (1.0 - smoothstep(0.0, 0.045, wisp)) * smoothstep(0.22, 0.72, v) * smoothstep(0.04, 0.10, d_in) * 0.48
+    ink_mask = np.clip(ink_rim * 0.94 + inner_ink, 0.0, 1.0)
+    rgb = rgb * (1.0 - ink_mask[..., None]) + c_ink * ink_mask[..., None]
 
     rgba = np.zeros((H, W, 4), dtype=np.float32)
     rgba[..., :3] = rgb
-    rgba[..., 3] = alpha * 0.96
+    rgba[..., 3] = alpha * 0.97
     save_rgba(rgba, TEX_POMI / "flame_tuft.png")
 
 
@@ -338,27 +353,25 @@ def gen_false_world_seam():
     seam_x += crinkle * 0.018
 
     dx = nx - seam_x[:, None]  # <0 left (False World), >0 right (True World)
-    # Variable brush-ink width along the rip
-    ink_half = 0.014 + 0.007 * np.sin(y_norm * 31.0)[:, None] + 0.004 * np.abs(crinkle)[:, None]
+    # Razor-crisp hand-torn black manga ink edge (1:1 uploaded_media_3 & 6 — NO wide green ribbon!)
+    ink_half = 0.018 + 0.008 * np.sin(y_norm * 31.0)[:, None] + 0.005 * np.abs(crinkle)[:, None]
 
-    # Pitch-black razor-sharp torn ink center
-    ink_mask = 1.0 - smoothstep(ink_half * 0.72, ink_half * 1.15, np.abs(dx))
-    # Soft pale-chartreuse / warm-rose spirit edge bleed on left side
-    left_glow = smoothstep(-0.22, -ink_half * 0.6, dx) * (1.0 - smoothstep(-ink_half * 0.5, 0.004, dx))
-    # Crisp fine icy-white cracked-glass highlight hugging right side of rip
-    right_glint = smoothstep(ink_half * 0.5, ink_half * 1.3, dx) * (1.0 - smoothstep(ink_half * 1.3, 0.085, dx))
+    # Pitch-black torn manga paper border
+    ink_mask = 1.0 - smoothstep(ink_half * 0.70, ink_half * 1.15, np.abs(dx))
+    # Subtle warm terracotta-paper hairline shadow just left of the rip
+    left_shadow = smoothstep(-0.14, -ink_half * 0.8, dx) * (1.0 - smoothstep(-ink_half * 0.7, 0.0, dx))
+    # Whisper-thin icy-white cracked glass glint hugging right edge of the rip
+    right_glint = smoothstep(ink_half * 0.6, ink_half * 1.3, dx) * (1.0 - smoothstep(ink_half * 1.3, 0.075, dx))
 
     rgba = np.zeros((H, W, 4), dtype=np.float32)
-    # Compose: left warm-lime bleed + right pale-ice glint + pitch-black crisp ink rip on top
-    col_left = np.array([0.82, 0.98, 0.56], dtype=np.float32)
-    col_right = np.array([0.84, 0.91, 0.98], dtype=np.float32)
+    col_left = np.array([0.62, 0.22, 0.18], dtype=np.float32)
+    col_right = np.array([0.86, 0.92, 0.98], dtype=np.float32)
     col_ink = np.array([0.04, 0.03, 0.05], dtype=np.float32)
 
-    a_left = left_glow * 0.32
-    a_right = right_glint * 0.48
-    a_ink = ink_mask * 0.96
+    a_left = left_shadow * 0.24
+    a_right = right_glint * 0.36
+    a_ink = ink_mask * 0.98
 
-    # Alpha composite cleanly
     rgb = col_left * a_left[..., None] + col_right * a_right[..., None]
     a_bg = np.clip(a_left + a_right, 0.0, 1.0)
     rgb = np.where(a_bg[..., None] > 1e-4, rgb / np.maximum(a_bg[..., None], 1e-4), 0.0)
@@ -388,8 +401,8 @@ def gen_false_world_left_frame():
     edge_bot = smoothstep(0.68, 1.0, v)
     wash = np.clip(0.10 + 0.34 * edge_left + 0.28 * edge_top + 0.24 * edge_bot, 0.0, 0.62)
     wash *= (0.82 + 0.32 * n)
-    # Fade softly before the right edge (seam sits around u=1.0 of left panel)
-    wash *= (1.0 - smoothstep(0.95, 1.0, u) * 0.25)
+    # Feather cleanly toward u=1.0 so NO straight vertical scissor line ever appears behind the wavy rip!
+    wash *= (1.0 - smoothstep(0.90, 1.0, u))
 
     c_warm = np.array([0.74, 0.25, 0.19], dtype=np.float32)   # dusk terracotta-crimson
     c_deep = np.array([0.42, 0.11, 0.10], dtype=np.float32)   # deep shadow rust-red

@@ -266,65 +266,63 @@ public final class SpiritBodyPlayerRenderer {
         pose.pushPose();
         model.head.translateAndRotate(pose);
 
-        // 10 缕错落排布于头顶、前额两侧与后脑的弯曲炎发（3 段立体折面，正侧面皆立体锋利！）
+        // 6 组宽幅三叉国漫手绘炎发冠层（根部下沉至 y=-0.34 覆盖方块头顶硬边，自然过渡为向上及斜后翻涌的炎发！）
         // {rx, ry, rz, yawDeg, height, width, sweepBack, phase}
-        float[][] tufts = {
-                { 0.00F, -0.45F, -0.02F,   0.0F, 0.56F, 0.23F, 0.24F, 0.0F},
-                {-0.14F, -0.44F, -0.08F, -28.0F, 0.48F, 0.20F, 0.19F, 1.1F},
-                { 0.14F, -0.44F, -0.08F,  28.0F, 0.48F, 0.20F, 0.19F, 2.2F},
-                {-0.22F, -0.38F,  0.04F, -62.0F, 0.46F, 0.20F, 0.26F, 0.7F},
-                { 0.22F, -0.38F,  0.04F,  62.0F, 0.46F, 0.20F, 0.26F, 3.1F},
-                {-0.12F, -0.43F,  0.14F, -18.0F, 0.54F, 0.22F, 0.36F, 1.8F},
-                { 0.12F, -0.43F,  0.14F,  18.0F, 0.54F, 0.22F, 0.36F, 4.0F},
-                { 0.00F, -0.38F,  0.22F,  90.0F, 0.58F, 0.24F, 0.40F, 2.6F},
-                {-0.18F, -0.26F,  0.22F, -45.0F, 0.40F, 0.18F, 0.32F, 5.1F},
-                { 0.18F, -0.26F,  0.22F,  45.0F, 0.40F, 0.18F, 0.32F, 0.4F},
+        float[][] crests = {
+                // 正前额主发冠（略偏右扫，打破 MC 方形额头顶线！）
+                { 0.00F, -0.34F, -0.22F,   6.0F, 0.54F, 0.62F, 0.28F, 0.0F},
+                // 头顶中央立体交叉主冠
+                { 0.00F, -0.36F,  0.00F, -18.0F, 0.64F, 0.66F, 0.36F, 1.3F},
+                { 0.00F, -0.36F,  0.02F,  72.0F, 0.60F, 0.60F, 0.34F, 2.4F},
+                // 左右鬓角向后扫掠的炎发侧翼
+                {-0.21F, -0.32F,  0.04F, -78.0F, 0.52F, 0.54F, 0.34F, 0.8F},
+                { 0.21F, -0.32F,  0.04F,  78.0F, 0.52F, 0.54F, 0.34F, 3.2F},
+                // 后脑浓密逆风火焰长鬃
+                { 0.00F, -0.30F,  0.22F,  12.0F, 0.60F, 0.64F, 0.44F, 4.1F},
         };
-        int crownCol = FastColor.ARGB32.color(246, 255, 255, 238);
-        for (float[] t : tufts) {
+        int crownCol = FastColor.ARGB32.color(250, 255, 255, 244);
+        for (float[] t : crests) {
             emitCurvedTuft(pose, vc,
                     t[0], t[1], t[2],
-                    t[3], t[4] * (0.94F + 0.10F * Mth.sin(time * 0.26F + t[7])),
-                    t[5], t[6] * (0.72F + 0.42F * wind),
+                    t[3], t[4] * (0.95F + 0.08F * Mth.sin(time * 0.24F + t[7])),
+                    t[5], t[6] * (0.76F + 0.38F * wind),
                     time, t[7], crownCol);
         }
         pose.popPose();
     }
 
     // =========================================================================
-    // Pass 3B: 双肩与双肘轻盈上扬炎丝（还原图 3/6 肩头与大臂边缘手绘火焰锯齿轮廓！）
+    // Pass 3B: 双肩与双肘雕塑感上扬炎浪（柔和包覆方肩棱角，还原图 3/6 火焰肩廓！）
     // =========================================================================
     private static void renderShoulderAndArmWisps(PoseStack pose, VertexConsumer vc,
                                                   PlayerModel<AbstractClientPlayer> model,
                                                   float time, float wind) {
-        int wispCol = FastColor.ARGB32.color(238, 244, 255, 212);
+        int wispCol = FastColor.ARGB32.color(240, 248, 255, 224);
 
         pose.pushPose();
         model.body.translateAndRotate(pose);
         float[][] shoulderWisps = {
-                {-0.27F, 0.04F,  0.04F, -52.0F, 0.44F, 0.18F, 0.24F, 0.6F},
-                { 0.27F, 0.04F,  0.04F,  52.0F, 0.44F, 0.18F, 0.24F, 2.5F},
-                {-0.23F, 0.18F,  0.12F, -32.0F, 0.42F, 0.19F, 0.32F, 1.4F},
-                { 0.23F, 0.18F,  0.12F,  32.0F, 0.42F, 0.19F, 0.32F, 3.8F},
-                {-0.10F, 0.14F,  0.14F, -14.0F, 0.40F, 0.18F, 0.34F, 4.9F},
-                { 0.10F, 0.14F,  0.14F,  14.0F, 0.40F, 0.18F, 0.34F, 2.0F},
+                {-0.27F, 0.14F,  0.02F, -64.0F, 0.44F, 0.38F, 0.26F, 0.6F},
+                { 0.27F, 0.14F,  0.02F,  64.0F, 0.44F, 0.38F, 0.26F, 2.5F},
+                {-0.20F, 0.22F,  0.14F, -24.0F, 0.46F, 0.42F, 0.34F, 1.4F},
+                { 0.20F, 0.22F,  0.14F,  24.0F, 0.46F, 0.42F, 0.34F, 3.8F},
         };
         for (float[] w : shoulderWisps) {
             emitCurvedTuft(pose, vc,
                     w[0], w[1], w[2],
-                    w[3], w[4], w[5], w[6] * (0.75F + 0.45F * wind),
+                    w[3], w[4], w[5], w[6] * (0.78F + 0.40F * wind),
                     time, w[7], wispCol);
         }
         pose.popPose();
 
-        // 双臂外肘轻巧小炎舌
+        // 双臂外肘轻巧火焰小冠
         for (int side = -1; side <= 1; side += 2) {
             pose.pushPose();
             if (side < 0) model.rightArm.translateAndRotate(pose);
             else model.leftArm.translateAndRotate(pose);
             emitCurvedTuft(pose, vc,
-                    side * 0.10F, 0.30F, 0.08F,
-                    side * 42.0F, 0.34F, 0.15F, 0.22F * (0.75F + 0.35F * wind),
+                    side * 0.10F, 0.34F, 0.08F,
+                    side * 48.0F, 0.34F, 0.28F, 0.22F * (0.75F + 0.35F * wind),
                     time, side < 0 ? 1.7F : 4.3F, wispCol);
             pose.popPose();
         }
