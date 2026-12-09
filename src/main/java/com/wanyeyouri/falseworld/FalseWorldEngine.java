@@ -74,6 +74,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -226,6 +227,7 @@ public final class FalseWorldEngine {
     private static final Map<UUID, FalseWorldSession> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> REENTRY_READY_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> INSTANT_PREFETCH_READY_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> RETREAT_READY_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> LAST_ACTION_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> PLAYER_DEATH_GEN = new ConcurrentHashMap<>();
     private static final List<DelayedRetreatPin> DELAYED_PINS = new ArrayList<>();
@@ -239,6 +241,7 @@ public final class FalseWorldEngine {
         SESSIONS.clear();
         REENTRY_READY_TICK.clear();
         INSTANT_PREFETCH_READY_TICK.clear();
+        RETREAT_READY_TICK.clear();
         LAST_ACTION_TICK.clear();
         PLAYER_DEATH_GEN.clear();
         DELAYED_PINS.clear();
@@ -248,6 +251,7 @@ public final class FalseWorldEngine {
     public static void resetCooldowns(UUID id) {
         REENTRY_READY_TICK.remove(id);
         INSTANT_PREFETCH_READY_TICK.remove(id);
+        RETREAT_READY_TICK.remove(id);
         LAST_ACTION_TICK.remove(id);
     }
 
@@ -350,10 +354,13 @@ public final class FalseWorldEngine {
             Vec3 look = sanitizeLook(sp, p.lx(), p.ly(), p.lz());
             PoMiBladeItem.handleVolleyAction(sp, p.targetEntityId(), eye, look);
         } else if (type == NirvanaActionPayload.ACTION_POMI_RETREAT) {
-            if (!isHoldingPoMiBlade(sp)) return;
+            if (!isHoldingPoMiBlade(sp) || !sp.isShiftKeyDown()) return;
             if (sp.getCooldowns().isOnCooldown(WanYeItems.poMiBlade())) return;
+            Integer retreatReady = RETREAT_READY_TICK.get(id);
+            if (retreatReady != null && now < retreatReady) return;
             int currentSid = getActiveSessionId(id);
             if (p.targetEntityId() != currentSid) return;
+            RETREAT_READY_TICK.put(id, now + 24);
             Vec3 eye = sp.getEyePosition();
             Vec3 look = sanitizeLook(sp, p.lx(), p.ly(), p.lz());
             executeRetreatVortex(sp, eye, look, currentSid > 0);
@@ -774,6 +781,16 @@ public final class FalseWorldEngine {
         Item item = event.getItemStack().getItem();
         if (isBlockedFalseWorldProjectileItem(item)) {
             event.setCanceled(true);
+        }
+    }
+
+    /** 拦截对着方块右键的烟花火箭/火焰弹等 Item.useOn 消耗（仅禁用物品侧 useOn，保留开门/拉杆等常规方块交互！）。 */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRightClickBlockInFalseWorld(PlayerInteractEvent.RightClickBlock event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp) || !SESSIONS.containsKey(sp.getUUID())) return;
+        Item item = event.getItemStack().getItem();
+        if (isBlockedFalseWorldProjectileItem(item)) {
+            event.setUseItem(TriState.FALSE);
         }
     }
 

@@ -1427,10 +1427,16 @@ public final class WanYeArtShot {
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
                             NirvanaActionPayload.ACTION_POMI_SLASH, sid,
                             eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                    Vec3 preRetreatPos = sp.position();
+                    sp.setShiftKeyDown(true);
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
                             NirvanaActionPayload.ACTION_POMI_RETREAT, sid,
                             eye.x, eye.y, eye.z, look.x, look.y, look.z));
-                    staleRejected = guardPig.isAlive() && guardPig.getHealth() >= guardPig.getMaxHealth() - 0.1F;
+                    sp.setShiftKeyDown(false);
+                    boolean retreatRejected = !sp.getCooldowns().isOnCooldown(WanYeItems.poMiBlade())
+                            && sp.position().distanceToSqr(preRetreatPos) < 0.01;
+                    staleRejected = retreatRejected
+                            && guardPig.isAlive() && guardPig.getHealth() >= guardPig.getMaxHealth() - 0.1F;
                     guardPig.discard();
                 }
 

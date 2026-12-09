@@ -138,7 +138,7 @@ public class PoMiBladeItem extends SwordItem {
     }
 
     private static boolean isPendingValidFor(ServerPlayer sp, PendingShortRelease pending) {
-        if (sp == null || !sp.isAlive() || sp.isSpectator() || sp.isUsingItem()) return false;
+        if (sp == null || !sp.isAlive() || sp.isSpectator()) return false;
         if (FalseWorldEngine.getActiveSessionId(sp.getUUID()) != pending.sessionId()) return false;
         if (!sp.serverLevel().dimension().equals(pending.dim())) return false;
         ItemStack current = sp.getItemInHand(pending.hand());
