@@ -1,7 +1,9 @@
 package com.wanyeyouri.item;
 
+import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
+import com.wanyeyouri.network.TriRealmSyncPayload;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.registry.WanYeParticles;
@@ -22,6 +24,9 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -36,6 +41,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 
 import java.util.HashSet;
 import java.util.List;
@@ -54,6 +65,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li><b>潜行 + 右键「显日」</b>：背后显化 12 秒大日领域。</li>
  * </ul>
  */
+@EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public class NirvanaBladeItem extends SwordItem {
     public static final float ATTACK_DAMAGE = 20.0F;
     public static final float ATTACK_SPEED = -2.75F;
@@ -66,6 +78,11 @@ public class NirvanaBladeItem extends SwordItem {
 
     /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），退出世界自动清理且兼容新存档 gameTime 归零。 */
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
+    private static final int MIRAGE_COOLDOWN = 5;
+    private static final int MIRAGE_RELEASE_WINDOW = 5;
+    private static final Map<UUID, Integer> MIRAGE_COOLDOWN_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> USE_START_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> SHORT_RELEASE_TICK = new ConcurrentHashMap<>();
     private static final String TAG_NO_TERRAIN = "wanyeyouri_no_terrain";
 
     public NirvanaBladeItem(Item.Properties properties) {
@@ -101,6 +118,33 @@ public class NirvanaBladeItem extends SwordItem {
     /** 退出世界/关服时清空服务端静态状态，杜绝旧存档时间戳污染新存档。 */
     public static void clearRuntimeState() {
         COMBO_STATE.clear();
+        MIRAGE_COOLDOWN_TICK.clear();
+        USE_START_TICK.clear();
+        SHORT_RELEASE_TICK.clear();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        UUID id = event.getEntity().getUUID();
+        COMBO_STATE.remove(id);
+        MIRAGE_COOLDOWN_TICK.remove(id);
+        USE_START_TICK.remove(id);
+        SHORT_RELEASE_TICK.remove(id);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAttackEntity(AttackEntityEvent event) {
+        if (isHoldingBladeInPastMode(event.getEntity())) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onBreakBlock(BlockEvent.BreakEvent event) {
+        if (isHoldingBladeInPastMode(event.getPlayer())) event.setCanceled(true);
+    }
+
+    private static boolean isHoldingBladeInPastMode(Player player) {
+        return player instanceof ServerPlayer sp && !heldBlade(sp).isEmpty()
+                && TemporalEchoEngine.isPastModeEnabled(sp.getUUID());
     }
 
     public static ItemAttributeModifiers createBladeAttributes() {
@@ -132,8 +176,12 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (player instanceof ServerPlayer sp && (!sp.isAlive() || sp.isSpectator())) {
+            return InteractionResultHolder.fail(stack);
+        }
         if (player.isShiftKeyDown()) {
             if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
+                if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) return InteractionResultHolder.fail(stack);
                 int duration = 240;
                 NirvanaDomainHandler.activateDomain(sp, duration);
                 if (isTerrainDamageEnabled(stack)) {
@@ -172,7 +220,12 @@ public class NirvanaBladeItem extends SwordItem {
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
 
+        if (player.isUsingItem()) return InteractionResultHolder.consume(stack);
         player.startUsingItem(hand);
+        if (player instanceof ServerPlayer sp && sp.isUsingItem()) {
+            USE_START_TICK.put(sp.getUUID(), sp.serverLevel().getServer().getTickCount());
+            SHORT_RELEASE_TICK.remove(sp.getUUID());
+        }
         if (!level.isClientSide) {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     WanYeSounds.SOLAR_CHARGE.get(), SoundSource.PLAYERS, 0.62F, 1.0F);
@@ -186,6 +239,7 @@ public class NirvanaBladeItem extends SwordItem {
         if (level.isClientSide) {
             return;
         }
+        if (entity instanceof ServerPlayer sp && TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) return;
         // 蓄力过程纯火焰燃烧呼吸，无叮当提示音
         if (used > 8 && used % 12 == 0) {
             level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
@@ -217,51 +271,75 @@ public class NirvanaBladeItem extends SwordItem {
 
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
-        if (!(entity instanceof Player player)) {
-            return;
-        }
-        int used = getUseDuration(stack, entity) - timeLeft;
-        if (used < MIN_BEAM_TICKS) {
-            if (level.isClientSide) {
+        if (level.isClientSide) {
+            if (entity instanceof Player && getUseDuration(stack, entity) - timeLeft < MIN_BEAM_TICKS) {
                 WanYeNetworking.triggerClientMirageStrike();
             }
             return;
         }
+        if (!(entity instanceof ServerPlayer sp)) return;
+        UUID id = sp.getUUID();
+        Integer started = USE_START_TICK.remove(id);
+        SHORT_RELEASE_TICK.remove(id);
+        if (started == null || !sp.isAlive() || sp.isSpectator() || heldBlade(sp).isEmpty()) return;
 
-        if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
-            boolean terrain = isTerrainDamageEnabled(stack);
-            if (used >= SUPER_CHARGE_TICKS) {
-                fireSuperOverchargeBeam(sLevel, sp, terrain);
-                if (!sp.isCreative()) {
-                    sp.getCooldowns().addCooldown(this, 85);
-                }
-            } else {
-                float power = Mth.clamp((float) used / (float) FULL_CHARGE_TICKS, 0.50F, 1.15F);
-                fireSolarBeam(sLevel, sp, power, terrain);
-                if (!sp.isCreative()) {
-                    sp.getCooldowns().addCooldown(this, 45);
-                }
-            }
+        ServerLevel serverLevel = sp.serverLevel();
+        int now = serverLevel.getServer().getTickCount();
+        int used = now - started;
+        if (used < MIN_BEAM_TICKS) {
+            // The client sends its Mirage target after the vanilla release packet.
+            SHORT_RELEASE_TICK.put(id, now);
+            return;
         }
+        if (TemporalEchoEngine.isPastModeEnabled(id)) return;
+
+        boolean terrain = isTerrainDamageEnabled(stack);
+        if (used >= SUPER_CHARGE_TICKS) {
+            fireSuperOverchargeBeam(serverLevel, sp, terrain);
+            if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 85);
+        } else {
+            float power = Mth.clamp((float) used / FULL_CHARGE_TICKS, 0.50F, 1.15F);
+            fireSolarBeam(serverLevel, sp, power, terrain);
+            if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 45);
+        }
+    }
+
+    @Override
+    public void onStopUsing(ItemStack stack, LivingEntity entity, int remainingTicks) {
+        if (entity instanceof ServerPlayer sp) USE_START_TICK.remove(sp.getUUID());
     }
 
     /** 处理客户端发来的左键空挥重斩 / 万业蜃楼 / V 地形 / G 斩过去 / N 三界同观 / 点击秒传指令。 */
     public static void handleActionPacket(ServerPlayer sp, NirvanaActionPayload p) {
+        if (!sp.isAlive() || sp.isSpectator() || !p.hasFiniteVectors()) return;
+        ItemStack blade = heldBlade(sp);
+        UUID id = sp.getUUID();
         if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE) {
+            if (blade.isEmpty() && !TemporalEchoEngine.isPastModeEnabled(id)) return;
             boolean pastOn = TemporalEchoEngine.togglePastMode(sp);
+            if (pastOn) {
+                NirvanaDomainHandler.deactivateDomain(sp);
+                SHORT_RELEASE_TICK.remove(id);
+                if (sp.getUseItem().is(WanYeItems.blade())) sp.stopUsingItem();
+            }
             notifyPastModeSwitch(sp, pastOn);
             return;
         }
         if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_TRIREALM) {
+            if (blade.isEmpty() && !TriRealmEngine.isActive(sp)) return;
             TriRealmEngine.toggle(sp);
             return;
         }
         if (p.actionType() == NirvanaActionPayload.ACTION_TRIREALM_LEAP) {
-            TriRealmEngine.leapToRealm(sp, (byte) p.targetEntityId());
+            int realm = p.targetEntityId();
+            if (!blade.isEmpty() && TriRealmEngine.isActive(sp)
+                    && (realm == TriRealmSyncPayload.REALM_NETHER || realm == TriRealmSyncPayload.REALM_OVERWORLD
+                    || realm == TriRealmSyncPayload.REALM_END)) {
+                TriRealmEngine.leapToRealm(sp, (byte) realm);
+            }
             return;
         }
 
-        ItemStack blade = heldBlade(sp);
         if (blade.isEmpty()) {
             return;
         }
@@ -280,15 +358,30 @@ public class NirvanaBladeItem extends SwordItem {
         }
 
         Vec3 eye = sp.getEyePosition();
-        Vec3 look = new Vec3(p.lx(), p.ly(), p.lz());
-        look = look.lengthSqr() < 1e-4 ? sp.getLookAngle().normalize() : look.normalize();
+        Vec3 look = new Vec3(p.lx(), p.ly(), p.lz()).normalize();
+        if (!isUsableDirection(look)) look = sp.getLookAngle().normalize();
+        if (!isFinite(eye) || !isUsableDirection(look)) return;
         boolean terrain = isTerrainDamageEnabled(blade);
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
             performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain, p.targetEchoUuid());
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
+            int now = level.getServer().getTickCount();
+            Integer released = SHORT_RELEASE_TICK.remove(id);
+            if (released == null || now - released > MIRAGE_RELEASE_WINDOW || sp.isUsingItem()) return;
+            Integer lastCast = MIRAGE_COOLDOWN_TICK.get(id);
+            if (lastCast != null && now - lastCast < MIRAGE_COOLDOWN) return;
+            MIRAGE_COOLDOWN_TICK.put(id, now);
             performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain, p.targetEchoUuid());
         }
+    }
+
+    private static boolean isUsableDirection(Vec3 look) {
+        return isFinite(look) && look.lengthSqr() > 0.0;
+    }
+
+    private static boolean isFinite(Vec3 v) {
+        return Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
     }
 
     private static void notifyPastModeSwitch(ServerPlayer sp, boolean pastOn) {
@@ -326,9 +419,12 @@ public class NirvanaBladeItem extends SwordItem {
         boolean isPrimary = level == player.serverLevel();
         Entity target = null;
         if (hintId >= 0 && isPrimary) {
-            Entity found = level.getEntity(hintId);
-            if (found != null && found != player && found.isAlive() && found.distanceToSqr(player) <= 120.0 * 120.0) {
-                target = NirvanaCausalEngine.resolveRoot(found);
+            Entity found = NirvanaCausalEngine.resolveRoot(level.getEntity(hintId));
+            if (isMirageTarget(found, player)) {
+                Vec3 to = found.getBoundingBox().getCenter().subtract(eye);
+                if (to.lengthSqr() <= 120.0 * 120.0 && to.normalize().dot(look) >= Math.cos(Math.toRadians(20.0))) {
+                    target = found;
+                }
             }
         }
         if (target == null) {
@@ -363,7 +459,7 @@ public class NirvanaBladeItem extends SwordItem {
             Vec3 p = riftPos.lerp(exitPos.add(pierceDir.scale(14.0)), s / 18.0);
             AABB box = new AABB(p.x - 2.6, p.y - 2.6, p.z - 2.6, p.x + 2.6, p.y + 2.6, p.z + 2.6);
             for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, box,
-                    e -> e != player && e.isAlive())) {
+                    e -> isMirageTarget(e, player))) {
                 NirvanaCausalEngine.executeMirageDecapitation(level, player, other);
             }
         }
@@ -389,6 +485,7 @@ public class NirvanaBladeItem extends SwordItem {
     private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
+        if (!isFinite(eye) || !isUsableDirection(look)) return;
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
@@ -427,6 +524,7 @@ public class NirvanaBladeItem extends SwordItem {
     private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player, boolean terrain) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
+        if (!isFinite(eye) || !isUsableDirection(look)) return;
         Vec3 right = new Vec3(-look.z, 0.0, look.x);
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
 
@@ -464,17 +562,21 @@ public class NirvanaBladeItem extends SwordItem {
         double fz = verticalMode ? 1.0 : look.z / Math.max(1e-5, hLen);
         double rx = -fz, rz = fx;
 
+        int yCutMin = NirvanaTerrainSculptor.horizonMinY(level, feet, look);
+        int yCutMax = NirvanaTerrainSculptor.horizonMaxY(level, feet, look);
+        if (yCutMin > yCutMax) return;
         double bound = Math.min(maxDist, 260.0);
         AABB bigBox = new AABB(
-                feet.x - bound, level.getMinBuildHeight(), feet.z - bound,
-                feet.x + bound, level.getMaxBuildHeight(), feet.z + bound);
+                feet.x - bound, yCutMin, feet.z - bound,
+                feet.x + bound, yCutMax + 1.0, feet.z + bound);
         for (Entity e : level.getEntities(caster, bigBox, ent -> ent != caster && ent.isAlive())) {
             if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
             double vx = e.getX() - feet.x;
             double vz = e.getZ() - feet.z;
             boolean inside;
             if (verticalMode) {
-                inside = Math.hypot(vx, vz) <= 58.0;
+                inside = e.getY() >= yCutMin && e.getY() < yCutMax + 1.0
+                        && Math.hypot(vx, vz) <= NirvanaTerrainSculptor.VERTICAL_HORIZON_RADIUS;
             } else {
                 double along = vx * fx + vz * fz;
                 double lat = Math.abs(vx * rx + vz * rz);
@@ -483,7 +585,7 @@ public class NirvanaBladeItem extends SwordItem {
             if (!inside) continue;
             if (e instanceof LivingEntity living) {
                 NirvanaCausalEngine.executeMirageDecapitation(level, caster, living);
-            } else if (e instanceof net.minecraft.world.entity.item.ItemEntity
+            } else if (e instanceof ItemEntity
                     || e instanceof net.minecraft.world.entity.item.FallingBlockEntity) {
                 e.discard();
             }
@@ -501,8 +603,7 @@ public class NirvanaBladeItem extends SwordItem {
             AABB box = new AABB(p.x - radius, p.y - radius, p.z - radius, p.x + radius, p.y + radius, p.z + radius);
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
                     ent -> ent != player && ent.isAlive())) {
-                if (hitSet.add(target)) {
-                    NirvanaCausalEngine.dealCausalStrike(level, player, target, dmg);
+                if (hitSet.add(target) && NirvanaCausalEngine.tryDealCausalStrike(level, player, target, dmg)) {
                     Vec3 kb = look.scale(kbScale).add(0.0, 0.9, 0.0);
                     target.push(kb.x, kb.y, kb.z);
                     target.hurtMarked = true;
@@ -521,7 +622,6 @@ public class NirvanaBladeItem extends SwordItem {
             // 斩过去模式下绝不直接伤害现世生灵，避免“连着现在一起砍死”！
             return false;
         }
-        target.igniteForSeconds(8);
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
             NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 32.0F);
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
@@ -553,6 +653,7 @@ public class NirvanaBladeItem extends SwordItem {
      */
     private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look,
                                                float scale, boolean terrain, java.util.UUID targetEchoUuid) {
+        if (!isFinite(eye) || !isUsableDirection(look)) return;
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
         long delta = now - st[1];
@@ -607,8 +708,7 @@ public class NirvanaBladeItem extends SwordItem {
             AABB box = new AABB(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
                     ent -> ent != sp && ent.isAlive())) {
-                if (hitSet.add(e)) {
-                    NirvanaCausalEngine.dealCausalStrike(level, sp, e, combo == 2 ? 96.0F : 68.0F);
+                if (hitSet.add(e) && NirvanaCausalEngine.tryDealCausalStrike(level, sp, e, combo == 2 ? 96.0F : 68.0F)) {
                     Vec3 kb = look.scale(1.45).add(0, combo == 1 ? 0.72 : 0.42, 0);
                     e.push(kb.x, kb.y, kb.z);
                     e.hurtMarked = true;
@@ -621,12 +721,13 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     private static Entity findFallbackRayTarget(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
-        AABB search = player.getBoundingBox().inflate(range);
+        AABB search = new AABB(eye.x - range, eye.y - range, eye.z - range,
+                eye.x + range, eye.y + range, eye.z + range);
         Entity best = null;
         double bestScore = Double.MAX_VALUE;
         double minDot = Math.cos(Math.toRadians(13.5));
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, search,
-                ent -> ent != player && ent.isAlive())) {
+                ent -> isMirageTarget(ent, player))) {
             Vec3 to = e.getBoundingBox().getCenter().subtract(eye);
             double dist = to.length();
             if (dist < 1.2 || dist > range) continue;
@@ -639,6 +740,12 @@ public class NirvanaBladeItem extends SwordItem {
             }
         }
         return best;
+    }
+
+    private static boolean isMirageTarget(Entity target, ServerPlayer player) {
+        return target != null && target != player && target.isAlive()
+                && !(target instanceof ArmorStand || target instanceof ItemFrame || target instanceof ItemEntity)
+                && !(target instanceof Player p && (p.isCreative() || p.isSpectator()));
     }
 
     @Override

@@ -3,6 +3,7 @@
   "ambientocclusion": false,
   "display": {},
   "textures": {
+    "bark": "wanyeyouri:item/blade/bark",
     "core": "wanyeyouri:item/blade/core",
     "traced": "wanyeyouri:item/blade/traced_column",
     "traced_side": "wanyeyouri:item/blade/traced_side"

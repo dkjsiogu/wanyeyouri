@@ -67,6 +67,11 @@ public record NirvanaActionPayload(
         return new NirvanaActionPayload(type, tid, ex, ey, ez, lx, ly, lz, echoId);
     }
 
+    public boolean hasFiniteVectors() {
+        return Double.isFinite(ex) && Double.isFinite(ey) && Double.isFinite(ez)
+                && Double.isFinite(lx) && Double.isFinite(ly) && Double.isFinite(lz);
+    }
+
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;

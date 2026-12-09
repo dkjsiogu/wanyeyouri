@@ -12,6 +12,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -71,6 +72,8 @@ public final class WanYeCommands {
                         .then(Commands.literal("reset").executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();
                             CausalLawEngine.resetPlayer(sp.getUUID());
+                            CausalExistenceSavedData.get(ctx.getSource().getServer()).removeTimer(sp.getUUID());
+                            if (sp.isSpectator() && !sp.isCreative()) sp.setGameMode(GameType.SURVIVAL);
                             ctx.getSource().sendSuccess(() -> Component.literal("因果律计时已重置。").withStyle(ChatFormatting.GRAY), true);
                             return 1;
                         }))

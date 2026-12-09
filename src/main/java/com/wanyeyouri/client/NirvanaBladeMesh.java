@@ -4,11 +4,15 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wanyeyouri.WanYeYouRi;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /**
@@ -16,7 +20,7 @@ import org.joml.Vector4f;
  *
  * <p>在 v2.0 精准还原拓扑的基础上，全面强化国漫厚涂的浓郁色气与双活体动态：</p>
  * <ul>
- *   <li><b>活体动枝</b>：纯白捧日枯枝笼、冲天白锋、外侧分杈、刃身燃烧侧枝与护手黑枝均带逐根独立的火焰波浪摇曳与热浪吞吐伸缩；</li>
+ *   <li><b>活体动枝</b>：纯白捧日枯枝笼、冲天白锋、外侧分杈与刃身燃烧侧枝随热浪摇曳；</li>
  *   <li><b>流火木心</b>：主干外覆实时向上滚动 UV 的「涅槃沸焰流光膜」，火焰沿木纹源源不断向上涌动；</li>
  *   <li><b>浓烈厚涂色气</b>：高饱和洋红/绯红刃身侧气焰晕 + 护手妖异血光雾 + 纯白枝笼外缘滚烫金橙热浪包裹 + 深邃血朱红日腔；</li>
  *   <li><b>万业之【日】神徽</b>：悬空 360° 球形自转浓金飞白螺旋【日】（带细微苍白雷脉）+ 反向缓转日冕火环；</li>
@@ -27,6 +31,7 @@ public final class NirvanaBladeMesh {
     public static final float SUN_CX = 0.0F;
     public static final float SUN_CY = 38.6F;
     public static final float SUN_CZ = 0.0F;
+    private static final float SUN_LAYER_DEPTH = 0.004F * 16.0F;
 
     private static final ResourceLocation TEX_TRUNK = tex("blade_trunk_molten.png");
     private static final ResourceLocation TEX_FLOW = tex("molten_flow_overlay.png");
@@ -48,23 +53,27 @@ public final class NirvanaBladeMesh {
     /** 渲染整把「万业有日涅槃无枝」（ticks 为连续时间，charge ∈ [0, 1] 为蓄力强度）。 */
     public static void render(PoseStack pose, MultiBufferSource buffer, float ticks, float charge) {
         pose.pushPose();
-        pose.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
-        Matrix4f m = pose.last().pose();
+        try {
+            pose.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
+            renderLayers(pose.last().pose(), buffer, ticks, charge);
+        } finally {
+            pose.popPose();
+        }
+    }
 
+    private static void renderLayers(Matrix4f m, MultiBufferSource buffer, float ticks, float charge) {
         // ------------------------------------------------------------------
         // Pass 1：不透明 3D 实体主体（写深度，绝对立体无穿帮）
         // ------------------------------------------------------------------
         VertexConsumer trunkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_TRUNK));
-        renderMainTrunk(trunkVc, m, false);
+        StaticGeometry.TRUNK.draw(trunkVc, m);
         renderTrunkSideBranches(trunkVc, m, ticks, charge);
 
         VertexConsumer outlineVc = buffer.getBuffer(BladeRenderTypes.outlineUnlit(TEX_OUTLINE));
-        renderMainTrunk(outlineVc, m, true);
+        StaticGeometry.OUTLINE.draw(outlineVc, m);
 
         VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
-        renderHangingRoots(barkVc, m, ticks);
-        renderGuardBranches(barkVc, m, ticks, charge);
-        renderClimbingCharBranches(barkVc, m);
+        StaticGeometry.BARK.draw(barkVc, m);
 
         VertexConsumer whiteVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_WHITE_BRANCH));
         renderWhiteBranchCage(whiteVc, m, ticks, charge);
@@ -110,8 +119,100 @@ public final class NirvanaBladeMesh {
 
         VertexConsumer sparkVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("sparks_and_veins", TEX_SOFT_GLOW));
         renderSparksAndVeinDots(sparkVc, m, ticks, charge);
+    }
 
-        pose.popPose();
+    /** Model-space mesh data is generated once, on the first blade draw. */
+    private static final class StaticGeometry {
+        private static final CachedMesh TRUNK = buildTrunk(false);
+        private static final CachedMesh OUTLINE = buildTrunk(true);
+        private static final CachedMesh BARK = buildBark();
+
+        private static CachedMesh buildTrunk(boolean outline) {
+            MeshBuilder builder = new MeshBuilder();
+            renderMainTrunk(builder, new Matrix4f(), outline);
+            return builder.build();
+        }
+
+        private static CachedMesh buildBark() {
+            MeshBuilder builder = new MeshBuilder();
+            Matrix4f identity = new Matrix4f();
+            renderHangingRoots(builder, identity);
+            renderGuardBranches(builder, identity);
+            renderClimbingCharBranches(builder, identity);
+            return builder.build();
+        }
+    }
+
+    private static final class CachedMesh {
+        private static final int STRIDE = 8; // position, UV, normal
+        private final float[] vertices;
+        private final int[] colors;
+
+        private CachedMesh(float[] vertices, int[] colors) {
+            this.vertices = vertices;
+            this.colors = colors;
+        }
+
+        private void draw(VertexConsumer consumer, Matrix4f matrix) {
+            Vector3f position = new Vector3f();
+            for (int i = 0, offset = 0; i < colors.length; i++, offset += STRIDE) {
+                matrix.transformPosition(vertices[offset], vertices[offset + 1], vertices[offset + 2], position);
+                consumer.addVertex(position.x, position.y, position.z)
+                        .setColor(colors[i])
+                        .setUv(vertices[offset + 3], vertices[offset + 4])
+                        .setOverlay(0)
+                        .setLight(LightTexture.FULL_BRIGHT)
+                        .setNormal(vertices[offset + 5], vertices[offset + 6], vertices[offset + 7]);
+            }
+        }
+    }
+
+    private static final class MeshBuilder implements VertexConsumer {
+        private final FloatArrayList vertices = new FloatArrayList();
+        private final IntArrayList colors = new IntArrayList();
+
+        private CachedMesh build() {
+            return new CachedMesh(vertices.toFloatArray(), colors.toIntArray());
+        }
+
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            vertices.add(x);
+            vertices.add(y);
+            vertices.add(z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int r, int g, int b, int a) {
+            colors.add(FastColor.ARGB32.color(a, r, g, b));
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            vertices.add(u);
+            vertices.add(v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(float x, float y, float z) {
+            vertices.add(x);
+            vertices.add(y);
+            vertices.add(z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            return this;
+        }
     }
 
     // =========================================================================
@@ -349,20 +450,19 @@ public final class NirvanaBladeMesh {
     }
 
     // =========================================================================
-    // 3. 垂落活体枯根须
+    // 3. 垂落枯根须
     // =========================================================================
-    private static void renderHangingRoots(VertexConsumer vc, Matrix4f m, float ticks) {
+    private static void renderHangingRoots(VertexConsumer vc, Matrix4f m) {
         float[][] roots = {
-                {-0.45F,  0.22F, -1.85F,  0.65F, 4.6F, 0.0F},
-                { 0.48F, -0.18F,  1.90F, -0.55F, 5.0F, 1.3F},
-                {-0.18F, -0.42F, -0.95F, -1.55F, 5.4F, 2.6F},
-                { 0.22F,  0.40F,  1.00F,  1.45F, 4.3F, 3.9F},
-                { 0.02F,  0.05F, -0.35F,  0.25F, 5.7F, 5.1F},
-                {-0.52F, -0.12F, -2.35F, -0.30F, 3.8F, 0.8F},
-                { 0.50F,  0.15F,  2.25F,  0.45F, 4.0F, 4.2F},
+                {-0.45F,  0.22F, -1.85F,  0.65F, 4.6F},
+                { 0.48F, -0.18F,  1.90F, -0.55F, 5.0F},
+                {-0.18F, -0.42F, -0.95F, -1.55F, 5.4F},
+                { 0.22F,  0.40F,  1.00F,  1.45F, 4.3F},
+                { 0.02F,  0.05F, -0.35F,  0.25F, 5.7F},
+                {-0.52F, -0.12F, -2.35F, -0.30F, 3.8F},
+                { 0.50F,  0.15F,  2.25F,  0.45F, 4.0F},
         };
-        for (int i = 0; i < roots.length; i++) {
-            float[] r = roots[i];
+        for (float[] r : roots) {
             float y0 = -6.05F;
             float[][] pts = {
                     {r[0], y0, r[1]},
@@ -370,15 +470,14 @@ public final class NirvanaBladeMesh {
                     {r[0] + r[2] * 0.82F, y0 - r[4] * 0.74F, r[1] + r[3] * 0.78F},
                     {r[0] + r[2] * 0.65F, y0 - r[4], r[1] + r[3] * 0.62F},
             };
-            swayBranch(pts, ticks, 0.22F, 0.16F, 0.12F, r[5], 0.0F);
             emitSolidTube(vc, m, pts, new float[]{0.28F, 0.17F, 0.10F, 0.04F}, 6, 4, 210, 195, 200, 0.65F);
         }
     }
 
     // =========================================================================
-    // 4. 护手「水墨狂草」活体焦黑枯枝爆（末梢随风火微微诡谲呼吸！）
+    // 4. 护手「水墨狂草」焦黑枯枝
     // =========================================================================
-    private static void renderGuardBranches(VertexConsumer vc, Matrix4f m, float ticks, float charge) {
+    private static void renderGuardBranches(VertexConsumer vc, Matrix4f m) {
         float[][] mainGuard = {
                 {  0.0F, 4.4F, 7.8F, 5.6F, 0.54F, 1.2F},
                 {180.0F, 4.7F, 8.2F, 6.0F, 0.56F, 1.3F},
@@ -393,8 +492,6 @@ public final class NirvanaBladeMesh {
                 {255.0F, 4.7F, 4.6F, 5.4F, 0.38F, 0.9F},
                 {288.0F, 4.3F, 4.1F, 4.2F, 0.36F, 0.8F},
         };
-        float dyn = 1.0F + 0.8F * charge;
-
         for (int i = 0; i < mainGuard.length; i++) {
             float[] g = mainGuard[i];
             float ang = (float) Math.toRadians(g[0]);
@@ -409,7 +506,6 @@ public final class NirvanaBladeMesh {
                     {dx * (0.9F + len * 0.74F) - px * jitter * 0.35F, y0 + rise * 0.62F, dz * (0.9F + len * 0.74F) - pz * jitter * 0.35F},
                     {dx * (0.9F + len * 0.98F) + px * jitter * 0.55F, y0 + rise * 1.06F + curl * 0.75F, dz * (0.9F + len * 0.98F) + pz * jitter * 0.55F},
             };
-            swayBranch(pts, ticks, 0.26F * dyn, 0.20F * dyn, 0.14F, i * 1.17F, 0.18F * dyn);
             float[] rad = {r0, r0 * 0.64F, r0 * 0.28F, 0.028F};
             emitSolidTube(vc, m, pts, rad, 7, 4, 210, 195, 200, 0.65F);
 
@@ -425,7 +521,6 @@ public final class NirvanaBladeMesh {
                         {anchor[0] + fdx * flen * 0.55F, anchor[1] + frise * 0.42F, anchor[2] + fdz * flen * 0.55F},
                         {anchor[0] + fdx * flen, anchor[1] + frise, anchor[2] + fdz * flen},
                 };
-                swayBranch(sub, ticks, 0.22F * dyn, 0.18F * dyn, 0.18F, i * 1.9F + f * 2.1F, 0.15F);
                 float fr = r0 * (f == 0 ? 0.46F : 0.28F);
                 emitSolidTube(vc, m, sub, new float[]{fr, fr * 0.46F, 0.022F}, 5, 3, 205, 190, 195, 0.65F);
 
@@ -435,7 +530,6 @@ public final class NirvanaBladeMesh {
                             a2,
                             {a2[0] + (fdx * 0.38F - px * sideSign * 0.52F) * flen * 0.55F, a2[1] + frise * 0.58F, a2[2] + (fdz * 0.38F - pz * sideSign * 0.52F) * flen * 0.55F},
                     };
-                    swayBranch(sub2, ticks, 0.20F * dyn, 0.15F * dyn, 0.22F, i * 2.7F, 0.12F);
                     emitSolidTube(vc, m, sub2, new float[]{fr * 0.44F, 0.018F}, 4, 2, 200, 185, 190, 0.65F);
                 }
             }
@@ -670,10 +764,12 @@ public final class NirvanaBladeMesh {
         float[] upAxis = {0.0F, 1.0F, 0.0F};
 
         // 日腔炽橙热核微芒
-        emitOrientedGlow(vc, m, SUN_CX, SUN_CY, SUN_CZ, right, upAxis, 11.5F * pulse, 13.5F * pulse, 255, 86, 12, (int) (88 + 48 * charge));
+        emitOrientedGlow(vc, m, SUN_CX, SUN_CY, SUN_CZ, right, cam[1], 11.5F * pulse, 13.5F * pulse,
+                255, 86, 12, (int) (88 + 48 * charge));
 
         // 冠顶微弱暖金高光（克制 alpha，避免与白天蓝天叠加漂白！）
-        emitOrientedGlow(vc, m, 0.0F, 50.4F, 0.0F, right, upAxis, 12.2F * pulse, 14.8F * pulse, 255, 174, 18, (int) (68 + 42 * charge));
+        emitOrientedGlow(vc, m, 0.0F, 50.4F, 0.0F, right, cam[1], 12.2F * pulse, 14.8F * pulse,
+                255, 174, 18, (int) (68 + 42 * charge));
 
         // 刃身与护手霓虹绯红加性微光
         emitOrientedGlow(vc, m, 0.0F, 16.5F, 0.0F, right, upAxis, 9.8F * pulse, 19.5F, 255, 14, 72, (int) (64 + 34 * charge));
@@ -691,11 +787,17 @@ public final class NirvanaBladeMesh {
         float[][] cam = cameraBasisInModelSpace(m);
         float[] cr = cam[0];
         float[] cu = cam[1];
+        float[] normal = normalize3(cross(cr, cu));
+        float dx = normal[0] * SUN_LAYER_DEPTH;
+        float dy = normal[1] * SUN_LAYER_DEPTH;
+        float dz = normal[2] * SUN_LAYER_DEPTH;
 
+        // Keep the crown glow at the center plane with the corona behind it and the core in front.
         // 外层淡淡反向缓慢旋转的日冕残影（增加神圣流动感，不糊主螺旋！）
-        emitRotatedSunQuad(vc, m, cr, cu, radius * 1.12F, -spinRad * 0.45F, 255, 130, 32, 95);
+        emitRotatedSunQuad(vc, new Matrix4f(m).translate(-dx, -dy, -dz), cr, cu,
+                radius * 1.12F, -spinRad * 0.45F, 255, 130, 32, 95);
         // 核心清晰锐利的万业飞白金色螺旋【日】
-        emitRotatedSunQuad(vc, m, cr, cu, radius, spinRad, 255, 255, 255, 255);
+        emitRotatedSunQuad(vc, new Matrix4f(m).translate(dx, dy, dz), cr, cu, radius, spinRad, 255, 255, 255, 255);
     }
 
     private static void emitRotatedSunQuad(VertexConsumer vc, Matrix4f m, float[] cr, float[] cu,

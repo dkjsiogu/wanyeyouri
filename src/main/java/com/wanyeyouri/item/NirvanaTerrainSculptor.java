@@ -22,10 +22,15 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
@@ -39,43 +44,63 @@ import java.util.List;
  *   <li><b>右键普通蓄力「日炎」</b>：112 格（7 区块）× 半径 6.4~13.5 格（宽达 27 格）烈焰巨峡；</li>
  *   <li><b>右键超级大蓄「涤空」</b>：直写 {@link LevelChunkSection} + 单包 {@link ClientboundLevelChunkWithLightPacket} 同步 +
  *       按视距纵深（最远 304 格 / 19 区块）× 112° 全屏视场扇面（底穿基岩至虚空、顶清至世界最高处），
- *       分帧每 tick 清空 18 个区块（&lt; 6ms 丝滑不卡服），面向方向一眼望去彻底无物！</li>
+ *       同一服务器每 tick 最多处理 14 个涤空区块。</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public final class NirvanaTerrainSculptor {
     private static final int FAST_AIR_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     private static final EnumSet<Heightmap.Types> ALL_HEIGHTMAPS = EnumSet.allOf(Heightmap.Types.class);
+    private static final int MAX_ACTIVE_JOBS = 18;
+    private static final int HORIZON_CHUNKS_PER_TICK = 14;
+    private static final String VISUAL_DEBRIS = "wanyeyouri_visual_debris";
+    static final double VERTICAL_HORIZON_RADIUS = 56.0;
 
     private interface CarveJob {
         boolean step();
     }
 
     private static final List<CarveJob> ACTIVE_JOBS = new ArrayList<>();
+    private static final Deque<CarveJob> HORIZON_JOBS = new ArrayDeque<>();
 
     private NirvanaTerrainSculptor() {
     }
 
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        if (ACTIVE_JOBS.isEmpty()) return;
         Iterator<CarveJob> it = ACTIVE_JOBS.iterator();
         while (it.hasNext()) {
             if (it.next().step()) {
                 it.remove();
             }
         }
+        stepHorizonJobs(HORIZON_CHUNKS_PER_TICK);
+    }
+
+    private static void stepHorizonJobs(int budget) {
+        for (int i = 0; i < budget && !HORIZON_JOBS.isEmpty(); i++) {
+            CarveJob job = HORIZON_JOBS.removeFirst();
+            if (!job.step()) HORIZON_JOBS.addLast(job);
+        }
+    }
+
+    private static boolean queueFull() {
+        return ACTIVE_JOBS.size() + HORIZON_JOBS.size() >= MAX_ACTIVE_JOBS;
     }
 
     /** 退出世界/关服时清空队列，防止残留跨世界引用。 */
     public static void clearAll() {
         ACTIVE_JOBS.clear();
+        HORIZON_JOBS.clear();
     }
 
     /** 供审图或测试立即推进完当前所有地形雕刻队列。 */
     public static void flushAllNow() {
         while (!ACTIVE_JOBS.isEmpty()) {
             ACTIVE_JOBS.removeIf(CarveJob::step);
+        }
+        while (!HORIZON_JOBS.isEmpty()) {
+            stepHorizonJobs(HORIZON_CHUNKS_PER_TICK);
         }
     }
 
@@ -85,6 +110,7 @@ public final class NirvanaTerrainSculptor {
     }
 
     public static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tiltDeg, boolean destroyAll) {
+        if (queueFull()) return;
         Vec3 fwd = look.normalize();
         Vec3 worldUp = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
         Vec3 right0 = worldUp.cross(fwd).normalize();
@@ -205,12 +231,22 @@ public final class NirvanaTerrainSculptor {
     private record ChunkTarget(int cx, int cz, double sortDist) {
     }
 
+    static int horizonMinY(ServerLevel level, Vec3 feet, Vec3 look) {
+        int bottom = level.getMinBuildHeight();
+        return look.y >= 0.78 ? Math.max(bottom, Mth.floor(feet.y + 4.0)) : bottom;
+    }
+
+    static int horizonMaxY(ServerLevel level, Vec3 feet, Vec3 look) {
+        int top = level.getMaxBuildHeight() - 1;
+        return look.y <= -0.78 ? Math.min(top, Mth.floor(feet.y - 3.0)) : top;
+    }
+
     /**
      * 超级大蓄「涤空」：自动匹配服务器当前渲染视距（最远 304 格 / 19 区块），
      * 沿面向方向展开 112° 宽屏全视场扇面（覆盖 16:9 屏幕左右尽头），
      * 自脚前 6.5 格起直穿基岩至世界顶棚彻底蒸发一切地形与水体；
      * 采用 {@link LevelChunkSection} 区块直写 + 单包 {@link ClientboundLevelChunkWithLightPacket} 同步，
-     * 每 tick 推进 18 个区块，数百万方块 0.6~1.0 秒波浪清空且不卡服！
+     * 所有涤空任务轮流使用每 tick 的区块额度。
      */
     public static double carveHorizonAnnihilation(ServerLevel level, Vec3 playerFeet, Vec3 lookDir) {
         Vec3 look = lookDir.normalize();
@@ -218,9 +254,9 @@ public final class NirvanaTerrainSculptor {
                 ? Math.max(12, level.getServer().getPlayerList().getViewDistance() + 3)
                 : 15;
         final double maxDist = Mth.clamp(viewChunks * 16.0, 224.0, 304.0);
+        if (queueFull()) return maxDist;
         final double startDist = 6.5;
         final boolean verticalMode = Math.abs(look.y) >= 0.78;
-        final boolean lookingDown = look.y < 0.0;
 
         // 水平扇面基准向量（±56° => tan = 1.48，覆盖 16:9 显示器左右全视野！）
         final double fx, fz, rx, rz;
@@ -239,13 +275,12 @@ public final class NirvanaTerrainSculptor {
 
         final double ox = playerFeet.x;
         final double oz = playerFeet.z;
-        final int minBuildY = level.getMinBuildHeight();
-        final int maxBuildY = level.getMaxBuildHeight() - 1;
-        final int yCutMin = verticalMode ? (lookingDown ? minBuildY : Mth.floor(playerFeet.y + 4.0)) : minBuildY;
-        final int yCutMax = verticalMode ? (lookingDown ? Mth.floor(playerFeet.y - 3.0) : maxBuildY) : maxBuildY;
+        final int yCutMin = horizonMinY(level, playerFeet, look);
+        final int yCutMax = horizonMaxY(level, playerFeet, look);
+        if (yCutMin > yCutMax) return maxDist;
         final double fanSlope = 1.68;
         final double baseHalfW = 36.0;
-        final double vertRadius = 56.0;
+        final double vertRadius = VERTICAL_HORIZON_RADIUS;
 
         // 收集所有位于扇面内的已加载区块（跳过未加载区块，绝不触发同步区块生成卡顿！）
         int searchRadChunks = verticalMode
@@ -283,20 +318,17 @@ public final class NirvanaTerrainSculptor {
         // 按由近及远排序：让毁灭波浪肉眼可见地从脚前奔涌冲向天际尽头！
         targets.sort(Comparator.comparingDouble(ChunkTarget::sortDist));
 
-        final int chunksPerTick = 12;
-        ACTIVE_JOBS.add(new CarveJob() {
+        if (targets.isEmpty()) return maxDist;
+        HORIZON_JOBS.addLast(new CarveJob() {
             int cursor = 0;
 
             @Override
             public boolean step() {
-                int end = Math.min(targets.size(), cursor + chunksPerTick);
-                for (int i = cursor; i < end; i++) {
-                    ChunkTarget t = targets.get(i);
-                    if (!level.hasChunk(t.cx(), t.cz())) continue;
+                ChunkTarget t = targets.get(cursor++);
+                if (level.hasChunk(t.cx(), t.cz())) {
                     wipeChunkForHorizon(level, t.cx(), t.cz(), ox, oz, fx, fz, rx, rz,
                             startDist, maxDist, baseHalfW, fanSlope, verticalMode, vertRadius, yCutMin, yCutMax);
                 }
-                cursor = end;
                 return cursor >= targets.size();
             }
         });
@@ -350,7 +382,8 @@ public final class NirvanaTerrainSculptor {
             return;
         }
         // 在整区块被视距「涤空」直写前留存轻量 PalettedContainer 快照，供 8:20 因果律修正完整回放复原！
-        CausalJournal.recordChunkBeforeWipe(level, chunk);
+        CausalJournal.ChunkSnapshot snapshot = CausalJournal.recordChunkBeforeWipe(level, chunk, mask, yCutMin, yCutMax);
+        BitSet journalChanges = snapshot == null ? null : snapshot.changedBlocks();
 
         boolean fullWipe = (wipeCols == 256) && (yCutMin <= level.getMinBuildHeight()) && (yCutMax >= level.getMaxBuildHeight() - 1);
         BlockState air = Blocks.AIR.defaultBlockState();
@@ -359,26 +392,14 @@ public final class NirvanaTerrainSculptor {
         BlockState magma = Blocks.MAGMA_BLOCK.defaultBlockState();
         RandomSource rng = level.random;
 
-        // 1) 清理位于清空区域内的方块实体（防止残留幽灵实体/内存泄漏）
-        List<BlockPos> bePositions = new ArrayList<>(chunk.getBlockEntitiesPos());
-        for (BlockPos bePos : bePositions) {
-            int ly = bePos.getY();
-            if (ly < yCutMin || ly > yCutMax) continue;
-            int lx = bePos.getX() & 15;
-            int lz = bePos.getZ() & 15;
-            if (mask[lx][lz] == 1) {
-                BlockState st = chunk.getBlockState(bePos);
-                if (!isProtectedForever(st)) {
-                    chunk.removeBlockEntity(bePos);
-                }
-            }
-        }
-
-        // 2) 直接改写非空气 LevelChunkSection（比 setBlock 快 50~100 倍！）
+        // 直接改写非空气 LevelChunkSection。
         LevelChunkSection[] sections = chunk.getSections();
         ThreadedLevelLightEngine lightEngine = level.getChunkSource().getLightEngine();
         ChunkPos chunkPos = chunk.getPos();
         boolean changed = false;
+        BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
+        int[] changedColumnYs = new int[256];
+        BitSet removedLights = new BitSet();
 
         for (int sIdx = 0; sIdx < sections.length; sIdx++) {
             LevelChunkSection sec = sections[sIdx];
@@ -399,7 +420,8 @@ public final class NirvanaTerrainSculptor {
                         for (int lx = 0; lx < 16; lx++) {
                             BlockState st = sec.getBlockState(lx, ly, lz);
                             if (st.isAir() || isProtectedForever(st)) continue;
-                            sec.setBlockState(lx, ly, lz, air, false);
+                            replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, journalChanges,
+                                    changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                             secChanged = true;
                         }
                     }
@@ -413,7 +435,8 @@ public final class NirvanaTerrainSculptor {
                             for (int ly = lyStart; ly <= lyEnd; ly++) {
                                 BlockState st = sec.getBlockState(lx, ly, lz);
                                 if (st.isAir() || isProtectedForever(st)) continue;
-                                sec.setBlockState(lx, ly, lz, air, false);
+                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, journalChanges,
+                                        changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                                 secChanged = true;
                             }
                         } else {
@@ -424,13 +447,12 @@ public final class NirvanaTerrainSculptor {
                                     continue;
                                 }
                                 float roll = rng.nextFloat();
-                                if (roll < 0.16F) {
-                                    sec.setBlockState(lx, ly, lz, magma, false);
-                                    secChanged = true;
-                                } else if (roll < 0.48F) {
-                                    sec.setBlockState(lx, ly, lz, rng.nextBoolean() ? blackstone : basalt, false);
-                                    secChanged = true;
-                                }
+                                if (roll >= 0.48F) continue;
+                                BlockState replacement = roll < 0.16F ? magma : rng.nextBoolean() ? blackstone : basalt;
+                                if (st == replacement) continue;
+                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, replacement, journalChanges,
+                                        changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
+                                secChanged = true;
                             }
                         }
                     }
@@ -439,18 +461,62 @@ public final class NirvanaTerrainSculptor {
 
             if (secChanged) {
                 changed = true;
-                lightEngine.updateSectionStatus(SectionPos.of(chunkPos, secY), sec.hasOnlyAir());
+                if (sec.hasOnlyAir()) {
+                    lightEngine.updateSectionStatus(SectionPos.of(chunkPos, secY), true);
+                }
             }
         }
+        CausalJournal.finishChunkWipe(snapshot);
 
         if (!changed) {
             return;
         }
 
-        // 3) 重建高度图与光照源，单包直推所有观察该区块的玩家（零逐块发包洪峰！）
+        refreshHorizonChunk(level, chunk, changedColumnYs, removedLights);
+    }
+
+    private static void replaceHorizonBlock(ServerLevel level, LevelChunk chunk, LevelChunkSection section, int sectionIndex,
+                                            int x, int y, int z, BlockState oldState, BlockState replacement,
+                                            BitSet journalChanges, int[] changedColumnYs, BitSet removedLights, BlockPos pos) {
+        int column = (z << 4) | x;
+        int index = (sectionIndex << 12) | (y << 8) | column;
+        int oldLight = oldState.getLightEmission(level, pos);
+        if (oldState.hasBlockEntity()) {
+            // The journal already captured this NBT. Promote pending data so removal also clears it.
+            chunk.getBlockEntity(pos);
+            chunk.removeBlockEntity(pos);
+        }
+        section.setBlockState(x, y, z, replacement, false);
+        if (journalChanges != null) journalChanges.set(index);
+        changedColumnYs[column] = (index >> 8) + 1;
+        if (oldLight > 0) removedLights.set(index);
+    }
+
+    /** Rebuild derived data after a direct section edit and resend the chunk to its viewers. */
+    public static void refreshHorizonChunk(ServerLevel level, LevelChunk chunk, int[] changedColumnYs, BitSet removedLights) {
+        ThreadedLevelLightEngine lightEngine = level.getChunkSource().getLightEngine();
+        ChunkPos chunkPos = chunk.getPos();
+        // In 1.21.1 priming only writes columns that contain a matching block.
+        for (Heightmap.Types type : ALL_HEIGHTMAPS) {
+            Arrays.fill(chunk.getOrCreateHeightmapUnprimed(type).getRawData(), 0L);
+        }
         Heightmap.primeHeightmaps(chunk, ALL_HEIGHTMAPS);
         chunk.initializeLightSources();
         chunk.setUnsaved(true);
+
+        int minY = chunk.getMinBuildHeight();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        // Recheck the skylight source for each edited column and propagate decreases from removed emitters.
+        for (int column = 0; column < changedColumnYs.length; column++) {
+            int relativeY = changedColumnYs[column] - 1;
+            if (relativeY < 0 || removedLights.get((relativeY << 8) | column)) continue;
+            lightEngine.checkBlock(pos.set(chunkPos.getMinBlockX() + (column & 15), minY + relativeY,
+                    chunkPos.getMinBlockZ() + (column >> 4)));
+        }
+        for (int index = removedLights.nextSetBit(0); index >= 0; index = removedLights.nextSetBit(index + 1)) {
+            lightEngine.checkBlock(pos.set(chunkPos.getMinBlockX() + (index & 15), minY + (index >> 8),
+                    chunkPos.getMinBlockZ() + ((index >> 4) & 15)));
+        }
 
         List<ServerPlayer> watchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
         if (!watchers.isEmpty()) {
@@ -466,7 +532,7 @@ public final class NirvanaTerrainSculptor {
             var server = level.getServer();
             if (server == null || !server.isRunning()) return;
             server.execute(() -> {
-                if (!level.hasChunk(cx, cz)) return;
+                if (level.getChunkSource().getChunkNow(chunkPos.x, chunkPos.z) != chunk) return;
                 List<ServerPlayer> nowWatchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
                 if (!nowWatchers.isEmpty()) {
                     ClientboundLightUpdatePacket lightPacket =
@@ -482,6 +548,7 @@ public final class NirvanaTerrainSculptor {
     /** 超级大蓄永不破坏的特殊系统/传送门方块（基岩本身会被涤空蒸发，确保超平坦与主世界一眼望去彻底无物！）。 */
     private static boolean isProtectedForever(BlockState state) {
         return state.is(Blocks.BARRIER)
+                || state.is(Blocks.NETHER_PORTAL)
                 || state.is(Blocks.END_PORTAL_FRAME)
                 || state.is(Blocks.END_PORTAL)
                 || state.is(Blocks.END_GATEWAY)
@@ -496,6 +563,7 @@ public final class NirvanaTerrainSculptor {
                                        double rStart, double rEnd, double yScaleUp, double yScaleDown,
                                        int maxDebrisPerSlice, float charChance, float magmaChance, float fireChance,
                                        boolean destroyAll) {
+        if (queueFull()) return;
         ACTIVE_JOBS.add(new CarveJob() {
             int slice = 0;
 
@@ -634,8 +702,7 @@ public final class NirvanaTerrainSculptor {
     }
 
     private static boolean isCarvable(ServerLevel level, BlockPos pos, BlockState state, boolean destroyAll) {
-        if (state.isAir()) return false;
-        if (isProtectedForever(state)) return false;
+        if (state.isAir() || state.is(Blocks.BEDROCK) || isProtectedForever(state)) return false;
         if (destroyAll) {
             // 三界同观破坏一切模式：黑曜石、哭泣黑曜石、熔岩、水体、一切地形全部粉碎，仅留世界最底基岩与传送门！
             return pos.getY() > level.getMinBuildHeight() + 1;
@@ -650,10 +717,24 @@ public final class NirvanaTerrainSculptor {
             BlockState debrisState = state.is(Blocks.GRASS_BLOCK) ? Blocks.DIRT.defaultBlockState()
                     : (state.is(Blocks.STONE) ? Blocks.COBBLESTONE.defaultBlockState() : state);
             FallingBlockEntity fbe = FallingBlockEntity.fall(level, pos, debrisState);
-            fbe.dropItem = false;
+            fbe.getPersistentData().putBoolean(VISUAL_DEBRIS, true);
+            makeVisualDebris(fbe);
             fbe.setDeltaMovement(vel);
             fbe.hurtMarked = true;
         } catch (Throwable ignored) {
         }
+    }
+
+    @SubscribeEvent
+    public static void onDebrisJoin(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide && event.getEntity() instanceof FallingBlockEntity debris
+                && debris.getPersistentData().getBoolean(VISUAL_DEBRIS)) {
+            makeVisualDebris(debris);
+        }
+    }
+
+    private static void makeVisualDebris(FallingBlockEntity debris) {
+        debris.disableDrop();
+        debris.dropItem = false;
     }
 }

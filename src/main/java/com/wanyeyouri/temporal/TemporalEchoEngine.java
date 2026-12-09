@@ -26,9 +26,12 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -37,6 +40,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -73,12 +77,17 @@ public final class TemporalEchoEngine {
     public static final int PAST_LOOKBACK_TICKS = 60;
     public static final int DEAD_GHOST_LINGER_TICKS = 280; // 死后/爆炸后滞留 14 秒，从容斩杀回溯！
     private static final int MAX_SAMPLES_PER_ENTITY = 90;
+    private static final int MAX_TIMELINES = 256;
+    private static final int MAX_ACTIONS = 32;
+    private static final int MAX_KILLED_VICTIMS = 24;
+    private static final long HISTORY_TICKS = 420L;
     private static final double TRACK_RADIUS = 52.0;
+    private static final double CAPTURE_RADIUS = 96.0;
 
-    private record PosSample(long tick, Vec3 pos, float yaw) {
+    private record PosSample(long tick, Vec3 pos, float yaw, float headYaw, float xRot) {
     }
 
-    private record SavedBlock(BlockPos pos, BlockState state) {
+    private record SavedBlock(BlockPos pos, BlockState state, @Nullable CompoundTag blockEntityTag) {
     }
 
     private record KilledVictim(long tick, UUID victimUuid, ResourceKey<Level> dim, CompoundTag nbt, Vec3 pos, float yaw) {
@@ -87,7 +96,7 @@ public final class TemporalEchoEngine {
     private record LiftedVictim(UUID entityUuid, Vec3 safePos) {
     }
 
-    private record CausalAction(long tick, ResourceKey<Level> dim, Vec3 origin,
+    private record CausalAction(long tick, ResourceKey<Level> dim,
                                 List<SavedBlock> destroyedBlocks, Map<UUID, Float> victimDamage) {
     }
 
@@ -116,6 +125,14 @@ public final class TemporalEchoEngine {
                 SavedBlock sb = blocks.get(i);
                 if (lvl.hasChunk(sb.pos().getX() >> 4, sb.pos().getZ() >> 4)) {
                     lvl.setBlock(sb.pos(), sb.state(), Block.UPDATE_ALL);
+                    if (sb.blockEntityTag() != null) {
+                        BlockEntity be = lvl.getBlockEntity(sb.pos());
+                        if (be != null) {
+                            be.loadWithComponents(sb.blockEntityTag(), lvl.registryAccess());
+                            be.setChanged();
+                            lvl.sendBlockUpdated(sb.pos(), sb.state(), sb.state(), Block.UPDATE_CLIENTS);
+                        }
+                    }
                     if ((i & 1) == 0) {
                         lvl.sendParticles(ParticleTypes.END_ROD,
                                 sb.pos().getX() + 0.5, sb.pos().getY() + 0.9, sb.pos().getZ() + 0.5,
@@ -131,10 +148,13 @@ public final class TemporalEchoEngine {
                 if (ent != null && ent.isAlive()) {
                     double safeY = done ? lv.safePos().y + 0.05 : lv.safePos().y + 0.18;
                     BlockPos footPos = BlockPos.containing(lv.safePos().x, safeY, lv.safePos().z);
-                    for (int lift = 0; lift < 3 && lvl.getBlockState(footPos).isSuffocating(lvl, footPos); lift++) {
+                    while (footPos.getY() <= lvl.getMaxBuildHeight()
+                            && !hasRoom(lvl, ent, lv.safePos(), safeY, footPos)) {
                         safeY = footPos.getY() + 1.05;
                         footPos = footPos.above();
                     }
+                    if (footPos.getY() > lvl.getMaxBuildHeight()
+                            && !hasRoom(lvl, ent, lv.safePos(), safeY, footPos)) continue;
                     ent.teleportTo(lv.safePos().x, safeY, lv.safePos().z);
                     ent.setDeltaMovement(Vec3.ZERO);
                     ent.fallDistance = 0.0F;
@@ -146,11 +166,18 @@ public final class TemporalEchoEngine {
             }
             return done;
         }
+
+        private static boolean hasRoom(ServerLevel level, Entity entity, Vec3 pos, double y, BlockPos footPos) {
+            BlockPos headPos = footPos.above();
+            return !level.getBlockState(footPos).isSuffocating(level, footPos)
+                    && !level.getBlockState(headPos).isSuffocating(level, headPos)
+                    && level.noBlockCollision(entity, entity.getBoundingBox().move(pos.x - entity.getX(),
+                    y - entity.getY(), pos.z - entity.getZ()));
+        }
     }
 
     private static final class EntityTimeline {
         final UUID uuid;
-        int lastEntityId;
         final ResourceKey<Level> dim;
         final String entityTypeId;
         final float width, height;
@@ -164,27 +191,46 @@ public final class TemporalEchoEngine {
 
         EntityTimeline(LivingEntity e, long tick) {
             this.uuid = e.getUUID();
-            this.lastEntityId = e.getId();
             this.dim = e.level().dimension();
             this.entityTypeId = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
             this.width = Math.max(0.5F, e.getBbWidth());
             this.height = Math.max(0.8F, e.getBbHeight());
-            this.lastKnownPos = e.position();
-            this.lastYaw = e.getYRot();
-            this.lastSeenTick = tick;
-            samples.addLast(new PosSample(tick, e.position(), e.getYRot()));
+            recordSample(e, tick);
         }
 
         void recordSample(LivingEntity e, long tick) {
-            this.lastEntityId = e.getId();
             this.lastKnownPos = e.position();
             this.lastYaw = e.getYRot();
             this.lastSeenTick = tick;
             this.deadSinceTick = -1L;
-            samples.addLast(new PosSample(tick, e.position(), e.getYRot()));
+            PosSample latest = samples.peekLast();
+            if (latest != null && latest.tick == tick) {
+                samples.removeLast();
+            }
+            samples.addLast(new PosSample(tick, lastKnownPos, lastYaw, e.getYHeadRot(), e.getXRot()));
             while (samples.size() > MAX_SAMPLES_PER_ENTITY) {
                 samples.removeFirst();
             }
+        }
+
+        void pruneHistory(long now) {
+            long cutoff = now - HISTORY_TICKS;
+            actions.removeIf(action -> action.tick < cutoff);
+            killedVictims.removeIf(victim -> victim.tick < cutoff);
+        }
+
+        boolean hasUndoableActions() {
+            return !actions.isEmpty() || !killedVictims.isEmpty();
+        }
+
+        void addAction(CausalAction action) {
+            if (actions.size() >= MAX_ACTIONS) actions.removeFirst();
+            actions.add(action);
+        }
+
+        void addKilledVictim(KilledVictim victim) {
+            if (killedVictims.size() >= MAX_KILLED_VICTIMS) killedVictims.removeFirst();
+            killedVictims.add(victim);
         }
 
         PosSample pickPastSample(long nowTick) {
@@ -280,30 +326,41 @@ public final class TemporalEchoEngine {
         clearAll();
     }
 
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        PAST_MODE_PLAYERS.remove(event.getEntity().getUUID());
+    }
+
     /** 捕获爆炸（如苦力怕自爆）前的完整方块状态并归因给爆炸主体，供斩杀其过去虚影时逐帧回放复原弹坑！ */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
         if (!(event.getLevel() instanceof ServerLevel sl)) return;
-        Entity causer = event.getExplosion().getDirectSourceEntity();
-        if (causer == null) {
-            causer = event.getExplosion().getIndirectSourceEntity();
-        }
+        Explosion explosion = event.getExplosion();
+        if (!hasNearbyViewer(sl, explosion.center())) return;
+        Entity directSource = explosion.getDirectSourceEntity();
+        Entity causer = directSource instanceof LivingEntity ? directSource : explosion.getIndirectSourceEntity();
         if (!(causer instanceof LivingEntity living) || living instanceof Player) return;
 
         long now = sl.getGameTime();
-        EntityTimeline tl = TIMELINES.computeIfAbsent(living.getUUID(), id -> new EntityTimeline(living, now));
-        List<SavedBlock> saved = new ArrayList<>(event.getAffectedBlocks().size());
-        for (BlockPos pos : event.getAffectedBlocks()) {
+        boolean selfDestruct = living == directSource && living instanceof Creeper;
+        List<BlockPos> affectedBlocks = explosion.interactsWithBlocks() ? event.getAffectedBlocks() : List.of();
+        if (affectedBlocks.isEmpty() && !selfDestruct) return;
+        EntityTimeline tl = getOrCreateTimeline(living, now);
+        if (tl == null) return;
+        List<SavedBlock> saved = new ArrayList<>(affectedBlocks.size());
+        for (BlockPos pos : affectedBlocks) {
             BlockState st = sl.getBlockState(pos);
             if (!st.isAir()) {
-                saved.add(new SavedBlock(pos.immutable(), st));
+                BlockEntity be = sl.getBlockEntity(pos);
+                CompoundTag tag = be == null ? null : be.saveWithFullMetadata(sl.registryAccess());
+                saved.add(new SavedBlock(pos.immutable(), st, tag));
             }
         }
         if (!saved.isEmpty()) {
-            tl.actions.add(new CausalAction(now, sl.dimension(), living.position(), saved, new HashMap<>()));
-            if (tl.deadSinceTick < 0L) {
-                tl.deadSinceTick = now;
-            }
+            tl.addAction(new CausalAction(now, sl.dimension(), saved, Map.of()));
+        }
+        if (selfDestruct && tl.deadSinceTick < 0L) {
+            tl.deadSinceTick = now;
         }
     }
 
@@ -313,17 +370,19 @@ public final class TemporalEchoEngine {
         if (!(event.getEntity().level() instanceof ServerLevel sl)) return;
         Entity attacker = event.getSource().getEntity();
         if (!(attacker instanceof LivingEntity living) || living instanceof Player) return;
-        EntityTimeline tl = TIMELINES.get(living.getUUID());
+        if (!hasNearbyViewer(sl, event.getEntity().position())) return;
+        long now = sl.getGameTime();
+        EntityTimeline tl = getOrCreateTimeline(living, now);
         if (tl == null) return;
-        Map<UUID, Float> dmg = new HashMap<>();
-        dmg.put(event.getEntity().getUUID(), event.getNewDamage());
-        tl.actions.add(new CausalAction(sl.getGameTime(), sl.dimension(), living.position(), List.of(), dmg));
+        tl.addAction(new CausalAction(now, sl.dimension(), List.of(),
+                Map.of(event.getEntity().getUUID(), event.getNewDamage())));
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGH)
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel sl)) return;
         LivingEntity victim = event.getEntity();
+        if (!hasNearbyViewer(sl, victim.position())) return;
         long now = sl.getGameTime();
 
         // 1) 若某生灵被怪物（例如苦力怕自爆、僵尸、骷髅等）杀害，立刻将其完整 NBT 归因记入凶手的时间线！
@@ -332,8 +391,8 @@ public final class TemporalEchoEngine {
             Entity killer = event.getSource().getEntity();
             if (killer == null) killer = event.getSource().getDirectEntity();
             if (killer instanceof LivingEntity kLiving && !(kLiving instanceof Player) && kLiving != victim) {
-                EntityTimeline killerTl = TIMELINES.computeIfAbsent(kLiving.getUUID(), id -> new EntityTimeline(kLiving, now));
-                if (killerTl.killedVictims.size() < 24) {
+                EntityTimeline killerTl = getOrCreateTimeline(kLiving, now);
+                if (killerTl != null) {
                     try {
                         String encodeId = victim.getEncodeId();
                         if (encodeId != null) {
@@ -348,7 +407,7 @@ public final class TemporalEchoEngine {
                             nbt.putShort("DeathTime", (short) 0);
                             nbt.putShort("HurtTime", (short) 0);
                             nbt.putShort("Fire", (short) 0);
-                            killerTl.killedVictims.add(new KilledVictim(
+                            killerTl.addKilledVictim(new KilledVictim(
                                     now, victim.getUUID(), sl.dimension(), nbt, victim.position(), victim.getYRot()));
                         }
                     } catch (Throwable ignored) {
@@ -359,7 +418,7 @@ public final class TemporalEchoEngine {
 
         // 2) 若死亡者本身在追踪账本中，标记死亡时间使其过去残影滞留 14 秒供玩家斩杀回溯
         EntityTimeline tl = TIMELINES.get(victim.getUUID());
-        if (tl != null && tl.deadSinceTick < 0L) {
+        if (tl != null && tl.dim.equals(sl.dimension()) && tl.deadSinceTick < 0L) {
             tl.deadSinceTick = now;
         }
     }
@@ -391,7 +450,7 @@ public final class TemporalEchoEngine {
     }
 
     private static void sampleNearbyTimelines(MinecraftServer server) {
-        Set<UUID> seenAlive = new HashSet<>();
+        Set<UUID> sampledThisTick = new HashSet<>();
         for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
             if (!PAST_MODE_PLAYERS.contains(sp.getUUID()) && !holdsBlade(sp)) continue;
             ServerLevel sl = sp.serverLevel();
@@ -399,11 +458,9 @@ public final class TemporalEchoEngine {
             AABB box = sp.getBoundingBox().inflate(TRACK_RADIUS);
             for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box,
                     ent -> ent != sp && ent.isAlive() && !(ent instanceof Player) && !(ent instanceof ArmorStand))) {
-                seenAlive.add(e.getUUID());
-                EntityTimeline tl = TIMELINES.get(e.getUUID());
-                if (tl == null) {
-                    TIMELINES.put(e.getUUID(), new EntityTimeline(e, now));
-                } else {
+                if (!sampledThisTick.add(e.getUUID())) continue;
+                EntityTimeline tl = getOrCreateTimeline(e, now);
+                if (tl != null && tl.lastSeenTick != now) {
                     tl.recordSample(e, now);
                 }
             }
@@ -418,20 +475,53 @@ public final class TemporalEchoEngine {
                 continue;
             }
             long now = sl.getGameTime();
-            if (!seenAlive.contains(tl.uuid)) {
-                Entity ent = sl.getEntity(tl.uuid);
-                if (ent == null || !ent.isAlive()) {
-                    if (tl.deadSinceTick < 0L) {
-                        tl.deadSinceTick = now;
-                    }
-                    if (now - tl.deadSinceTick > DEAD_GHOST_LINGER_TICKS || now < tl.deadSinceTick) {
-                        it.remove();
-                    }
-                } else if (now - tl.lastSeenTick > 220L) {
+            tl.pruneHistory(now);
+            if (sampledThisTick.contains(tl.uuid)) continue;
+
+            BlockPos lastPos = BlockPos.containing(tl.lastKnownPos);
+            if (tl.deadSinceTick < 0L && sl.hasChunk(lastPos.getX() >> 4, lastPos.getZ() >> 4)
+                    && sl.getEntity(tl.uuid) == null) {
+                tl.deadSinceTick = now;
+            }
+            if (tl.deadSinceTick >= 0L) {
+                if (now - tl.deadSinceTick > DEAD_GHOST_LINGER_TICKS || now < tl.deadSinceTick) {
                     it.remove();
                 }
+            } else if (now - tl.lastSeenTick > 220L && !tl.hasUndoableActions()) {
+                it.remove();
             }
         }
+    }
+
+    @Nullable
+    private static EntityTimeline getOrCreateTimeline(LivingEntity entity, long now) {
+        UUID uuid = entity.getUUID();
+        EntityTimeline existing = TIMELINES.get(uuid);
+        if (existing != null && existing.dim.equals(entity.level().dimension())) return existing;
+        if (existing == null && TIMELINES.size() >= MAX_TIMELINES) {
+            EntityTimeline oldest = null;
+            for (EntityTimeline candidate : TIMELINES.values()) {
+                if (!candidate.hasUndoableActions()
+                        && (oldest == null || candidate.lastSeenTick < oldest.lastSeenTick)) {
+                    oldest = candidate;
+                }
+            }
+            if (oldest == null) return null;
+            TIMELINES.remove(oldest.uuid);
+        }
+        EntityTimeline timeline = new EntityTimeline(entity, now);
+        TIMELINES.put(uuid, timeline);
+        return timeline;
+    }
+
+    private static boolean hasNearbyViewer(ServerLevel level, Vec3 pos) {
+        for (ServerPlayer player : level.players()) {
+            if (player.position().distanceToSqr(pos) <= CAPTURE_RADIUS * CAPTURE_RADIUS
+                    && (isPastModeEnabled(player.getUUID()) || holdsBlade(player))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -441,20 +531,24 @@ public final class TemporalEchoEngine {
                                             @Nullable UUID exactEchoUuid,
                                             Vec3 eye, Vec3 look, double maxRange, boolean isMirage) {
         long now = level.getGameTime();
+        Vec3 dir = look.normalize();
+        boolean allowLiveEcho = isPastModeEnabled(attacker.getUUID());
         if (exactEchoUuid != null) {
             EntityTimeline exact = TIMELINES.get(exactEchoUuid);
-            if (exact != null && exact.dim.equals(level.dimension())) {
-                PosSample past = exact.pickPastSample(now);
-                if (past != null) {
-                    Entity live = level.getEntity(exact.uuid);
-                    Vec3 pastPos = effectivePastPos(exact, past, live);
-                    executePastSeverance(level, attacker, exact, new PosSample(past.tick, pastPos, past.yaw), isMirage);
-                    return true;
-                }
+            if (exact == null || !exact.dim.equals(level.dimension())) return false;
+            PosSample past = exact.pickPastSample(now);
+            Entity live = level.getEntity(exact.uuid);
+            if (past == null || !isStrikeable(exact, live, allowLiveEcho)) return false;
+            Vec3 toEcho = effectivePastPos(exact, past, live).add(0, exact.height * 0.52, 0).subtract(eye);
+            double reach = maxRange + 4.0;
+            if (!(toEcho.lengthSqr() <= reach * reach)) return false;
+            if (look.lengthSqr() != 0.0 && !(toEcho.normalize().dot(dir) >= Math.cos(Math.toRadians(28.0)))) {
+                return false;
             }
+            executePastSeverance(level, attacker, exact, past.tick, past.pos, isMirage);
+            return true;
         }
 
-        Vec3 dir = look.normalize();
         double minDot = Math.cos(Math.toRadians(isMirage ? 18.0 : 16.0));
 
         EntityTimeline bestPastTl = null;
@@ -466,24 +560,26 @@ public final class TemporalEchoEngine {
             PosSample past = tl.pickPastSample(now);
             if (past == null) continue;
             Entity live = level.getEntity(tl.uuid);
+            if (!isStrikeable(tl, live, allowLiveEcho)) continue;
             Vec3 pastPos = effectivePastPos(tl, past, live);
             Vec3 pastCenter = pastPos.add(0, tl.height * 0.52, 0);
             double score = rayConeScore(eye, dir, pastCenter, maxRange, minDot);
             if (score < bestScore) {
-                if (!isPastModeEnabled(attacker.getUUID()) && tl.deadSinceTick < 0L) {
-                    continue;
-                }
                 bestScore = score;
                 bestPastTl = tl;
-                bestPastSample = new PosSample(past.tick, pastPos, past.yaw);
+                bestPastSample = past;
             }
         }
 
         if (bestPastTl == null || bestPastSample == null) {
             return false;
         }
-        executePastSeverance(level, attacker, bestPastTl, bestPastSample, isMirage);
+        executePastSeverance(level, attacker, bestPastTl, bestPastSample.tick, bestPastSample.pos, isMirage);
         return true;
+    }
+
+    private static boolean isStrikeable(EntityTimeline timeline, @Nullable Entity live, boolean allowLiveEcho) {
+        return timeline.deadSinceTick >= 0L || (allowLiveEcho && live != null && live.isAlive());
     }
 
     /** 兼容旧 6 参调用的便捷重载。 */
@@ -496,27 +592,28 @@ public final class TemporalEchoEngine {
      * 斩断「过去虚影」：活体瞬间拉回死于过去落点；其后一切爆炸弹坑开启逐帧因果回放动画彻底缝合！
      */
     private static void executePastSeverance(ServerLevel level, ServerPlayer attacker,
-                                             EntityTimeline tl, PosSample pastSample, boolean isMirage) {
-        Vec3 pastPos = pastSample.pos;
+                                             EntityTimeline tl, long pastTick, Vec3 realPastPos, boolean isMirage) {
         Vec3 fromPos = tl.lastKnownPos;
 
         // 1) 若实体仍在世，强行拉回过去落点并施以因果斩杀——他后续的一切移动不复存在！
         Entity live = level.getEntity(tl.uuid);
         if (live instanceof LivingEntity living && living.isAlive()) {
             fromPos = living.position();
-            living.teleportTo(pastPos.x, pastPos.y, pastPos.z);
+            living.teleportTo(realPastPos.x, realPastPos.y, realPastPos.z);
             NirvanaCausalEngine.executeMirageDecapitation(level, attacker, living);
         }
 
         // 2) 收集该实体在过去锚点之后破坏的全部方块与伤害：排入逐层因果回放队列！
-        List<SavedBlock> allDestroyed = new ArrayList<>();
-        ResourceKey<Level> rewindDim = level.dimension();
+        Map<ResourceKey<Level>, List<SavedBlock>> destroyedByDimension = new HashMap<>();
+        int destroyedBlockCount = 0;
         MinecraftServer server = level.getServer();
         for (int i = tl.actions.size() - 1; i >= 0; i--) {
             CausalAction act = tl.actions.get(i);
-            if (act.tick < pastSample.tick - 40L) continue;
-            rewindDim = act.dim;
-            allDestroyed.addAll(act.destroyedBlocks);
+            if (act.tick < pastTick - 40L) continue;
+            if (!act.destroyedBlocks.isEmpty()) {
+                destroyedByDimension.computeIfAbsent(act.dim, dim -> new ArrayList<>()).addAll(act.destroyedBlocks);
+                destroyedBlockCount += act.destroyedBlocks.size();
+            }
             ServerLevel actLvl = server.getLevel(act.dim);
             if (actLvl != null) {
                 for (Map.Entry<UUID, Float> vd : act.victimDamage.entrySet()) {
@@ -530,25 +627,13 @@ public final class TemporalEchoEngine {
 
         // 2B) 逆转生死因果：复活所有在过去锚点之后被该目标（如苦力怕自爆）炸死/杀害的猪、村民与宠物！
         int rescuedCount = 0;
-        List<LiftedVictim> liftedVictims = new ArrayList<>();
+        Map<ResourceKey<Level>, List<LiftedVictim>> liftedByDimension = new HashMap<>();
         for (KilledVictim kv : tl.killedVictims) {
-            if (kv.tick < pastSample.tick - 40L) continue;
+            if (kv.tick < pastTick - 40L) continue;
             ServerLevel vLvl = server.getLevel(kv.dim);
             if (vLvl == null) continue;
-            // 若原尸体仍处于 20-tick 倒地泛红动画中，立刻抹消其残躯并移除其已失效的死亡残影记录
             Entity oldCorpse = vLvl.getEntity(kv.victimUuid);
-            if (oldCorpse != null && !oldCorpse.isAlive()) {
-                oldCorpse.discard();
-            }
-            TIMELINES.remove(kv.victimUuid);
-            // 清除死亡处及弹坑底部掉落的猪肉/战利品，避免因果回溯刷物品
-            AABB dropBox = new AABB(kv.pos.x - 4.0, kv.pos.y - 4.5, kv.pos.z - 4.0,
-                    kv.pos.x + 4.0, kv.pos.y + 3.0, kv.pos.z + 4.0);
-            for (ItemEntity drop : vLvl.getEntitiesOfClass(ItemEntity.class, dropBox)) {
-                if (drop.getAge() < 320) {
-                    drop.discard();
-                }
-            }
+            if (oldCorpse != null && oldCorpse.isAlive()) continue;
             try {
                 Entity reborn = EntityType.loadEntityRecursive(kv.nbt.copy(), vLvl, ent -> {
                     ent.moveTo(kv.pos.x, kv.pos.y + 0.25, kv.pos.z, kv.yaw, 0.0F);
@@ -563,8 +648,20 @@ public final class TemporalEchoEngine {
                     }
                     if (vLvl.addFreshEntity(reborn)) {
                         rescuedCount++;
-                        if (!allDestroyed.isEmpty() && kv.dim.equals(rewindDim)) {
-                            liftedVictims.add(new LiftedVictim(reborn.getUUID(), kv.pos));
+                        if (oldCorpse != null) oldCorpse.discard();
+                        TIMELINES.computeIfPresent(kv.victimUuid,
+                                (uuid, victimTl) -> victimTl.dim.equals(kv.dim) ? null : victimTl);
+                        AABB dropBox = new AABB(kv.pos.x - 4.0, kv.pos.y - 4.5, kv.pos.z - 4.0,
+                                kv.pos.x + 4.0, kv.pos.y + 3.0, kv.pos.z + 4.0);
+                        long now = vLvl.getGameTime();
+                        for (ItemEntity drop : vLvl.getEntitiesOfClass(ItemEntity.class, dropBox)) {
+                            if (drop.getAge() <= (now - kv.tick) + 10L) {
+                                drop.discard();
+                            }
+                        }
+                        if (destroyedByDimension.containsKey(kv.dim)) {
+                            liftedByDimension.computeIfAbsent(kv.dim, dim -> new ArrayList<>())
+                                    .add(new LiftedVictim(reborn.getUUID(), kv.pos));
                         }
                         vLvl.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
                                 kv.pos.x, kv.pos.y + 0.6, kv.pos.z, 18, 0.45, 0.55, 0.45, 0.08);
@@ -576,34 +673,33 @@ public final class TemporalEchoEngine {
             }
         }
 
-        if (!allDestroyed.isEmpty()) {
-            REWIND_JOBS.add(new CraterRewindJob(rewindDim, allDestroyed, liftedVictims));
-        }
+        destroyedByDimension.forEach((dim, blocks) ->
+                REWIND_JOBS.add(new CraterRewindJob(dim, blocks, liftedByDimension.getOrDefault(dim, List.of()))));
 
         // 3) 统一水墨×业火风格「斩过去」精准单点瞬杀演出（绯红炽金黑墨裂隙 + 因果回拉！）
-        level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
+        level.playSound(null, realPastPos.x, realPastPos.y, realPastPos.z,
                 WanYeSounds.MIRAGE_DECAPITATE.get(), SoundSource.PLAYERS, 0.92F, 1.04F);
-        level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
+        level.playSound(null, realPastPos.x, realPastPos.y, realPastPos.z,
                 WanYeSounds.TEMPORAL_SLASH.get(), SoundSource.PLAYERS, 0.95F, isMirage ? 1.02F : 0.92F);
         level.sendParticles(com.wanyeyouri.registry.WanYeParticles.NIRVANA_EMBER.get(),
-                pastPos.x, pastPos.y + tl.height * 0.5, pastPos.z, 26, 0.65, 0.75, 0.65, 0.14);
+                realPastPos.x, realPastPos.y + tl.height * 0.5, realPastPos.z, 26, 0.65, 0.75, 0.65, 0.14);
 
         WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_TEMPORAL_SNAP, attacker.getId(),
                 fromPos.x, fromPos.y + tl.height * 0.55, fromPos.z,
-                pastPos.x, pastPos.y + tl.height * 0.55, pastPos.z,
+                realPastPos.x, realPastPos.y + tl.height * 0.55, realPastPos.z,
                 isMirage ? 1.0F : 0.0F, 28.0F));
 
-        if (!allDestroyed.isEmpty() || rescuedCount > 0) {
-            WanYeNetworking.broadcast(attacker, new NirvanaEffectPayload(
+        if (destroyedBlockCount > 0 || rescuedCount > 0) {
+            WanYeNetworking.sendToPlayer(attacker, new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD, attacker.getId(),
-                    pastPos.x, pastPos.y, pastPos.z, 0, 0, 0,
+                    realPastPos.x, realPastPos.y, realPastPos.z, 0, 0, 0,
                     0.75F, 24.0F));
-            level.playSound(null, pastPos.x, pastPos.y, pastPos.z,
+            level.playSound(null, realPastPos.x, realPastPos.y, realPastPos.z,
                     WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.75F, 1.10F);
-            if (rescuedCount > 0 && !allDestroyed.isEmpty()) {
+            if (rescuedCount > 0 && destroyedBlockCount > 0) {
                 attacker.displayClientMessage(
-                        Component.translatable("message.wanyeyouri.temporal_past_undone_and_saved", allDestroyed.size(), rescuedCount)
+                        Component.translatable("message.wanyeyouri.temporal_past_undone_and_saved", destroyedBlockCount, rescuedCount)
                                 .withStyle(ChatFormatting.GOLD),
                         true);
             } else if (rescuedCount > 0) {
@@ -613,7 +709,7 @@ public final class TemporalEchoEngine {
                         true);
             } else {
                 attacker.displayClientMessage(
-                        Component.translatable("message.wanyeyouri.temporal_past_undone", allDestroyed.size())
+                        Component.translatable("message.wanyeyouri.temporal_past_undone", destroyedBlockCount)
                                 .withStyle(ChatFormatting.GOLD),
                         true);
             }
@@ -647,20 +743,21 @@ public final class TemporalEchoEngine {
                     ? Mth.clamp(1.0F - (now - tl.deadSinceTick) / (float) DEAD_GHOST_LINGER_TICKS, 0.08F, 1.0F)
                     : 1.0F;
             Entity live = sl.getEntity(tl.uuid);
+            if (!isStrikeable(tl, live, true)) continue;
             int eid = (live != null && live.isAlive()) ? live.getId() : -1;
             Vec3 cur = (live != null && live.isAlive()) ? live.position() : tl.lastKnownPos;
             float curYaw = (live != null && live.isAlive()) ? live.getYRot() : tl.lastYaw;
             Vec3 pastDrawPos = effectivePastPos(tl, past, live);
-            PosSample effectiveAnchor = new PosSample(past.tick, pastDrawPos, past.yaw);
+            PosSample effectiveAnchor = new PosSample(past.tick, pastDrawPos, past.yaw, past.headYaw, past.xRot);
             List<TrailNode> trail = tl.buildTrailNodes(effectiveAnchor, cur, curYaw);
 
             entries.add(new PastEchoEntry(
                     eid, tl.uuid, tl.entityTypeId,
                     pastDrawPos.x, pastDrawPos.y, pastDrawPos.z,
                     cur.x, cur.y, cur.z,
-                    past.yaw, tl.width, tl.height,
-                    linger, !tl.actions.isEmpty() || !tl.killedVictims.isEmpty(), trail));
-            if (entries.size() >= 64) break;
+                    past.yaw, past.headYaw, past.xRot, tl.width, tl.height,
+                    linger, tl.hasUndoableActions(), trail));
+            if (entries.size() >= TemporalEchoPayload.MAX_ENTRIES) break;
         }
         WanYeNetworking.sendToPlayer(sp, new TemporalEchoPayload(true, entries));
     }

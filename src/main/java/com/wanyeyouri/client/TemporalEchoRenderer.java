@@ -60,6 +60,7 @@ public final class TemporalEchoRenderer {
     private static volatile boolean pastModeEnabled = false;
     private static volatile List<PastEchoEntry> echoes = Collections.emptyList();
     private static final Map<String, Entity> DUMMY_CACHE = new HashMap<>();
+    private static ClientLevel lastLevel;
 
     private TemporalEchoRenderer() {
     }
@@ -89,7 +90,12 @@ public final class TemporalEchoRenderer {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        if (Minecraft.getInstance().level == null) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != lastLevel) {
+            DUMMY_CACHE.clear();
+            lastLevel = level;
+        }
+        if (level == null) {
             clearAll();
         }
     }
@@ -123,26 +129,28 @@ public final class TemporalEchoRenderer {
 
             // 1A. 中间历史拖影：焦黑墨红渐隐剪影
             List<TrailNode> trail = e.trail();
-            if (trail.size() >= 3) {
-                for (int idx = trail.size() - 2; idx >= 1; idx--) {
-                    TrailNode n = trail.get(idx);
-                    double d2Cur = sqDist(n.x(), n.y(), n.z(), e.curX(), e.curY(), e.curZ());
-                    double d2Anchor = sqDist(n.x(), n.y(), n.z(), e.echoX(), e.echoY(), e.echoZ());
+            if (trail.size() >= 2) {
+                for (int idx = 3; idx >= 1; idx--) {
+                    float t = idx / 4.0F;
+                    Vec3 node = sampleSmoothTrail(trail, 0.0F, t);
+                    double d2Cur = sqDist(node.x, node.y, node.z, e.curX(), e.curY(), e.curZ());
+                    double d2Anchor = sqDist(node.x, node.y, node.z, e.echoX(), e.echoY(), e.echoZ());
                     if (d2Cur < 0.22 || d2Anchor < 0.22) continue;
-                    int fadeA = (int) ((idx == 1 ? 92 : 56) * linger);
-                    renderGhostEntityAt(dispatcher, modelEntity, n.x(), n.y(), n.z(), n.yaw(),
-                            camPos, pose, buffer, 118, 22, 18, fadeA, "trail_" + idx);
+                    float index = t * (trail.size() - 1);
+                    int lo = (int) index;
+                    float yaw = Mth.rotLerp(index - lo, trail.get(lo).yaw(), trail.get(lo + 1).yaw());
+                    int fadeA = (int) (42 + (4 - idx) * (34.0F / 3.0F) * linger);
+                    renderGhostEntityAt(dispatcher, modelEntity, node.x, node.y, node.z,
+                            yaw, yaw, 0.0F, camPos, pose, buffer, 96, 19, 13, fadeA, "trail");
                 }
             }
 
             // 1B. 主过去锚点幽影：炽红余烬（被锁定或携带爆炸因果时转为炽橙熔金高亮！）
-            int r = isLocked ? 255 : (e.hasUndoableActions() ? 250 : 215);
-            int g = isLocked ? 142 : (e.hasUndoableActions() ? 98 : 48);
-            int b = isLocked ? 46 : (e.hasUndoableActions() ? 32 : 24);
-            int a = (int) ((isLocked ? 212 : 178) * linger);
-            float bob = 0.032F * Mth.sin(time * 0.16F + e.entityUuid().hashCode());
-            renderGhostEntityAt(dispatcher, modelEntity, e.echoX(), e.echoY() + bob, e.echoZ(), e.yaw(),
-                    camPos, pose, buffer, r, g, b, a, "anchor");
+            int g = isLocked ? 154 : (e.hasUndoableActions() ? 104 : 51);
+            int b = isLocked ? 53 : 24;
+            int a = (int) ((isLocked ? 245 : 223) * Mth.lerp(linger, 0.72F, 1.0F));
+            renderGhostEntityAt(dispatcher, modelEntity, e.echoX(), e.echoY(), e.echoZ(),
+                    e.yaw(), e.headYaw(), e.xRot(), camPos, pose, buffer, 255, g, b, a, "anchor");
         }
 
         // Pass 2: 脚下漆黑墨印外环 + 炽橙熔金反转时间法阵
@@ -163,10 +171,10 @@ public final class TemporalEchoRenderer {
             float spin = (float) Math.toRadians(-time * (isLocked ? 3.8F : 2.1F));
             drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.07, e.echoZ(), rad, spin,
                     255, isLocked ? 168 : 96, isLocked ? 52 : 26, (int) ((isLocked ? 245 : 210) * linger));
-            if (e.hasUndoableActions()) {
+            if (e.hasUndoableActions() || isLocked) {
                 float pulseR = rad * (1.28F + 0.14F * Mth.sin(time * 0.32F));
                 drawGroundRing(ringVc, pose, camPos, e.echoX(), e.echoY() + 0.10, e.echoZ(), pulseR, -spin * 0.7F,
-                        255, 224, 142, (int) (205 * linger));
+                        255, 195, 79, (int) (220 * linger));
             }
         }
         buffer.endBatch();
@@ -351,52 +359,64 @@ public final class TemporalEchoRenderer {
         pose.popPose();
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private static void renderGhostEntityAt(EntityRenderDispatcher dispatcher, Entity entity,
-                                            double x, double y, double z, float yaw,
+                                            double x, double y, double z, float yaw, float headYaw, float pitch,
                                             Vec3 camPos, PoseStack pose, MultiBufferSource.BufferSource buffer,
                                             int r, int g, int b, int a, String layerTag) {
         try {
-            EntityRenderer renderer = dispatcher.getRenderer(entity);
+            EntityRenderer<? super Entity> renderer = dispatcher.getRenderer(entity);
             ResourceLocation tex = renderer.getTextureLocation(entity);
             if (tex == null) return;
 
-            float savedYRot = entity.getYRot();
+            LivingEntity living = entity instanceof LivingEntity lv ? lv : null;
+            float savedYaw = entity.getYRot();
             float savedYRotO = entity.yRotO;
-            float savedBody = 0, savedBodyO = 0, savedHead = 0, savedHeadO = 0;
-            int savedHurt = 0;
-            if (entity instanceof LivingEntity lv) {
-                savedBody = lv.yBodyRot;
-                savedBodyO = lv.yBodyRotO;
-                savedHead = lv.yHeadRot;
-                savedHeadO = lv.yHeadRotO;
-                savedHurt = lv.hurtTime;
-                lv.yBodyRot = yaw;
-                lv.yBodyRotO = yaw;
-                lv.yHeadRot = yaw;
-                lv.yHeadRotO = yaw;
-                lv.hurtTime = 0;
-            }
-            entity.setYRot(yaw);
-            entity.yRotO = yaw;
+            float savedPitch = entity.getXRot();
+            float savedXRotO = entity.xRotO;
+            float savedBody = living == null ? 0.0F : living.yBodyRot;
+            float savedBodyO = living == null ? 0.0F : living.yBodyRotO;
+            float savedHead = living == null ? 0.0F : living.yHeadRot;
+            float savedHeadO = living == null ? 0.0F : living.yHeadRotO;
+            int savedHurt = living == null ? 0 : living.hurtTime;
+            try {
+                entity.setYRot(yaw);
+                entity.yRotO = yaw;
+                entity.setXRot(pitch);
+                entity.xRotO = pitch;
+                if (living != null) {
+                    living.yBodyRot = yaw;
+                    living.yBodyRotO = yaw;
+                    living.yHeadRot = headYaw;
+                    living.yHeadRotO = headYaw;
+                    living.hurtTime = 0;
+                }
 
-            RenderType ghostType = BladeRenderTypes.translucentLayer("past_ghost_" + layerTag, tex);
-            MultiBufferSource ghostSource = rt -> new TintingVertexConsumer(buffer.getBuffer(ghostType), r, g, b, a);
+                RenderType ghostType = BladeRenderTypes.translucentLayer("past_ghost_" + layerTag, tex);
+                MultiBufferSource ghostSource = rt -> new TintingVertexConsumer(buffer.getBuffer(ghostType), r, g, b, a);
 
-            pose.pushPose();
-            pose.translate(x - camPos.x, y - camPos.y, z - camPos.z);
-            renderer.render(entity, yaw, 0.0F, pose, ghostSource, LightTexture.FULL_BRIGHT);
-            pose.popPose();
-            buffer.endBatch(ghostType);
-
-            entity.setYRot(savedYRot);
-            entity.yRotO = savedYRotO;
-            if (entity instanceof LivingEntity lv) {
-                lv.yBodyRot = savedBody;
-                lv.yBodyRotO = savedBodyO;
-                lv.yHeadRot = savedHead;
-                lv.yHeadRotO = savedHeadO;
-                lv.hurtTime = savedHurt;
+                // A renderer can throw after pushing its own poses. Keep them off the shared stack.
+                PoseStack ghostPose = new PoseStack();
+                ghostPose.mulPose(pose.last().pose());
+                ghostPose.pushPose();
+                try {
+                    ghostPose.translate(x - camPos.x, y - camPos.y, z - camPos.z);
+                    renderer.render(entity, yaw, 0.0F, ghostPose, ghostSource, LightTexture.FULL_BRIGHT);
+                } finally {
+                    ghostPose.popPose();
+                }
+                buffer.endBatch(ghostType);
+            } finally {
+                entity.setYRot(savedYaw);
+                entity.yRotO = savedYRotO;
+                entity.setXRot(savedPitch);
+                entity.xRotO = savedXRotO;
+                if (living != null) {
+                    living.yBodyRot = savedBody;
+                    living.yBodyRotO = savedBodyO;
+                    living.yHeadRot = savedHead;
+                    living.yHeadRotO = savedHeadO;
+                    living.hurtTime = savedHurt;
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -405,7 +425,7 @@ public final class TemporalEchoRenderer {
     private static Entity resolveEntityForGhost(ClientLevel level, PastEchoEntry e) {
         if (e.entityId() >= 0) {
             Entity live = level.getEntity(e.entityId());
-            if (live != null) return live;
+            if (live != null && live.getUUID().equals(e.entityUuid())) return live;
         }
         return DUMMY_CACHE.computeIfAbsent(e.entityTypeId(), id -> {
             ResourceLocation rl = ResourceLocation.tryParse(id);

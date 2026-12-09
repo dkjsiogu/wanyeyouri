@@ -2,6 +2,7 @@ package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.registry.WanYeParticles;
+import com.wanyeyouri.temporal.TemporalEchoEngine;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,7 +29,12 @@ public final class NirvanaDomainHandler {
     }
 
     public static void activateDomain(ServerPlayer player, int durationTicks) {
+        if (TemporalEchoEngine.isPastModeEnabled(player.getUUID())) return;
         ACTIVE_DOMAINS.put(player.getUUID(), durationTicks);
+    }
+
+    static void deactivateDomain(ServerPlayer player) {
+        ACTIVE_DOMAINS.remove(player.getUUID());
     }
 
     /** 退出世界/关服时统一清空服务端所有静态运行时状态，绝不污染下一次新存档！ */
@@ -55,17 +61,20 @@ public final class NirvanaDomainHandler {
             }
             e.setValue(left);
             ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
-            if (player == null || !player.isAlive()) {
+            if (player == null || !player.isAlive() || player.isSpectator()
+                    || TemporalEchoEngine.isPastModeEnabled(player.getUUID())) {
                 it.remove();
                 continue;
             }
             // 每 15 ticks 灼烧 7.5 格内敌对生物并撒落涅槃星火
             if (left % 15 == 0 && player.level() instanceof ServerLevel level) {
                 AABB area = player.getBoundingBox().inflate(7.5, 4.0, 7.5);
+                var source = level.damageSources().inFire();
                 for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, area,
                         ent -> ent != player && ent.isAlive() && (ent instanceof Enemy || ent.getLastHurtByMob() == player))) {
+                    if (NirvanaCausalEngine.isProtected(target, source)) continue;
                     target.igniteForSeconds(5);
-                    target.hurt(level.damageSources().inFire(), 3.0F);
+                    target.hurt(source, 3.0F);
                     level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                             target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(),
                             6, 0.35, 0.45, 0.35, 0.04);

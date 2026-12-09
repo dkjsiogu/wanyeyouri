@@ -62,9 +62,13 @@ public final class ArtShotSupport {
         writeResult(mc, scenario, true, scope);
     }
 
-    /** 截图写入 {@code <gameDir>/screenshots/<name>.png}，登记待完成的异步写入。 */
+    /** 截图写入 {@code <gameDir>/screenshots/<name>.png}，先清旧文件防假通过，再登记异步写入。 */
     public static void grab(Minecraft mc, String name) {
         RenderTarget target = mc.getMainRenderTarget();
+        try {
+            Files.deleteIfExists(mc.gameDirectory.toPath().resolve("screenshots").resolve(name + ".png"));
+        } catch (IOException ignored) {
+        }
         PENDING_SHOTS.incrementAndGet();
         SHOT_NAMES.add(name);
         Screenshot.grab(mc.gameDirectory, name + ".png", target, msg -> {

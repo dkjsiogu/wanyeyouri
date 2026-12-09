@@ -62,18 +62,24 @@ public final class NirvanaCausalEngine {
      * 常规因果重斩/日炎柱伤害：无视防御、附带持久业火灼烧与击飞。
      */
     public static void dealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
+        tryDealCausalStrike(level, attacker, rawTarget, damage);
+    }
+
+    static boolean tryDealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
         Entity target = resolveRoot(rawTarget);
-        if (target == null || target == attacker || !target.isAlive()) {
-            return;
-        }
+        if (target == null || target == attacker || !target.isAlive()) return false;
+        DamageSource src = causalSource(level, attacker);
+        if (isProtected(target, src)) return false;
         target.igniteForSeconds(10);
         target.invulnerableTime = 0;
         if (target instanceof LivingEntity living) {
             living.setAbsorptionAmount(Math.max(0.0F, living.getAbsorptionAmount() - damage * 0.5F));
-            living.hurt(causalSource(level, attacker), damage);
-        } else {
-            target.hurt(causalSource(level, attacker), damage);
         }
+        return target.hurt(src, damage);
+    }
+
+    static boolean isProtected(Entity target, DamageSource src) {
+        return target.isInvulnerableTo(src) || target instanceof Player p && (p.isCreative() || p.isSpectator());
     }
 
     /**
@@ -81,38 +87,34 @@ public final class NirvanaCausalEngine {
      */
     public static boolean executeMirageDecapitation(ServerLevel level, ServerPlayer attacker, Entity rawTarget) {
         Entity target = resolveRoot(rawTarget);
-        if (target == null || target == attacker || !target.isAlive()) {
-            return false;
-        }
+        if (target == null || target == attacker || !target.isAlive()) return false;
         DamageSource src = causalSource(level, attacker);
+        if (isProtected(target, src)) return false;
         target.igniteForSeconds(12);
         target.invulnerableTime = 0;
 
         if (target instanceof LivingEntity living) {
             // 击碎一切护盾、吸收值与无敌帧
             living.setAbsorptionAmount(0.0F);
-            if (living instanceof Player p && !p.isCreative() && !p.isSpectator()) {
-                living.hurt(src, 80.0F);
-            } else if (!(living instanceof Player)) {
-                float lethal = Math.max(666.0F, living.getMaxHealth() * 2.5F);
-                living.hurt(src, lethal);
-                // 若有强抗伤机制残留未亡，直接因果斩灭
-                if (living.isAlive()) {
-                    living.setHealth(0.0F);
-                    living.die(src);
-                }
-                // 枭首演出彩蛋：对具备头颅模型的敌怪必定爆落一颗头颅！
-                if (!living.isAlive()) {
-                    ItemStack skull = severedHeadFor(living);
-                    if (!skull.isEmpty()) {
-                        living.spawnAtLocation(skull);
-                    }
+            if (living instanceof Player) return living.hurt(src, 80.0F);
+
+            float lethal = Math.max(666.0F, living.getMaxHealth() * 2.5F);
+            living.hurt(src, lethal);
+            // 若有强抗伤机制残留未亡，直接因果斩灭
+            if (living.isAlive()) {
+                living.setHealth(0.0F);
+                living.die(src);
+            }
+            // 枭首演出彩蛋：对具备头颅模型的敌怪必定爆落一颗头颅！
+            if (!living.isAlive()) {
+                ItemStack skull = severedHeadFor(living);
+                if (!skull.isEmpty()) {
+                    living.spawnAtLocation(skull);
                 }
             }
             return true;
         }
-        target.hurt(src, 666.0F);
-        return true;
+        return target.hurt(src, 666.0F);
     }
 
     private static ItemStack severedHeadFor(LivingEntity entity) {

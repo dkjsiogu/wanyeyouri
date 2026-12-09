@@ -21,8 +21,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.entity.PartEntity;
-import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -53,6 +53,7 @@ public final class NirvanaTargeter {
     private static float pastLockProgress = 0.0F;
 
     private static long lastLeftPacketTick = -100L;
+    private static boolean awaitCursorKeyRelease;
 
     private NirvanaTargeter() {
     }
@@ -117,24 +118,15 @@ public final class NirvanaTargeter {
         fireLeftSlashPacket();
     }
 
-    /** 斩过去模式下左键对着站在地面/墙前的过去残影挥刀时，拦截原版挖方块并直接精准斩过去！ */
+    /** Intercept Past attacks before the multiplayer game mode sends an attack or mining packet. */
     @SubscribeEvent
-    public static void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-        if (!event.getLevel().isClientSide) return;
-        if (event.getHand() != InteractionHand.MAIN_HAND) return;
-        if (!event.getItemStack().is(WanYeItems.blade())) return;
-        if (!TemporalEchoRenderer.isPastModeEnabled()) return;
+    public static void onAttackInput(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isAttack() || !TemporalEchoRenderer.isPastModeEnabled()) return;
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !(player.getMainHandItem().is(WanYeItems.blade())
+                || player.getOffhandItem().is(WanYeItems.blade()))) return;
         event.setCanceled(true);
-        fireLeftSlashPacket();
-    }
-
-    /** 斩过去模式下禁止左键直接误伤现世活体，只斩选中的过去残影！ */
-    @SubscribeEvent
-    public static void onAttackEntity(AttackEntityEvent event) {
-        if (!event.getEntity().level().isClientSide) return;
-        if (!event.getEntity().getMainHandItem().is(WanYeItems.blade())) return;
-        if (!TemporalEchoRenderer.isPastModeEnabled()) return;
-        event.setCanceled(true);
+        event.setSwingHand(true);
         fireLeftSlashPacket();
     }
 
@@ -170,7 +162,8 @@ public final class NirvanaTargeter {
         if (mc.player == null || mc.level == null || mc.screen != null) return;
         if (!TriRealmViewportRenderer.isActive()) return;
         event.setCanceled(true);
-        mc.setScreen(new TriRealmLeapScreen(false));
+        boolean middleBound = WanYeClient.TRIREALM_CURSOR_KEY.matchesMouse(event.getButton()) && isCursorKeyDown(mc);
+        mc.setScreen(new TriRealmLeapScreen(middleBound));
     }
 
     @SubscribeEvent
@@ -185,6 +178,7 @@ public final class NirvanaTargeter {
             lockedPastUuid = null;
             pastLockProgress = 0.0F;
             lastLeftPacketTick = -100L;
+            awaitCursorKeyRelease = false;
             BladeFirstPersonAnimator.resetState();
             return;
         }
@@ -192,8 +186,9 @@ public final class NirvanaTargeter {
             return;
         }
 
-        // 三界同观开启时：按住 Left Alt 立即释放无遮罩光标，移到左/右世界单击直接秒传！
-        if (TriRealmViewportRenderer.isActive() && mc.screen == null && isCursorKeyDown(mc)) {
+        boolean cursorDown = isCursorKeyDown(mc);
+        if (!cursorDown) awaitCursorKeyRelease = false;
+        if (TriRealmViewportRenderer.isActive() && mc.screen == null && cursorDown && !awaitCursorKeyRelease) {
             mc.setScreen(new TriRealmLeapScreen(true));
             return;
         }
@@ -242,9 +237,15 @@ public final class NirvanaTargeter {
                 actionType, -1, eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
-    private static boolean isCursorKeyDown(Minecraft mc) {
+    static void latchCursorKeyOnClose(Minecraft mc) {
+        awaitCursorKeyRelease = isCursorKeyDown(mc);
+    }
+
+    static boolean isCursorKeyDown(Minecraft mc) {
+        var binding = WanYeClient.TRIREALM_CURSOR_KEY;
+        if (binding.isUnbound() || !binding.getKeyModifier().isActive(KeyConflictContext.UNIVERSAL)) return false;
         long win = mc.getWindow().getWindow();
-        InputConstants.Key key = WanYeClient.TRIREALM_CURSOR_KEY.getKey();
+        InputConstants.Key key = binding.getKey();
         if (key.getType() == InputConstants.Type.KEYSYM) {
             return InputConstants.isKeyDown(win, key.getValue());
         }

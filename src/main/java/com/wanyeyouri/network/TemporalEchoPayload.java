@@ -20,6 +20,8 @@ public record TemporalEchoPayload(
         boolean pastModeEnabled,
         List<PastEchoEntry> entries
 ) implements CustomPacketPayload {
+    public static final int MAX_ENTRIES = 64;
+    private static final int MAX_TRAIL = 8;
 
     public record TrailNode(double x, double y, double z, float yaw) {
     }
@@ -30,7 +32,7 @@ public record TemporalEchoPayload(
             String entityTypeId,
             double echoX, double echoY, double echoZ,
             double curX, double curY, double curZ,
-            float yaw,
+            float yaw, float headYaw, float xRot,
             float width,
             float height,
             float lingerRatio,
@@ -47,8 +49,9 @@ public record TemporalEchoPayload(
 
     private static void encode(FriendlyByteBuf buf, TemporalEchoPayload p) {
         buf.writeBoolean(p.pastModeEnabled);
-        buf.writeVarInt(p.entries.size());
-        for (PastEchoEntry e : p.entries) {
+        List<PastEchoEntry> entries = p.entries.subList(0, Math.min(p.entries.size(), MAX_ENTRIES));
+        buf.writeVarInt(entries.size());
+        for (PastEchoEntry e : entries) {
             buf.writeVarInt(e.entityId);
             buf.writeUUID(e.entityUuid);
             buf.writeUtf(e.entityTypeId, 128);
@@ -59,12 +62,15 @@ public record TemporalEchoPayload(
             buf.writeDouble(e.curY);
             buf.writeDouble(e.curZ);
             buf.writeFloat(e.yaw);
+            buf.writeFloat(e.headYaw);
+            buf.writeFloat(e.xRot);
             buf.writeFloat(e.width);
             buf.writeFloat(e.height);
             buf.writeFloat(e.lingerRatio);
             buf.writeBoolean(e.hasUndoableActions);
-            buf.writeVarInt(e.trail.size());
-            for (TrailNode n : e.trail) {
+            List<TrailNode> trail = e.trail.subList(0, Math.min(e.trail.size(), MAX_TRAIL));
+            buf.writeVarInt(trail.size());
+            for (TrailNode n : trail) {
                 buf.writeDouble(n.x);
                 buf.writeDouble(n.y);
                 buf.writeDouble(n.z);
@@ -75,7 +81,7 @@ public record TemporalEchoPayload(
 
     private static TemporalEchoPayload decode(FriendlyByteBuf buf) {
         boolean enabled = buf.readBoolean();
-        int count = Math.min(128, buf.readVarInt());
+        int count = readLength(buf, MAX_ENTRIES, "echo entries");
         List<PastEchoEntry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int entityId = buf.readVarInt();
@@ -84,18 +90,29 @@ public record TemporalEchoPayload(
             double ex = buf.readDouble(), ey = buf.readDouble(), ez = buf.readDouble();
             double cx = buf.readDouble(), cy = buf.readDouble(), cz = buf.readDouble();
             float yaw = buf.readFloat();
+            float headYaw = buf.readFloat();
+            float xRot = buf.readFloat();
             float w = buf.readFloat();
             float h = buf.readFloat();
             float linger = buf.readFloat();
             boolean hasActions = buf.readBoolean();
-            int tLen = Math.min(6, buf.readVarInt());
+            int tLen = readLength(buf, MAX_TRAIL, "trail nodes");
             List<TrailNode> trail = new ArrayList<>(tLen);
             for (int k = 0; k < tLen; k++) {
                 trail.add(new TrailNode(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat()));
             }
-            list.add(new PastEchoEntry(entityId, uuid, typeId, ex, ey, ez, cx, cy, cz, yaw, w, h, linger, hasActions, trail));
+            list.add(new PastEchoEntry(entityId, uuid, typeId, ex, ey, ez, cx, cy, cz,
+                    yaw, headYaw, xRot, w, h, linger, hasActions, trail));
         }
         return new TemporalEchoPayload(enabled, list);
+    }
+
+    private static int readLength(FriendlyByteBuf buf, int max, String field) {
+        int length = buf.readVarInt();
+        if (length < 0 || length > max) {
+            throw new IllegalArgumentException("Invalid " + field + " length: " + length);
+        }
+        return length;
     }
 
     @Override

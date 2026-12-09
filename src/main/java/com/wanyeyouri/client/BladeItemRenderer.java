@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -12,6 +13,8 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
@@ -52,18 +55,32 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
         INSTANCE_MATRICES.clear();
         INSTANCE_CALLERS.clear();
         INSTANCE_SUBMIT.clear();
+    }
+
+    public static void clearAllErrors() {
         INSTANCE_ERRORS.clear();
     }
 
     @Override
     public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose, MultiBufferSource buffer,
                              int light, int overlay) {
-        Minecraft mc = Minecraft.getInstance();
-        if (context == ItemDisplayContext.GUI) {
-            renderGuiIcon(pose, buffer, overlay);
-            return;
+        pose.pushPose();
+        try {
+            if (context == ItemDisplayContext.GUI) {
+                renderGuiIcon(pose, buffer, overlay);
+            } else {
+                renderBlade(stack, context, pose, buffer);
+            }
+        } catch (Throwable t) {
+            INSTANCE_ERRORS.putIfAbsent(context, t.toString());
+            throw t;
+        } finally {
+            pose.popPose();
         }
+    }
 
+    private void renderBlade(ItemStack stack, ItemDisplayContext context, PoseStack pose, MultiBufferSource buffer) {
+        Minecraft mc = Minecraft.getInstance();
         float ticks = mc.level != null ? mc.level.getGameTime() : 0.0F;
         float partial = mc.getTimer().getGameTimeDeltaPartialTick(false);
         float time = ticks + partial;
@@ -71,18 +88,20 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
         // 计算当前手持蓄力进度（0..1）
         float charge = 0.0F;
         LocalPlayer player = mc.player;
-        if (player != null && player.isUsingItem() && player.getUseItem().is(WanYeItems.WAN_YE_YOU_RI.get())) {
-            boolean handCtx = context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
-                    || context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
-                    || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
-                    || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
-            if (handCtx) {
-                float used = (player.getTicksUsingItem() + partial);
-                charge = Mth.clamp(used / 24.0F, 0.0F, 1.0F);
+        boolean thirdPersonHand = context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
+                || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
+        if (player != null && (context.firstPerson() || thirdPersonHand) && player.isUsingItem()) {
+            InteractionHand usedHand = player.getUsedItemHand();
+            HumanoidArm usedArm = usedHand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+            boolean rightContext = context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
+                    || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+            if (rightContext == (usedArm == HumanoidArm.RIGHT)
+                    && (context.firstPerson() || stack == player.getItemInHand(usedHand))
+                    && player.getUseItem().is(WanYeItems.WAN_YE_YOU_RI.get())) {
+                charge = Mth.clamp((player.getTicksUsingItem() + partial) / NirvanaBladeItem.FULL_CHARGE_TICKS, 0.0F, 1.0F);
             }
         }
 
-        pose.pushPose();
         // ItemRenderer 在调用 BEWLR 前 translate(-0.5,-0.5,-0.5)；把模型原点 (0,0,0) 移回方块中心 (0.5,0.5,0.5)
         // 并针对不同展示情境做精致定位，确保手握 y=0 精准落在手掌中、展示框居正中、掉落物自然立浮！
         if (context == ItemDisplayContext.FIXED) {
@@ -91,15 +110,13 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
         } else if (context == ItemDisplayContext.GROUND) {
             pose.translate(0.5F, 0.35F, 0.5F);
             pose.scale(0.85F, 0.85F, 0.85F);
-        } else if (context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
-                || context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND) {
+        } else if (context.firstPerson()) {
             // 第一人称精确定位与三段挥砍/蓄力身法已由 BladeFirstPersonAnimator 全权接管，这里仅还原模型中心
             pose.translate(0.5F, 0.5F, 0.5F);
         } else {
             // THIRD_PERSON_RIGHT_HAND / LEFT_HAND / HEAD / NONE
             pose.translate(0.5F, 0.5F, 0.5F);
-            if (charge > 0.0F && (context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
-                    || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND)) {
+            if (charge > 0.0F && thirdPersonHand) {
                 float shake = 0.014F * charge * Mth.sin(time * 2.5F);
                 pose.translate(shake, 0.06F * charge, -0.05F * charge);
             }
@@ -107,26 +124,16 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
 
         if (ART_DIAG) {
             probeInstance(context, pose);
-            INSTANCE_ERRORS.remove(context);
         }
 
-        try {
-            NirvanaBladeMesh.render(pose, buffer, time, charge);
-        } catch (Throwable t) {
-            if (ART_DIAG) {
-                INSTANCE_ERRORS.put(context, t.toString());
-            }
-            throw t;
-        }
+        NirvanaBladeMesh.render(pose, buffer, time, charge);
         if (ART_DIAG) {
             INSTANCE_SUBMIT.put(context, new float[]{4.0F, 1.0F, 1.0F});
         }
-        pose.popPose();
     }
 
     /** 高清 64×64 国漫 GUI 图标（纯色自发光半透明，柔光晕完美呈现）。 */
     private void renderGuiIcon(PoseStack pose, MultiBufferSource buffer, int overlay) {
-        pose.pushPose();
         pose.translate(0.5F, 0.5F, 0.5F);
         Matrix4f m = pose.last().pose();
         VertexConsumer vc = buffer.getBuffer(BladeRenderTypes.translucentLayer("gui_icon", ICON_TEXTURE));
@@ -138,7 +145,6 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
                 .setOverlay(overlay).setLight(LightTexture.FULL_BRIGHT).setNormal(0.0F, 0.0F, 1.0F);
         vc.addVertex(m, -0.5F, -0.5F, 0.0F).setColor(255, 255, 255, 255).setUv(0.0F, 1.0F)
                 .setOverlay(overlay).setLight(LightTexture.FULL_BRIGHT).setNormal(0.0F, 0.0F, 1.0F);
-        pose.popPose();
     }
 
     private static void probeInstance(ItemDisplayContext context, PoseStack pose) {

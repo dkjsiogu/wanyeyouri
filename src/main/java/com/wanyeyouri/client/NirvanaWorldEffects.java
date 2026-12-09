@@ -7,6 +7,7 @@ import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
@@ -143,6 +144,7 @@ public final class NirvanaWorldEffects {
     private static final List<TemporalSnapVfx> TEMPORAL_SNAPS = new ArrayList<>();
     /** 开启「三界同观」的玩家实体 ID 集合：周身渲染橙黑水墨「万业蜃楼」风格破障立场！ */
     private static final Map<Integer, Boolean> TRIREALM_PLAYERS = new ConcurrentHashMap<>();
+    private static ClientLevel lastLevel;
 
     private NirvanaWorldEffects() {
     }
@@ -150,7 +152,10 @@ public final class NirvanaWorldEffects {
     /** 接收服务端网络特效包，并同步触发对应实体的人物全身武打动作！ */
     public static void onPayload(NirvanaEffectPayload p) {
         Minecraft mc = Minecraft.getInstance();
-        float now = mc.level != null ? mc.level.getGameTime() : 0.0F;
+        updateLevel(mc);
+        if (mc.level == null) return;
+        float now = mc.level.getGameTime();
+        boolean localPlayer = mc.player != null && p.entityId() == mc.player.getId();
         switch (p.effectType()) {
             case NirvanaEffectPayload.TYPE_SLASH -> {
                 SLASHES.add(new SlashVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), p.param2()));
@@ -172,10 +177,10 @@ public final class NirvanaWorldEffects {
             }
             case NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING -> {
                 CAUSAL_BOLTS.add(new CausalLightningVfx(new Vec3(p.sx(), p.sy(), p.sz()), p.param1(), (int) p.param2()));
-                CausalOverlayRenderer.triggerLightningFlash(p.param1());
+                if (localPlayer) CausalOverlayRenderer.triggerLightningFlash(p.param1());
             }
             case NirvanaEffectPayload.TYPE_CAUSAL_CORRECTION_HUD -> {
-                CausalOverlayRenderer.triggerCorrection(p.param1(), (int) p.param2());
+                if (localPlayer) CausalOverlayRenderer.triggerCorrection(p.param1(), (int) p.param2());
             }
             case NirvanaEffectPayload.TYPE_TEMPORAL_SNAP -> {
                 TEMPORAL_SNAPS.add(new TemporalSnapVfx(
@@ -189,7 +194,7 @@ public final class NirvanaWorldEffects {
                 } else {
                     TRIREALM_PLAYERS.remove(p.entityId());
                 }
-                if (mc.player != null && mc.player.getId() == p.entityId()) {
+                if (localPlayer) {
                     TriRealmViewportRenderer.setClientActiveHint(enabled);
                 }
             }
@@ -202,6 +207,11 @@ public final class NirvanaWorldEffects {
     }
 
     public static void clearAll() {
+        clearEffects();
+        PlayerBladeAnimator.clearAll();
+    }
+
+    private static void clearEffects() {
         SLASHES.clear();
         BEAMS.clear();
         MIRAGES.clear();
@@ -210,17 +220,24 @@ public final class NirvanaWorldEffects {
         TEMPORAL_SNAPS.clear();
         TRIREALM_PLAYERS.clear();
         CausalOverlayRenderer.clearAll();
-        PlayerBladeAnimator.clearAll();
+    }
+
+    private static void updateLevel(Minecraft mc) {
+        ClientLevel level = mc.level;
+        if (level == lastLevel) return;
+        clearEffects();
+        PlayerBladeAnimator.updateLevel(level);
+        lastLevel = level;
+        if (level != null && mc.player != null && TriRealmViewportRenderer.isActive()) {
+            TRIREALM_PLAYERS.put(mc.player.getId(), Boolean.TRUE);
+        }
     }
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            clearAll();
-            return;
-        }
-        if (mc.isPaused()) {
+        updateLevel(mc);
+        if (mc.level == null || mc.isPaused()) {
             return;
         }
         SLASHES.removeIf(s -> ++s.age > s.maxAge);
@@ -243,6 +260,7 @@ public final class NirvanaWorldEffects {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        updateLevel(mc);
         if (mc.level == null) {
             return;
         }
@@ -254,7 +272,7 @@ public final class NirvanaWorldEffects {
 
         boolean drewAny = false;
 
-        // 1. 实时 3D「万业蜃楼」索敌锁定阵（现世模式=炽橙锁活体；溯往模式由 TemporalEchoRenderer 绘制冰青黑墨「溯往蜃楼」锁过去虚影！）
+        // 1. 实时 3D「万业蜃楼」索敌锁定阵（溯往锁定阵由 TemporalEchoRenderer 绘制）
         if (mc.player != null && !TemporalEchoRenderer.isPastModeEnabled()
                 && NirvanaTargeter.getLockedTarget() != null && NirvanaTargeter.getLockProgress() > 0.02F) {
             renderMirageLockOn(pose, buffer, camPos, mc.player, NirvanaTargeter.getLockedTarget(),
@@ -316,7 +334,7 @@ public final class NirvanaWorldEffects {
             }
         }
 
-        // 7. 「斩三世」时间断裂爆发波（冷青靛蓝过去斩 / 鎏金未来爆发）
+        // 7. 「溯往」黑墨、绯红与熔金断时爆发
         for (TemporalSnapVfx snap : TEMPORAL_SNAPS) {
             renderTemporalSnap(pose, buffer, camPos, snap, partial, time);
             drewAny = true;
@@ -659,6 +677,7 @@ public final class NirvanaWorldEffects {
         double fullLen = delta.length();
         if (fullLen < 0.25) return;
         double curLen = fullLen * reach;
+        float tipStart = 1.0F - (float) Math.min(0.46, widthMul * 7.5 / curLen);
         Vec3 fwd = delta.scale(1.0 / fullLen);
         Vec3 ref = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
         Vec3 side = ref.cross(fwd).normalize();
@@ -707,8 +726,8 @@ public final class NirvanaWorldEffects {
                 float u1 = (s + 1) / (float) segs;
                 float sway0 = 0.26F * widthMul * Mth.sin(u0 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u0 * (float) Math.PI);
                 float sway1 = 0.26F * widthMul * Mth.sin(u1 * 9.0F - time * 0.85F + p * 1.3F) * Mth.sin(u1 * (float) Math.PI);
-                float hw0 = (1.18F + 2.85F * Mth.sqrt(u0)) * sheetScale;
-                float hw1 = (1.18F + 2.85F * Mth.sqrt(u1)) * sheetScale;
+                float hw0 = (1.18F + 2.85F * Mth.sqrt(u0)) * sheetScale * beamTipProfile(u0, tipStart);
+                float hw1 = (1.18F + 2.85F * Mth.sqrt(u1)) * sheetScale * beamTipProfile(u1, tipStart);
 
                 Vec3 c0 = fwd.scale(curLen * u0).add(perp.scale(sway0));
                 Vec3 c1 = fwd.scale(curLen * u1).add(perp.scale(sway1));
@@ -723,6 +742,9 @@ public final class NirvanaWorldEffects {
                         255, 255, 255, al);
             }
         }
+
+        renderBeamVortices(buffer, m, fwd, side, up, curLen, widthMul, tipStart, life, env, time,
+                horizonBeam ? 5 : (superBeam ? 4 : 3));
 
         // 超级大蓄专属：多道沿遮天洪流奔向天际的巨型水墨×炽白马赫激波环！
         if (superBeam) {
@@ -801,7 +823,69 @@ public final class NirvanaWorldEffects {
             emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.5F, sz * 0.72F, 10, 4, 7, al);
         }
 
+        renderBeamCore(buffer, m, fwd, side, up, curLen, widthMul, tipStart, env);
         pose.popPose();
+    }
+
+    private static float beamTipProfile(float u, float tipStart) {
+        float remaining = Mth.clamp((1.0F - u) / (1.0F - tipStart), 0.0F, 1.0F);
+        return remaining * (0.58F + 0.42F * remaining);
+    }
+
+    private static void renderBeamCore(MultiBufferSource buffer, Matrix4f m, Vec3 fwd, Vec3 side, Vec3 up,
+                                       double length, float width, float tipStart, float env) {
+        VertexConsumer core = buffer.getBuffer(BladeRenderTypes.additiveLayer("beam_white_gold_core", TEX_SOFT_GLOW));
+        int glowAlpha = (int) (195.0F * env);
+        int coreAlpha = (int) (245.0F * env);
+        for (int plane = 0; plane < 3; plane++) {
+            Vec3 across = radialDir(side, up, (float) (plane * Math.PI / 3.0));
+            for (int s = 0; s < 18; s++) {
+                float u0 = s / 18.0F;
+                float u1 = (s + 1) / 18.0F;
+                Vec3 c0 = fwd.scale(length * u0);
+                Vec3 c1 = fwd.scale(length * u1);
+                Vec3 w0 = across.scale(width * (0.30F + 0.32F * u0) * beamTipProfile(u0, tipStart));
+                Vec3 w1 = across.scale(width * (0.30F + 0.32F * u1) * beamTipProfile(u1, tipStart));
+                emitQuadVec(core, m,
+                        c0.subtract(w0), 0.40F, 0.04F, c0.add(w0), 0.40F, 0.96F,
+                        c1.add(w1), 0.60F, 0.96F, c1.subtract(w1), 0.60F, 0.04F,
+                        255, 137, 28, glowAlpha);
+                Vec3 inner0 = w0.scale(0.32);
+                Vec3 inner1 = w1.scale(0.32);
+                emitQuadVec(core, m,
+                        c0.subtract(inner0), 0.40F, 0.11F, c0.add(inner0), 0.40F, 0.89F,
+                        c1.add(inner1), 0.60F, 0.89F, c1.subtract(inner1), 0.60F, 0.11F,
+                        255, 244, 183, coreAlpha);
+            }
+        }
+    }
+
+    private static void renderBeamVortices(MultiBufferSource buffer, Matrix4f m, Vec3 fwd, Vec3 side, Vec3 up,
+                                           double length, float width, float tipStart, float life, float env,
+                                           float time, int count) {
+        VertexConsumer vortex = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_ink_ember_vortex", TEX_SLASH_ARC));
+        for (int i = 0; i < count; i++) {
+            float t = (i / (float) count + life * 2.15F) % 1.0F;
+            float along = Mth.lerp(t, 0.09F, 0.91F);
+            float radius = (1.85F + 2.35F * Mth.sqrt(along)) * width * beamTipProfile(along, tipStart);
+            Vec3 center = fwd.scale(length * along);
+            float turn = i * 2.4F - time * 0.29F;
+            int alpha = (int) (210.0F * env * Mth.sin(t * (float) Math.PI));
+            for (int j = 0; j < 20; j++) {
+                float u0 = j / 20.0F;
+                float u1 = (j + 1) / 20.0F;
+                Vec3 d0 = radialDir(side, up, turn + u0 * 5.2F);
+                Vec3 d1 = radialDir(side, up, turn + u1 * 5.2F);
+                Vec3 c0 = center.add(fwd.scale(width * (u0 - 0.5F)));
+                Vec3 c1 = center.add(fwd.scale(width * (u1 - 0.5F)));
+                emitQuadVec(vortex, m,
+                        c0.add(d0.scale(radius * 0.88F)), u0, 0.0F,
+                        c1.add(d1.scale(radius * 0.88F)), u1, 0.0F,
+                        c1.add(d1.scale(radius)), u1, 1.0F,
+                        c0.add(d0.scale(radius)), u0, 1.0F,
+                        255, 177, 79, alpha);
+            }
+        }
     }
 
 
@@ -817,7 +901,7 @@ public final class NirvanaWorldEffects {
         float tailProg = life < 0.22F ? 0.0F : easeInQuad((life - 0.22F) / 0.78F);
         float fade = life < 0.42F ? 1.0F : 1.0F - (life - 0.42F) / 0.58F;
         int alpha = (int) (248 * fade);
-        if (alpha <= 4 || headProg - tailProg < 0.04F) return;
+        if (alpha <= 4) return;
 
         Vec3 fwd = slash.look;
         Vec3 worldUp = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
@@ -895,7 +979,41 @@ public final class NirvanaWorldEffects {
             emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.45F, sz * 0.72F, 10, 4, 7, (int) (230 * fade));
         }
 
+        renderSlashFront(buffer, m, fwd, planeX, planeNormal, slash.scale, life, fade);
         pose.popPose();
+    }
+
+    private static void renderSlashFront(MultiBufferSource buffer, Matrix4f m, Vec3 fwd, Vec3 across, Vec3 normal,
+                                         float scale, float life, float fade) {
+        float travel = easeOutCubic(life);
+        float reach = Mth.lerp(travel, 6.0F, 46.0F);
+        float span = Mth.lerp(travel, 2.9F, 7.2F) * scale;
+        float intensity = Mth.clamp(life / 0.12F, 0.0F, 1.0F) * fade;
+        VertexConsumer ink = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_travel_front", TEX_SLASH_ARC));
+        emitSlashFront(ink, m, fwd, across, normal, reach, span, 0.92F * scale, 255, 184, 94, (int) (248 * intensity));
+        VertexConsumer edge = buffer.getBuffer(BladeRenderTypes.additiveLayer("slash_travel_edge", TEX_SOFT_GLOW));
+        emitSlashFront(edge, m, fwd, across, normal, reach + 0.08F, span * 0.92F, 0.19F * scale,
+                255, 169, 52, (int) (210 * intensity));
+    }
+
+    private static void emitSlashFront(VertexConsumer consumer, Matrix4f m, Vec3 fwd, Vec3 across, Vec3 normal,
+                                       float reach, float span, float width, int r, int g, int b, int alpha) {
+        Vec3 bow = fwd.scale(span * 0.58F).add(normal.scale(span * 0.25F));
+        Vec3 center = fwd.scale(reach).subtract(bow);
+        Vec3 trail = fwd.scale(-1.2).add(normal.scale(-0.9)).scale(width);
+        Vec3 outer0 = center.subtract(across.scale(span));
+        Vec3 inner0 = outer0;
+        for (int i = 1; i <= 24; i++) {
+            float u = i / 24.0F;
+            float arch = Mth.sin(u * (float) Math.PI);
+            Vec3 outer1 = center.add(across.scale(span * (2.0F * u - 1.0F))).add(bow.scale(arch));
+            Vec3 inner1 = outer1.add(trail.scale(arch));
+            emitQuadVec(consumer, m,
+                    outer0, (i - 1) / 24.0F, 0.0F, outer1, u, 0.0F,
+                    inner1, u, 1.0F, inner0, (i - 1) / 24.0F, 1.0F, r, g, b, alpha);
+            outer0 = outer1;
+            inner0 = inner1;
+        }
     }
 
     // =========================================================================

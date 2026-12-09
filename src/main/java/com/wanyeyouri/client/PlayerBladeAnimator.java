@@ -2,11 +2,16 @@ package com.wanyeyouri.client;
 
 import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.registry.WanYeItems;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,13 +31,10 @@ public final class PlayerBladeAnimator {
     public static final int ACT_BEAM_FIRE = 5;    // 右键蓄满释放：日炎柱前冲爆发
     public static final int ACT_GREAT_SUN = 6;    // 潜行+右键：举剑指天唤大日
 
-    private static final class ActionState {
-        int action;
-        float startTick;
-        float duration;
-    }
+    private record ActionState(int action, float startTick, float duration) {}
 
     private static final Map<Integer, ActionState> ACTIONS = new ConcurrentHashMap<>();
+    private static ClientLevel lastLevel;
 
     private PlayerBladeAnimator() {
     }
@@ -41,12 +43,17 @@ public final class PlayerBladeAnimator {
         ACTIONS.clear();
     }
 
+    static void updateLevel(@Nullable ClientLevel level) {
+        if (level == lastLevel) return;
+        clearAll();
+        BladeFirstPersonAnimator.updateLevel(level);
+        lastLevel = level;
+    }
+
     /** 由网络特效包或审图场景触发人物全身动作。 */
     public static void triggerAction(int entityId, int action, float gameTime, float durationTicks) {
-        ActionState st = ACTIONS.computeIfAbsent(entityId, k -> new ActionState());
-        st.action = action;
-        st.startTick = gameTime;
-        st.duration = Math.max(6.0F, durationTicks);
+        updateLevel(Minecraft.getInstance().level);
+        ACTIONS.put(entityId, new ActionState(action, gameTime, Math.max(6.0F, durationTicks)));
     }
 
     public static void applyPose(HumanoidModel<?> model, LivingEntity entity,
@@ -61,10 +68,12 @@ public final class PlayerBladeAnimator {
         if (!holdingMain) {
             return;
         }
+        updateLevel(Minecraft.getInstance().level);
 
         float s = mainRight ? 1.0F : -1.0F;
         var mainArm = mainRight ? model.rightArm : model.leftArm;
         var offArm = mainRight ? model.leftArm : model.rightArm;
+        boolean holdingOff = entity.getOffhandItem().is(WanYeItems.blade());
         float headPitchRad = headPitch * ((float) Math.PI / 180.0F);
         float now = entity.level() != null ? entity.level().getGameTime() + (ageInTicks - entity.tickCount) : ageInTicks;
 
@@ -73,15 +82,16 @@ public final class PlayerBladeAnimator {
         if (st != null && st.action != ACT_NONE) {
             float p = (now - st.startTick) / st.duration;
             if (p >= 0.0F && p < 1.0F) {
-                applyTriggeredAction(model, mainArm, offArm, s, st.action, p, headPitchRad);
+                applyTriggeredAction(model, mainArm, holdingOff || st.action == ACT_SLASH_2 ? offArm : null,
+                        s, st.action, p, headPitchRad);
                 return;
-            } else {
-                st.action = ACT_NONE;
             }
+            ACTIONS.remove(entity.getId(), st);
         }
 
         // 2. 右键按住蓄力姿态（侧身蓄势、持剑臂前指瞄准、左手胸前结印护胸！）
-        if (entity.isUsingItem() && entity.getUseItem().is(WanYeItems.blade())) {
+        if (entity.isUsingItem() && entity.getUsedItemHand() == InteractionHand.MAIN_HAND
+                && entity.getUseItem().is(WanYeItems.blade())) {
             float charge = Mth.clamp(entity.getTicksUsingItem() / (float) NirvanaBladeItem.FULL_CHARGE_TICKS, 0.0F, 1.0F);
             float c = easeOutCubic(charge);
             float tremor = charge > 0.4F ? 0.035F * (charge - 0.4F) * Mth.sin(ageInTicks * 2.6F) : 0.0F;
@@ -93,15 +103,18 @@ public final class PlayerBladeAnimator {
             mainArm.yRot = Mth.lerp(c, -0.22F, -0.10F) * s;
             mainArm.zRot = Mth.lerp(c, 0.24F, 0.14F) * s;
 
-            offArm.xRot = Mth.lerp(c, -0.18F, -1.22F);
-            offArm.yRot = Mth.lerp(c, 0.12F, 0.62F) * s;
-            offArm.zRot = Mth.lerp(c, -0.22F, 0.18F) * s;
+            if (holdingOff) {
+                offArm.xRot = Mth.lerp(c, -0.18F, -1.22F);
+                offArm.yRot = Mth.lerp(c, 0.12F, 0.62F) * s;
+                offArm.zRot = Mth.lerp(c, -0.22F, 0.18F) * s;
+            }
             return;
         }
 
         // 3. 若客户端未收到 S2C 包但 entity.attackAnim > 0（纯本地轻挥兜底）
-        if (entity.attackAnim > 0.001F) {
-            applyTriggeredAction(model, mainArm, offArm, s, ACT_SLASH_0, entity.attackAnim, headPitchRad);
+        if (entity.attackAnim > 0.001F && entity.swingingArm == InteractionHand.MAIN_HAND) {
+            applyTriggeredAction(model, mainArm, holdingOff ? offArm : null,
+                    s, ACT_SLASH_0, entity.attackAnim, headPitchRad);
             return;
         }
 
@@ -115,14 +128,15 @@ public final class PlayerBladeAnimator {
         mainArm.yRot = -0.20F * s;
         mainArm.zRot = (0.28F + 0.025F * breath) * s;
 
-        offArm.xRot = -0.18F - walkSwing * 1.15F;
-        offArm.yRot = 0.08F * s;
-        offArm.zRot = -0.24F * s;
+        if (holdingOff) {
+            offArm.xRot = -0.18F - walkSwing * 1.15F;
+            offArm.yRot = 0.08F * s;
+            offArm.zRot = -0.24F * s;
+        }
     }
 
     private static void applyTriggeredAction(HumanoidModel<?> model,
-                                             net.minecraft.client.model.geom.ModelPart mainArm,
-                                             net.minecraft.client.model.geom.ModelPart offArm,
+                                             ModelPart mainArm, @Nullable ModelPart offArm,
                                              float s, int action, float p, float headPitchRad) {
         switch (action) {
             case ACT_SLASH_0 -> {
@@ -135,8 +149,10 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -0.34F, -2.32F);
                     mainArm.yRot = Mth.lerp(k, -0.20F, -0.45F) * s;
                     mainArm.zRot = Mth.lerp(k, 0.28F, 0.56F) * s;
-                    offArm.xRot = Mth.lerp(k, -0.18F, -0.85F);
-                    offArm.yRot = 0.35F * k * s;
+                    if (offArm != null) {
+                        offArm.xRot = Mth.lerp(k, -0.18F, -0.85F);
+                        offArm.yRot = 0.35F * k * s;
+                    }
                 } else if (p < 0.48F) {
                     k = easeOutQuart((p - 0.16F) / 0.32F);
                     model.body.yRot = Mth.lerp(k, 0.62F, -0.82F) * s;
@@ -144,8 +160,10 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -2.32F, -0.18F);
                     mainArm.yRot = Mth.lerp(k, -0.45F, 0.92F) * s;
                     mainArm.zRot = Mth.lerp(k, 0.56F, -0.62F) * s;
-                    offArm.xRot = Mth.lerp(k, -0.85F, 0.58F);
-                    offArm.zRot = Mth.lerp(k, -0.20F, -0.68F) * s;
+                    if (offArm != null) {
+                        offArm.xRot = Mth.lerp(k, -0.85F, 0.58F);
+                        offArm.zRot = Mth.lerp(k, -0.20F, -0.68F) * s;
+                    }
                 } else {
                     k = easeInOutCubic((p - 0.48F) / 0.52F);
                     model.body.yRot = Mth.lerp(k, -0.82F, 0.22F) * s;
@@ -153,8 +171,10 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -0.18F, -0.34F);
                     mainArm.yRot = Mth.lerp(k, 0.92F, -0.20F) * s;
                     mainArm.zRot = Mth.lerp(k, -0.62F, 0.28F) * s;
-                    offArm.xRot = Mth.lerp(k, 0.58F, -0.18F);
-                    offArm.zRot = Mth.lerp(k, -0.68F, -0.24F) * s;
+                    if (offArm != null) {
+                        offArm.xRot = Mth.lerp(k, 0.58F, -0.18F);
+                        offArm.zRot = Mth.lerp(k, -0.68F, -0.24F) * s;
+                    }
                 }
             }
             case ACT_SLASH_1 -> {
@@ -167,7 +187,9 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -0.34F, -0.22F);
                     mainArm.yRot = Mth.lerp(k, -0.20F, 0.82F) * s;
                     mainArm.zRot = Mth.lerp(k, 0.28F, -0.52F) * s;
-                    offArm.xRot = 0.42F * k;
+                    if (offArm != null) {
+                        offArm.xRot = 0.42F * k;
+                    }
                 } else if (p < 0.48F) {
                     k = easeOutQuart((p - 0.15F) / 0.33F);
                     model.body.yRot = Mth.lerp(k, -0.72F, 0.72F) * s;
@@ -175,8 +197,10 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -0.22F, -2.42F);
                     mainArm.yRot = Mth.lerp(k, 0.82F, -0.32F) * s;
                     mainArm.zRot = Mth.lerp(k, -0.52F, 0.54F) * s;
-                    offArm.xRot = Mth.lerp(k, 0.42F, -0.92F);
-                    offArm.zRot = Mth.lerp(k, -0.50F, -0.25F) * s;
+                    if (offArm != null) {
+                        offArm.xRot = Mth.lerp(k, 0.42F, -0.92F);
+                        offArm.zRot = Mth.lerp(k, -0.50F, -0.25F) * s;
+                    }
                 } else {
                     k = easeInOutCubic((p - 0.48F) / 0.52F);
                     model.body.yRot = Mth.lerp(k, 0.72F, 0.22F) * s;
@@ -184,8 +208,10 @@ public final class PlayerBladeAnimator {
                     mainArm.xRot = Mth.lerp(k, -2.42F, -0.34F);
                     mainArm.yRot = Mth.lerp(k, -0.32F, -0.20F) * s;
                     mainArm.zRot = Mth.lerp(k, 0.54F, 0.28F) * s;
-                    offArm.xRot = Mth.lerp(k, -0.92F, -0.18F);
-                    offArm.zRot = Mth.lerp(k, -0.25F, -0.24F) * s;
+                    if (offArm != null) {
+                        offArm.xRot = Mth.lerp(k, -0.92F, -0.18F);
+                        offArm.zRot = Mth.lerp(k, -0.25F, -0.24F) * s;
+                    }
                 }
             }
             case ACT_SLASH_2 -> {
@@ -227,8 +253,10 @@ public final class PlayerBladeAnimator {
                 mainArm.xRot = Mth.lerp(env, -0.34F, -1.62F + headPitchRad * 0.7F);
                 mainArm.yRot = Mth.lerp(env, -0.20F, 0.22F) * s;
                 mainArm.zRot = Mth.lerp(env, 0.28F, 0.06F) * s;
-                offArm.xRot = Mth.lerp(env, -0.18F, 0.72F);
-                offArm.zRot = Mth.lerp(env, -0.24F, -0.62F) * s;
+                if (offArm != null) {
+                    offArm.xRot = Mth.lerp(env, -0.18F, 0.72F);
+                    offArm.zRot = Mth.lerp(env, -0.24F, -0.62F) * s;
+                }
             }
             case ACT_GREAT_SUN -> {
                 // 潜行+右键「此【日】」领域：巨刃直插苍穹、双臂大张傲视天地！
@@ -237,8 +265,10 @@ public final class PlayerBladeAnimator {
                 model.body.yRot = 0.28F * env * s;
                 mainArm.xRot = Mth.lerp(env, -0.34F, -2.92F);
                 mainArm.zRot = Mth.lerp(env, 0.28F, 0.22F) * s;
-                offArm.xRot = Mth.lerp(env, -0.18F, -1.05F);
-                offArm.zRot = Mth.lerp(env, -0.24F, -0.78F) * s;
+                if (offArm != null) {
+                    offArm.xRot = Mth.lerp(env, -0.18F, -1.05F);
+                    offArm.zRot = Mth.lerp(env, -0.24F, -0.78F) * s;
+                }
             }
             default -> {}
         }

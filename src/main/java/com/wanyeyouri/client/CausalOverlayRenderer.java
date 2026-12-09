@@ -52,6 +52,7 @@ public final class CausalOverlayRenderer {
         correctionIntensity = 0.0F;
         lightningFlashTicks = 0;
         lightningFlashMax = 1;
+        lightningStage = 1.0F;
     }
 
     public static boolean isCorrectionActive() {

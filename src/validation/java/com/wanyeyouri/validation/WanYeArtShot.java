@@ -61,8 +61,11 @@ import java.util.Map;
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class WanYeArtShot {
     private static final String SCENARIO = "wanYeArtShot";
-    private static final boolean ENABLED = Boolean.getBoolean("wanyeyouri.artShot");
-    private static final String WORLD = System.getProperty("wanyeyouri.artWorld", "wanyey-art");
+    private static final boolean ENABLED = Boolean.getBoolean("wanyeyouri.artShot")
+            || Boolean.getBoolean("wanyeyouri.wanYeArtShot")
+            || SCENARIO.equalsIgnoreCase(System.getProperty("wanyeyouri.scenario", ""));
+    private static final String WORLD = System.getProperty(
+            "wanyeyouri.artWorld", "wanyey-art-" + Long.toHexString(System.currentTimeMillis()));
     private static final long SEED = Long.getLong("wanyeyouri.artSeed", 20240924L);
 
     /** 兼容旧辅助类的命令位姿记录。 */
@@ -87,8 +90,10 @@ public final class WanYeArtShot {
     private static boolean terrainToggleVerified;
     private static boolean superVoidVerified;
     private static boolean causalStrike1Verified;
+    private static boolean causalRewindPhaseObserved;
     private static boolean causalRewindVerified;
     private static boolean causalErasedVerified;
+    private static boolean noBladeGateVerified;
     private static boolean pastCreeperUndoVerified;
     private static boolean pastSurgicalNoCollateralVerified;
     private static boolean pastResurrectVictimVerified;
@@ -134,6 +139,13 @@ public final class WanYeArtShot {
         switch (stage) {
             case BOOT -> {
                 if (mc.level != null && mc.player != null) {
+                    var srv = mc.getSingleplayerServer();
+                    String lvlName = srv != null ? srv.getWorldData().getLevelName() : "";
+                    if (!lvlName.startsWith("wanyey-art")) {
+                        ArtShotSupport.fail(mc, SCENARIO, "拒绝在非测试专用存档上运行破坏性验收: " + lvlName);
+                        finish(mc);
+                        return;
+                    }
                     next(Stage.WORLD);
                 } else if (stageTicks % 20 == 0) {
                     if (mc.screen instanceof TitleScreen || mc.screen == null) {
@@ -181,7 +193,7 @@ public final class WanYeArtShot {
                         } else {
                             clearHands(mc);
                         }
-                        ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f %.1f %.1f",
+                        ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f %.1f %.1f",
                                 s.x(), s.y(), s.z(), s.yaw(), s.pitch()));
                     } else if (stageTicks == 10) {
                         ArtShotSupport.grab(mc, s.name());
@@ -200,7 +212,7 @@ public final class WanYeArtShot {
                     setFov(mc, 72);
                     equipBlade(mc);
                     BladeFirstPersonAnimator.setComboForShot(2);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 35.0 6.0", CX + 6.0, CY, CZ + 6.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 35.0 6.0", CX + 6.0, CY, CZ + 6.0));
                 } else if (stageTicks == 18) {
                     // 等 equipProcess 彻底归零后拍真正的静持重刃第一人称构图！
                     ArtShotSupport.grab(mc, "shot-09-first-person");
@@ -241,12 +253,12 @@ public final class WanYeArtShot {
                     setFov(mc, 70);
                     mc.options.hideGui = true;
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 165.0 4.0", CX + 4.0, CY, CZ + 3.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 165.0 4.0", CX + 4.0, CY, CZ + 3.0));
                 } else if (stageTicks == 88) {
                     ArtShotSupport.grab(mc, "shot-11-third-person-back");
                 } else if (stageTicks == 96) {
                     mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 0.0", CX + 4.0, CY, CZ + 3.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 180.0 0.0", CX + 4.0, CY, CZ + 3.0));
                 } else if (stageTicks == 104) {
                     ArtShotSupport.grab(mc, "shot-12-third-person-front");
                 } else if (stageTicks == 108) {
@@ -271,7 +283,7 @@ public final class WanYeArtShot {
                     mc.setScreen(new InventoryScreen(mc.player));
                 } else if (stageTicks == 136) {
                     ArtShotSupport.grab(mc, "shot-13-inventory-icon");
-                } else if (stageTicks == 144 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks >= 144 && ArtShotSupport.pendingShots() == 0) {
                     mc.setScreen(null);
                     next(Stage.NIGHT);
                 }
@@ -282,15 +294,15 @@ public final class WanYeArtShot {
                     clearHands(mc);
                     setFov(mc, 60);
                     ArtShotSupport.serverCommand(mc, "time set midnight");
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -14.0", CX, CY, CZ + 6.5));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 180.0 -14.0", CX, CY, CZ + 6.5));
                 } else if (stageTicks == 14) {
                     ArtShotSupport.grab(mc, "shot-14-night-front");
                 } else if (stageTicks == 22) {
                     setFov(mc, 42);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -26.0", CX, CY, CZ + 5.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 180.0 -26.0", CX, CY, CZ + 5.0));
                 } else if (stageTicks == 32) {
                     ArtShotSupport.grab(mc, "shot-15-night-crown");
-                } else if (stageTicks == 40 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks >= 40 && ArtShotSupport.pendingShots() == 0) {
                     next(Stage.SKILLS);
                 }
             }
@@ -303,7 +315,7 @@ public final class WanYeArtShot {
                     equipBlade(mc);
                     ArtShotSupport.serverCommand(mc, "time set 13000");
                     mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 180.0 -6.0", CX + 6.0, CY, CZ + 4.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 180.0 -6.0", CX + 6.0, CY, CZ + 4.0));
                 } else if (stageTicks == 12) {
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_GREAT_SUN, mc.player.getId(),
@@ -317,7 +329,7 @@ public final class WanYeArtShot {
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     clearHands(mc);
                     setFov(mc, 72);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f -150.0 -14.0", CX + 4.5, CY, CZ + 11.5));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f -150.0 -14.0", CX + 4.5, CY, CZ + 11.5));
                 } else if (stageTicks == 42) {
                     // 从展示台盔甲架手部向斜上方天空轰出跨区块「涅槃日炎柱」
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
@@ -331,7 +343,7 @@ public final class WanYeArtShot {
                     NirvanaWorldEffects.clearAll();
                     equipBlade(mc);
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f 145.0 -6.0", CX + 6.0, CY, CZ + 4.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 145.0 -6.0", CX + 6.0, CY, CZ + 4.0));
                 } else if (stageTicks == 64) {
                     var eye = mc.player.getEyePosition().add(0, -0.15, 0);
                     var look = mc.player.getLookAngle().normalize();
@@ -410,7 +422,7 @@ public final class WanYeArtShot {
                     setFov(mc, 76);
                     ArtShotSupport.serverCommand(mc, "time set 13000");
                     ArtShotSupport.serverCommand(mc, "fill -16 114 -7 -14 114 -5 minecraft:air");
-                    ArtShotSupport.serverCommand(mc, String.format("tp @a %.2f %.2f %.2f -145.0 -14.0", CX + 8.0, CY, CZ + 18.0));
+                    ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f -145.0 -14.0", CX + 8.0, CY, CZ + 18.0));
                 } else if (stageTicks == 146) {
                     NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                             NirvanaEffectPayload.TYPE_SOLAR_BEAM, mc.player.getId(),
@@ -510,7 +522,7 @@ public final class WanYeArtShot {
                 } else if (stageTicks == 180) {
                     clearHands(mc);
                     ArtShotSupport.grab(mc, "shot-23-super-overcharge-void");
-                } else if (stageTicks == 188 && ArtShotSupport.pendingShots() == 0) {
+                } else if (stageTicks >= 188 && ArtShotSupport.pendingShots() == 0) {
                     NirvanaWorldEffects.clearAll();
                     NirvanaTargeter.forcePreviewLock(null, 0.0F);
                     next(Stage.V4_SHOWCASE);
@@ -551,13 +563,13 @@ public final class WanYeArtShot {
                 "data modify entity @e[type=minecraft:item_frame,limit=1] Item set value {id:\"wanyeyouri:wan_ye_you_ri\",count:1}");
 
         // 主展示盔甲架：Rotation:[-90f,0f] + RightArm:[-72f,0f,0f] 配合模型 z=-18° => 巨刃笔直冲天、正脸螺旋日轮正对 +Z 相机！
-        ArtShotSupport.serverCommand(mc, String.format(
+        ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT,
                 "summon minecraft:armor_stand %.2f %.2f %.2f {Rotation:[-90f,0f],ShowArms:1b,NoGravity:1b,Invulnerable:1b,"
                         + "Pose:{RightArm:[-72f,0f,0f]},HandItems:[{id:\"wanyeyouri:wan_ye_you_ri\",count:1},{}]}",
                 CX, CY, CZ));
 
         // 悬浮掉落物展示（放在左侧偏后 x=-4.5, z=-1.5，绝不干扰主武器正/侧/背特写）
-        ArtShotSupport.serverCommand(mc, String.format(
+        ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT,
                 "summon minecraft:item %.2f %.2f %.2f {Item:{id:\"wanyeyouri:wan_ye_you_ri\",count:1},"
                         + "PickupDelay:32767s,Age:-32768s,NoGravity:1b,Motion:[0.0d,0.0d,0.0d]}",
                 CX - 5.5, CY + 0.6, CZ - 2.0));
@@ -668,8 +680,11 @@ public final class WanYeArtShot {
         ArtShotSupport.check(SCENARIO, "terrain_toggle_mode_ok", terrainToggleVerified, "toggle OFF blocked terrain damage then ON restored=" + terrainToggleVerified);
         ArtShotSupport.check(SCENARIO, "super_overcharge_void_ok", superVoidVerified, "super overcharge wiped mountain empty=" + superVoidVerified);
         ArtShotSupport.check(SCENARIO, "causal_law_3stage_ok",
-                causalStrike1Verified && causalRewindVerified && causalErasedVerified,
-                "strike1=" + causalStrike1Verified + " rewind=" + causalRewindVerified + " erased=" + causalErasedVerified);
+                causalStrike1Verified && causalRewindPhaseObserved && causalRewindVerified && causalErasedVerified,
+                "strike1=" + causalStrike1Verified + " rewindPhase=" + causalRewindPhaseObserved
+                        + " rewind=" + causalRewindVerified + " erased=" + causalErasedVerified);
+        ArtShotSupport.check(SCENARIO, "no_blade_action_gate_ok", noBladeGateVerified,
+                "spoofed G/N/leap packets without holding blade rejected=" + noBladeGateVerified);
         ArtShotSupport.check(SCENARIO, "past_creeper_undo_ok", pastCreeperUndoVerified,
                 "slashing locked creeper past echo progressively rewound blast crater=" + pastCreeperUndoVerified);
         ArtShotSupport.check(SCENARIO, "past_surgical_no_collateral_ok", pastSurgicalNoCollateralVerified,
@@ -797,6 +812,12 @@ public final class WanYeArtShot {
             mc.player.respawn();
         } else if (stageTicks == 118) {
             // 第二击劈落 24 tick 后：初始雷闪已淡去，水平银白扫描线正清晰覆盖全屏，石碑在旁观者眼前逆向回放修复！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var st = CausalLawEngine.getState(sp.getUUID());
+                causalRewindPhaseObserved = st != null
+                        && (st.phase == CausalLawEngine.Phase.REWINDING || st.phase == CausalLawEngine.Phase.WAIT_STRIKE_3);
+            });
             ArtShotSupport.grab(mc, "shot-25-causal-correction");
         } else if (stageTicks == 180) {
             // 核验石碑已被因果律修正 100% 复原，并等待进入第三阶段 ERASED
@@ -973,7 +994,7 @@ public final class WanYeArtShot {
                 pastResurrectVictimVerified = victimPigKilledByBlast && savedPigBackAlive;
                 ArtShotSupport.LOG.info("[{}] Past Creeper rewind & rescue check: before={} after={} pigAlive={} groundIntact={} killedByBlast={} rescuedBack={} savedY={} savedHp={}",
                         SCENARIO, creeperCraterBefore, after, pigAlive, groundIntact, victimPigKilledByBlast, savedPigBackAlive,
-                        String.format("%.2f", savedPigY), String.format("%.1f", savedPigHp));
+                        String.format(java.util.Locale.ROOT, "%.2f", savedPigY), String.format(java.util.Locale.ROOT, "%.1f", savedPigHp));
                 TemporalEchoEngine.setPastMode(sp, false);
             });
 
@@ -1016,23 +1037,51 @@ public final class WanYeArtShot {
                     SCENARIO, TriRealmViewportRenderer.isActive(), nFaces, eFaces, triRealmSyncVerified);
             ArtShotSupport.grab(mc, "shot-27b-trirealm-aura");
         } else if (stageTicks == 544) {
-            // 实机核验鼠标点击无延迟秒传闭环（主世界 → 下界 → 末地主岛 → 主世界）并打印耗时毫秒！
+            // 实机核验：先验无剑安全门禁（空手发 G/N/秒传包全部拒绝），再持剑走真实 packet 闭环秒传（主世界 → 下界 → 末地 → 主世界）！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
+                sp.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WanYeItems.blade()));
                 long t0 = System.nanoTime();
-                boolean toNether = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_NETHER)
-                        && sp.serverLevel().dimension().equals(Level.NETHER);
-                boolean toEnd = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_END)
-                        && sp.serverLevel().dimension().equals(Level.END);
-                boolean backOw = TriRealmEngine.leapToRealm(sp, TriRealmSyncPayload.REALM_OVERWORLD)
-                        && sp.serverLevel().dimension().equals(Level.OVERWORLD);
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TRIREALM_LEAP, TriRealmSyncPayload.REALM_NETHER,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                boolean toNether = sp.serverLevel().dimension().equals(Level.NETHER);
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TRIREALM_LEAP, TriRealmSyncPayload.REALM_END,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                boolean toEnd = sp.serverLevel().dimension().equals(Level.END);
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TRIREALM_LEAP, TriRealmSyncPayload.REALM_OVERWORLD,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                boolean backOw = sp.serverLevel().dimension().equals(Level.OVERWORLD);
                 long ms = (System.nanoTime() - t0) / 1_000_000L;
                 triRealmLeapVerified = toNether && toEnd && backOw;
                 ArtShotSupport.LOG.info("[{}] Tri-Realm instant leap check ({} ms for 3 leaps): nether={} end={} backOw={} ok={}",
                         SCENARIO, ms, toNether, toEnd, backOw, triRealmLeapVerified);
                 TriRealmEngine.setActive(sp, false);
+                TemporalEchoEngine.setPastMode(sp, false);
+
+                // 空手发包门禁核验：不能无剑开启三界、无剑秒传、无剑开溯往、或传入 NaN 向量
+                sp.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                sp.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TOGGLE_TRIREALM, -1,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TRIREALM_LEAP, TriRealmSyncPayload.REALM_NETHER,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE, -1,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 1));
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_MIRAGE_STRIKE, -1,
+                        Double.NaN, sp.getY(), sp.getZ(), Double.POSITIVE_INFINITY, 0, 1));
+                noBladeGateVerified = !TriRealmEngine.isActive(sp)
+                        && !TemporalEchoEngine.isPastModeEnabled(sp.getUUID())
+                        && sp.serverLevel().dimension().equals(Level.OVERWORLD);
+                ArtShotSupport.LOG.info("[{}] No-blade & NaN gate check: ok={}", SCENARIO, noBladeGateVerified);
             });
-        } else if (stageTicks == 556 && ArtShotSupport.pendingShots() == 0) {
+        } else if (stageTicks >= 556 && ArtShotSupport.pendingShots() == 0) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             NirvanaWorldEffects.clearAll();
             CausalOverlayRenderer.clearAll();

@@ -1,0 +1,34 @@
+# 由 dev-build-hub 的 tools/onboard.sh 生成（2026-12-09）
+name: headless-verify (dev-build-hub)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 场景名（空格或逗号分隔）
+        required: true
+        default: 'wanYeArtShot'
+      props:
+        description: 额外 -D 属性（每行一条 key=value，可选）
+        required: false
+        default: ''
+      artifact_name:
+        description: 截图与报告 Artifact 名称
+        required: false
+        default: '万业有日涅磐无枝-headless'
+
+concurrency:
+  group: hub-headless-${{ github.ref }}-${{ inputs.artifact_name || '万业有日涅磐无枝-headless' }}
+  cancel-in-progress: true
+
+jobs:
+  headless:
+    uses: dkjsiogu/dev-build-hub/.github/workflows/reusable-headless.yml@v1
+    with:
+      scenarios: ${{ inputs.scenarios }}
+      scenario-prop-prefix: 'wanyeyouri'
+      props: ${{ inputs.props }}
+      java-version: '21'
+      project-path: '.'
+      artifact-name: ${{ inputs.artifact_name || '万业有日涅磐无枝-headless' }}
+    secrets: inherit

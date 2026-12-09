@@ -5,13 +5,13 @@ import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.particle.TextureSheetParticle;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 涅槃余烬粒子：白热 → 品红 → 熄灭，缓慢上浮并轻微左右飘。
- * 颜色走的是参考图里黑枝边缘那圈粉紫辉光的取色（#FF5C9E / #FFC0DC）。
+ * 涅槃余烬粒子：白热 → 橙 → 暗琥珀，缓慢上浮并轻微左右飘。
  */
 public class NirvanaEmberParticle extends TextureSheetParticle {
     private final float spin;
@@ -56,6 +56,11 @@ public class NirvanaEmberParticle extends TextureSheetParticle {
         this.bCol = Mth.lerp(life, 0.78F, 0.10F);
         this.alpha = life < 0.75F ? 1.0F : 1.0F - (life - 0.75F) / 0.25F;
         this.quadSize *= 0.97F;
+    }
+
+    @Override
+    public int getLightColor(float partialTick) {
+        return LightTexture.FULL_BRIGHT;
     }
 
     @Override

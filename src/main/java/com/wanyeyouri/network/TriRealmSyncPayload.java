@@ -30,6 +30,10 @@ public record TriRealmSyncPayload(
     public static final byte REALM_NETHER = 0;
     public static final byte REALM_OVERWORLD = 1;
     public static final byte REALM_END = 2;
+    public static final int MAX_PALETTE = 2048;
+    public static final int MAX_RUNS = 131072;
+    public static final int MAX_ENTITIES = 64;
+    private static final int MAX_DIM_SIZE = 64;
 
     public record RealmEntitySnap(
             String entityTypeId,
@@ -47,6 +51,14 @@ public record TriRealmSyncPayload(
             StreamCodec.of(TriRealmSyncPayload::encode, TriRealmSyncPayload::decode);
 
     private static void encode(FriendlyByteBuf buf, TriRealmSyncPayload p) {
+        if (p.realm != REALM_DISABLE) {
+            checkLength(p.sizeX, MAX_DIM_SIZE, "sizeX");
+            checkLength(p.sizeY, MAX_DIM_SIZE, "sizeY");
+            checkLength(p.sizeZ, MAX_DIM_SIZE, "sizeZ");
+            checkLength(p.palette.length, MAX_PALETTE, "palette");
+            checkLength(p.rleRuns.length, MAX_RUNS, "RLE runs");
+            checkLength(p.entities.size(), MAX_ENTITIES, "entities");
+        }
         buf.writeByte(p.realm);
         if (p.realm == REALM_DISABLE) return;
         buf.writeDouble(p.camOffsetX);
@@ -91,21 +103,21 @@ public record TriRealmSyncPayload(
         int ox = buf.readVarInt();
         int oy = buf.readVarInt();
         int oz = buf.readVarInt();
-        int sx = Math.min(64, buf.readVarInt());
-        int sy = Math.min(44, buf.readVarInt());
-        int sz = Math.min(64, buf.readVarInt());
+        int sx = checkLength(buf.readVarInt(), MAX_DIM_SIZE, "sizeX");
+        int sy = checkLength(buf.readVarInt(), MAX_DIM_SIZE, "sizeY");
+        int sz = checkLength(buf.readVarInt(), MAX_DIM_SIZE, "sizeZ");
 
-        int pLen = Math.min(2048, buf.readVarInt());
+        int pLen = checkLength(buf.readVarInt(), MAX_PALETTE, "palette");
         int[] palette = new int[pLen];
         for (int i = 0; i < pLen; i++) {
             palette[i] = buf.readVarInt();
         }
-        int rLen = Math.min(262144, buf.readVarInt());
+        int rLen = checkLength(buf.readVarInt(), MAX_RUNS, "RLE runs");
         int[] rle = new int[rLen];
         for (int i = 0; i < rLen; i++) {
             rle[i] = buf.readVarInt();
         }
-        int eLen = Math.min(128, buf.readVarInt());
+        int eLen = checkLength(buf.readVarInt(), MAX_ENTITIES, "entities");
         List<RealmEntitySnap> entities = new ArrayList<>(eLen);
         for (int i = 0; i < eLen; i++) {
             entities.add(new RealmEntitySnap(
@@ -115,6 +127,13 @@ public record TriRealmSyncPayload(
             ));
         }
         return new TriRealmSyncPayload(realm, offX, offY, offZ, ox, oy, oz, sx, sy, sz, palette, rle, entities);
+    }
+
+    private static int checkLength(int length, int max, String field) {
+        if (length < 0 || length > max) {
+            throw new IllegalArgumentException("Invalid " + field + " length: " + length);
+        }
+        return length;
     }
 
     @Override

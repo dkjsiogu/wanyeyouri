@@ -1,6 +1,7 @@
 package com.wanyeyouri.client;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -34,6 +35,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -66,40 +68,45 @@ import java.util.Map;
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class TriRealmViewportRenderer {
     private static final Direction[] DIRS = Direction.values();
+    private static final float FOG_VERTICAL_SCALE = 2.2F;
+
+    private enum SurfaceGlow { NONE, LAVA, OBSIDIAN }
 
     private static final class CachedFace {
         final float x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3;
         final float u0, v0, u1, v1;
         final int r, g, b;
-        final boolean emissive;
+        final SurfaceGlow glow;
+        final float glowPhase;
 
         CachedFace(float x0, float y0, float z0, float x1, float y1, float z1,
                    float x2, float y2, float z2, float x3, float y3, float z3,
-                   float u0, float v0, float u1, float v1, int r, int g, int b, boolean emissive) {
+                   float u0, float v0, float u1, float v1, int r, int g, int b, SurfaceGlow glow, float glowPhase) {
             this.x0 = x0; this.y0 = y0; this.z0 = z0;
             this.x1 = x1; this.y1 = y1; this.z1 = z1;
             this.x2 = x2; this.y2 = y2; this.z2 = z2;
             this.x3 = x3; this.y3 = y3; this.z3 = z3;
             this.u0 = u0; this.v0 = v0; this.u1 = u1; this.v1 = v1;
             this.r = r; this.g = g; this.b = b;
-            this.emissive = emissive;
+            this.glow = glow;
+            this.glowPhase = glowPhase;
         }
     }
 
     private static final class RealmScene {
-        final byte realm;
         final double camOffsetX, camOffsetY, camOffsetZ;
+        final Vec3 min, max;
         final List<CachedFace> faces;
         final List<RealmEntitySnap> entities;
 
-        RealmScene(byte realm, double offX, double offY, double offZ,
-                   List<CachedFace> faces, List<RealmEntitySnap> entities) {
-            this.realm = realm;
-            this.camOffsetX = offX;
-            this.camOffsetY = offY;
-            this.camOffsetZ = offZ;
+        RealmScene(TriRealmSyncPayload payload, List<CachedFace> faces) {
+            this.camOffsetX = payload.camOffsetX();
+            this.camOffsetY = payload.camOffsetY();
+            this.camOffsetZ = payload.camOffsetZ();
+            this.min = new Vec3(payload.originX(), payload.originY(), payload.originZ());
+            this.max = min.add(payload.sizeX(), payload.sizeY(), payload.sizeZ());
             this.faces = faces;
-            this.entities = entities;
+            this.entities = payload.entities();
         }
     }
 
@@ -120,6 +127,7 @@ public final class TriRealmViewportRenderer {
     private static final Map<Byte, RealmScene> SCENES = new HashMap<>();
     private static final Map<BlockState, BlockUVSet> UV_CACHE = new HashMap<>();
     private static final Map<String, Entity> DUMMY_ENTITIES = new HashMap<>();
+    private static ClientLevel lastClientLevel;
 
     private TriRealmViewportRenderer() {
     }
@@ -194,7 +202,12 @@ public final class TriRealmViewportRenderer {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        if (Minecraft.getInstance().level == null) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != lastClientLevel) {
+            DUMMY_ENTITIES.clear();
+            lastClientLevel = level;
+        }
+        if (level == null) {
             clearAll();
             UV_CACHE.clear();
         }
@@ -232,9 +245,11 @@ public final class TriRealmViewportRenderer {
             RenderSystem.applyModelViewMatrix();
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            RenderSystem.clearColor(0.0F, 0.0F, 0.0F, 1.0F);
         }
     }
 
@@ -253,6 +268,9 @@ public final class TriRealmViewportRenderer {
         float time = mc.level.getGameTime() + partial;
         byte[] realms = currentPanelRealms(mc.level);
 
+        drawDimensionalSeam(gg, xLeft, h, time);
+        drawDimensionalSeam(gg, xRight, h, time + 3.7F);
+
         // 1. 若处于鼠标点选跃迁态，对悬停面板渲染醒目炽金/绯红/紫曜发光边框与跃迁提示！
         int hov = hoveredPanel;
         if (hov == 0 || hov == 1 || hov == 2) {
@@ -267,20 +285,29 @@ public final class TriRealmViewportRenderer {
             gg.fill(px0, 0, px0 + 3, h, border);
             gg.fill(px1 - 3, 0, px1, h, border);
 
+            boolean ready = hov != 1 && getLoadedFaceCount(realms[hov]) > 0;
             Component prompt = hov == 1
                     ? Component.translatable("hud.wanyeyouri.realm_current", Component.translatable(realmLangKey(realms[hov])))
-                    : Component.translatable("hud.wanyeyouri.realm_click_leap", Component.translatable(realmLangKey(realms[hov])));
+                    : ready ? Component.translatable("hud.wanyeyouri.realm_click_leap",
+                            Component.translatable(realmLangKey(realms[hov]))) : Component.literal("Syncing...");
             int cx = (px0 + px1) / 2;
             int cy = h / 2;
+            if (ready) {
+                drawArrivalReticle(gg, cx, cy, time);
+                cy += 27;
+            }
             int tw = mc.font.width(prompt);
             gg.fill(cx - tw / 2 - 12, cy - 10, cx + tw / 2 + 12, cy + 12, 0xCC0A0508);
             gg.fill(cx - tw / 2 - 12, cy + 11, cx + tw / 2 + 12, cy + 13, border);
             gg.drawCenteredString(mc.font, prompt, cx, cy - 3, accent);
         }
 
-        // 2. 两条橙黑「万业蜃楼」风格次元裂隙竖分隔线
-        drawDimensionalSeam(gg, xLeft, h, time);
-        drawDimensionalSeam(gg, xRight, h, time + 3.7F);
+        if (hov != 0 && getLoadedFaceCount(realms[0]) == 0) {
+            gg.drawCenteredString(mc.font, Component.literal("Syncing..."), xLeft / 2, h / 2, 0xFFE7BA87);
+        }
+        if (hov != 2 && getLoadedFaceCount(realms[2]) == 0) {
+            gg.drawCenteredString(mc.font, Component.literal("Syncing..."), xRight + (w - xRight) / 2, h / 2, 0xFFE7BA87);
+        }
 
         // 3. 顶部极简三界铭文
         drawRealmTag(gg, mc, Component.translatable(realmLangKey(realms[0])), xLeft / 2, 10, realmAccentColor(realms[0]), hov == 0);
@@ -297,6 +324,13 @@ public final class TriRealmViewportRenderer {
     }
 
     private static void drawDimensionalSeam(GuiGraphics gg, int cx, int h, float time) {
+        int width = Math.min(19, Math.max(6, gg.guiWidth() / 30));
+        for (int i = 0; i < width; i++) {
+            float fade = 1.0F - i / (float) width;
+            int shade = ((int) (130 * fade * fade) << 24) | 0x070306;
+            gg.fill(cx - 3 - i, 0, cx - 2 - i, h, shade);
+            gg.fill(cx + 2 + i, 0, cx + 3 + i, h, shade);
+        }
         gg.fill(cx - 5, 0, cx + 6, h, 0x38FF6A14);
         gg.fill(cx - 3, 0, cx + 4, h, 0x99FF8C24);
         gg.fill(cx - 2, 0, cx + 3, h, 0xFF0A0406);
@@ -314,6 +348,18 @@ public final class TriRealmViewportRenderer {
         }
     }
 
+    private static void drawArrivalReticle(GuiGraphics gg, int x, int y, float time) {
+        int ink = 0xAE080406;
+        int glow = ((int) (155 + 30 * Mth.sin(time * 0.19F)) << 24) | 0xFFBD64;
+        gg.fill(x - 14, y - 1, x + 15, y + 2, ink);
+        gg.fill(x - 1, y - 14, x + 2, y + 15, ink);
+        gg.fill(x - 13, y, x - 5, y + 1, glow);
+        gg.fill(x + 6, y, x + 14, y + 1, glow);
+        gg.fill(x, y - 13, x + 1, y - 5, glow);
+        gg.fill(x, y + 6, x + 1, y + 14, glow);
+        gg.fill(x, y, x + 1, y + 1, glow);
+    }
+
     private static void drawRealmTag(GuiGraphics gg, Minecraft mc, Component text, int centerX, int y, int color, boolean highlight) {
         int tw = mc.font.width(text);
         int padX = highlight ? 12 : 9;
@@ -326,19 +372,18 @@ public final class TriRealmViewportRenderer {
                                            int vx, int panelW, int fbH, float partial, float time) {
         GlStateManager._viewport(vx, 0, panelW, fbH);
         RenderSystem.enableScissor(vx, 0, panelW, fbH);
+        RenderSystem.depthMask(true);
 
         float skyR, skyG, skyB;
         if (realm == TriRealmSyncPayload.REALM_NETHER) {
-            skyR = 0.28F; skyG = 0.06F; skyB = 0.04F;
+            skyR = 0.29F; skyG = 0.065F; skyB = 0.045F;
         } else if (realm == TriRealmSyncPayload.REALM_END) {
-            skyR = 0.045F; skyG = 0.025F; skyB = 0.10F;
+            skyR = 0.075F; skyG = 0.039F; skyB = 0.135F;
         } else {
             skyR = 0.50F; skyG = 0.70F; skyB = 0.96F;
         }
         RenderSystem.clearColor(skyR, skyG, skyB, 1.0F);
         RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-
-        drawBackdropGradient(realm, time);
 
         float aspect = Math.max(0.1F, panelW / (float) fbH);
         float fovRad = (float) Math.toRadians(Mth.clamp(mc.options.fov().get(), 58, 105));
@@ -356,136 +401,181 @@ public final class TriRealmViewportRenderer {
 
         Matrix4fStack mvStack = RenderSystem.getModelViewStack();
         mvStack.pushMatrix();
-        mvStack.identity();
-        mvStack.mul(viewRot);
-        RenderSystem.applyModelViewMatrix();
+        try {
+            mvStack.set(viewRot);
+            RenderSystem.applyModelViewMatrix();
 
-        // 渲染真实维度 45×27×45 沉浸式体素网格（带柔和距离雾化融合，彻底消除切块边界！）
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
-        if (scene != null && !scene.faces.isEmpty()) {
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            if (scene != null && !scene.faces.isEmpty()) {
+                renderTerrain(mc, mvStack, realm, scene, realmCam, time, skyR, skyG, skyB);
+            }
+            if (scene != null && !scene.entities.isEmpty() && mc.level != null) {
+                renderRealmEntities(mc, mc.level, scene.entities, realmCam, partial, time);
+            }
+
+            PoseStack vfxPose = new PoseStack();
+            NirvanaWorldEffects.renderMirroredCombatVfx(vfxPose, mc.renderBuffers().bufferSource(), nativeCam, partial, time);
+        } finally {
+            mvStack.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+        }
+
+        // Apply the same atmospheric gradient to the sky and terrain once their horizon colors match.
+        drawAtmosphere(realm, time);
+    }
+
+    private static void renderTerrain(Minecraft mc, Matrix4fStack mvStack, byte realm, RealmScene scene, Vec3 camera,
+                                      float time, float skyR, float skyG, float skyB) {
+        float oldFogStart = RenderSystem.getShaderFogStart();
+        float oldFogEnd = RenderSystem.getShaderFogEnd();
+        float[] oldFogColor = RenderSystem.getShaderFogColor().clone();
+        FogShape oldFogShape = RenderSystem.getShaderFogShape();
+        int oldLightTexture = RenderSystem.getShaderTexture(2);
+        mvStack.pushMatrix();
+        try {
+            // Stretch the terrain positions for the fog calculation and undo it in the view transform.
+            mvStack.scale(1.0F, 1.0F / FOG_VERTICAL_SCALE, 1.0F);
+            RenderSystem.applyModelViewMatrix();
+            double edgeX = Math.min(camera.x - scene.min.x, scene.max.x - camera.x);
+            double edgeY = Math.min(camera.y - scene.min.y, scene.max.y - camera.y) * FOG_VERTICAL_SCALE;
+            double edgeZ = Math.min(camera.z - scene.min.z, scene.max.z - camera.z);
+            float maxFogEnd = realm == TriRealmSyncPayload.REALM_END ? 24.0F : 20.0F;
+            float fogEnd = Mth.clamp((float) Math.min(edgeY, Math.min(edgeX, edgeZ)) - 1.0F, 0.2F, maxFogEnd);
+            RenderSystem.setShaderFogStart(fogEnd * 0.56F);
+            RenderSystem.setShaderFogEnd(fogEnd);
+            RenderSystem.setShaderFogShape(FogShape.SPHERE);
+            RenderSystem.setShaderFogColor(skyR, skyG, skyB, 1.0F);
+
+            // The block shader applies fog after sampling the texture, so even emissive faces reach the sky color.
+            var shader = GameRenderer.getRendertypeCutoutShader();
+            if (shader == null) return;
+            if (shader.CHUNK_OFFSET != null) shader.CHUNK_OFFSET.set(0.0F, 0.0F, 0.0F);
+            RenderSystem.setShader(() -> shader);
             RenderSystem.setShaderTexture(0, InventoryMenu.BLOCK_ATLAS);
-            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            float cx = (float) realmCam.x;
-            float cy = (float) realmCam.y;
-            float cz = (float) realmCam.z;
-            float fogStart = realm == TriRealmSyncPayload.REALM_END ? 17.5F : 11.5F;
-            float fogSpan = realm == TriRealmSyncPayload.REALM_END ? 14.0F : 13.0F;
+            mc.gameRenderer.lightTexture().turnOnLightLayer();
+            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
+            float cx = (float) camera.x;
+            float cy = (float) camera.y;
+            float cz = (float) camera.z;
             for (CachedFace f : scene.faces) {
-                float fx = f.x0 - cx, fy = f.y0 - cy, fz = f.z0 - cz;
-                float dist = Mth.sqrt(fx * fx + fy * fy + fz * fz);
-                float fog = f.emissive
-                        ? Mth.clamp((dist - 20.0F) / 14.0F, 0.0F, 0.40F)
-                        : Mth.clamp((dist - fogStart) / fogSpan, 0.0F, 0.85F);
-                int r = (int) Mth.lerp(fog, f.r, skyR * 255.0F);
-                int g = (int) Mth.lerp(fog, f.g, skyG * 255.0F);
-                int b = (int) Mth.lerp(fog, f.b, skyB * 255.0F);
-                bb.addVertex(f.x0 - cx, f.y0 - cy, f.z0 - cz).setUv(f.u0, f.v1).setColor(r, g, b, 255);
-                bb.addVertex(f.x1 - cx, f.y1 - cy, f.z1 - cz).setUv(f.u1, f.v1).setColor(r, g, b, 255);
-                bb.addVertex(f.x2 - cx, f.y2 - cy, f.z2 - cz).setUv(f.u1, f.v0).setColor(r, g, b, 255);
-                bb.addVertex(f.x3 - cx, f.y3 - cy, f.z3 - cz).setUv(f.u0, f.v0).setColor(r, g, b, 255);
+                int r = f.r, g = f.g, b = f.b;
+                if (f.glow == SurfaceGlow.LAVA) {
+                    float pulse = 0.88F + 0.12F * Mth.sin(time * 0.14F + f.glowPhase);
+                    r = (int) (r * pulse);
+                    g = (int) (g * pulse);
+                    b = (int) (b * pulse);
+                } else if (f.glow == SurfaceGlow.OBSIDIAN) {
+                    float shimmer = 0.5F + 0.5F * Mth.sin(time * 0.11F + f.glowPhase);
+                    r = Math.min(255, r + (int) Mth.lerp(shimmer, 22.0F, 39.0F));
+                    g = Math.min(255, g + (int) Mth.lerp(shimmer, 7.0F, 26.0F));
+                    b = Math.min(255, b + (int) Mth.lerp(shimmer, 39.0F, 14.0F));
+                }
+                emitTerrainVertex(bb, f.x0 - cx, f.y0 - cy, f.z0 - cz, f.u0, f.v1, r, g, b);
+                emitTerrainVertex(bb, f.x1 - cx, f.y1 - cy, f.z1 - cz, f.u1, f.v1, r, g, b);
+                emitTerrainVertex(bb, f.x2 - cx, f.y2 - cy, f.z2 - cz, f.u1, f.v0, r, g, b);
+                emitTerrainVertex(bb, f.x3 - cx, f.y3 - cy, f.z3 - cz, f.u0, f.v0, r, g, b);
             }
             MeshData mesh = bb.build();
             if (mesh != null) {
                 BufferUploader.drawWithShader(mesh);
             }
+        } finally {
+            RenderSystem.setShaderTexture(2, oldLightTexture);
+            RenderSystem.setShaderFogStart(oldFogStart);
+            RenderSystem.setShaderFogEnd(oldFogEnd);
+            RenderSystem.setShaderFogColor(oldFogColor[0], oldFogColor[1], oldFogColor[2], oldFogColor[3]);
+            RenderSystem.setShaderFogShape(oldFogShape);
+            mvStack.popMatrix();
+            RenderSystem.applyModelViewMatrix();
         }
-
-        // 渲染真实维度生灵与末影水晶
-        if (scene != null && !scene.entities.isEmpty() && mc.level != null) {
-            renderRealmEntities(mc, mc.level, scene.entities, realmCam);
-        }
-
-        // 同步镜像渲染三界齐发的水墨斩痕、日炎柱与蜃楼特效（相对 nativeCam 精确重合！）
-        PoseStack vfxPose = new PoseStack();
-        NirvanaWorldEffects.renderMirroredCombatVfx(vfxPose, mc.renderBuffers().bufferSource(), nativeCam, partial, time);
-
-        mvStack.popMatrix();
-        RenderSystem.applyModelViewMatrix();
     }
 
-    private static void drawBackdropGradient(byte realm, float time) {
+    private static void emitTerrainVertex(BufferBuilder bb, float x, float y, float z, float u, float v,
+                                          int r, int g, int b) {
+        bb.addVertex(x, y * FOG_VERTICAL_SCALE, z).setColor(r, g, b, 255)
+                .setUv(u, v).setLight(LightTexture.FULL_BRIGHT).setNormal(0.0F, 1.0F, 0.0F);
+    }
+
+    private static void drawAtmosphere(byte realm, float time) {
         RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(-1, 1, -1, 1, -1, 1), VertexSorting.ORTHOGRAPHIC_Z);
         Matrix4fStack mv = RenderSystem.getModelViewStack();
         mv.pushMatrix();
-        mv.identity();
-        RenderSystem.applyModelViewMatrix();
+        try {
+            mv.identity();
+            RenderSystem.applyModelViewMatrix();
 
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.disableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-        int topR, topG, topB, midR, midG, midB, botR, botG, botB;
-        if (realm == TriRealmSyncPayload.REALM_NETHER) {
-            topR = 44; topG = 9; topB = 8;
-            midR = 112; midG = 26; midB = 14;
-            botR = 178; botG = 58; botB = 20;
-        } else if (realm == TriRealmSyncPayload.REALM_END) {
-            topR = 8; topG = 5; topB = 22;
-            midR = 28; midG = 14; midB = 56;
-            botR = 14; botG = 8; botB = 30;
-        } else {
-            topR = 88; topG = 148; topB = 235;
-            midR = 142; midG = 192; midB = 248;
-            botR = 196; botG = 224; botB = 252;
-        }
-
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        bb.addVertex(-1, 0, 0).setColor(midR, midG, midB, 255);
-        bb.addVertex(1, 0, 0).setColor(midR, midG, midB, 255);
-        bb.addVertex(1, 1, 0).setColor(topR, topG, topB, 255);
-        bb.addVertex(-1, 1, 0).setColor(topR, topG, topB, 255);
-
-        bb.addVertex(-1, -1, 0).setColor(botR, botG, botB, 255);
-        bb.addVertex(1, -1, 0).setColor(botR, botG, botB, 255);
-        bb.addVertex(1, 0, 0).setColor(midR, midG, midB, 255);
-        bb.addVertex(-1, 0, 0).setColor(midR, midG, midB, 255);
-
-        if (realm == TriRealmSyncPayload.REALM_END) {
-            for (int i = 0; i < 64; i++) {
-                float sx = ((i * 0.371F) % 1.0F) * 2.0F - 1.0F;
-                float sy = ((i * 0.619F) % 1.0F) * 2.0F - 1.0F;
-                float twinkle = 0.55F + 0.45F * Mth.sin(time * 0.14F + i * 2.3F);
-                float sz = (i % 5 == 0) ? 0.015F : 0.008F;
-                int a = (int) (210 * twinkle);
-                bb.addVertex(sx - sz, sy - sz, 0).setColor(225, 198, 255, a);
-                bb.addVertex(sx + sz, sy - sz, 0).setColor(225, 198, 255, a);
-                bb.addVertex(sx + sz, sy + sz, 0).setColor(225, 198, 255, a);
-                bb.addVertex(sx - sz, sy + sz, 0).setColor(225, 198, 255, a);
+            int top, bottom;
+            if (realm == TriRealmSyncPayload.REALM_NETHER) {
+                top = 0x5A20060A;
+                bottom = 0x60C74415;
+            } else if (realm == TriRealmSyncPayload.REALM_END) {
+                top = 0x60070314;
+                bottom = 0x38280F38;
+            } else {
+                top = 0x4B285CD1;
+                bottom = 0x58D0E6FD;
             }
-        } else if (realm == TriRealmSyncPayload.REALM_NETHER) {
-            for (int i = 0; i < 32; i++) {
-                float sx = ((i * 0.413F + time * 0.002F) % 1.0F) * 2.0F - 1.0F;
-                float sy = ((i * 0.289F + time * 0.009F) % 1.0F) * 2.0F - 1.0F;
-                float sz = 0.013F;
-                bb.addVertex(sx - sz, sy - sz, 0).setColor(255, 152, 46, 185);
-                bb.addVertex(sx + sz, sy - sz, 0).setColor(255, 152, 46, 185);
-                bb.addVertex(sx + sz, sy + sz, 0).setColor(255, 152, 46, 185);
-                bb.addVertex(sx - sz, sy + sz, 0).setColor(255, 152, 46, 185);
-            }
-        }
 
-        MeshData m = bb.build();
-        if (m != null) {
-            BufferUploader.drawWithShader(m);
+            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            bb.addVertex(-1, 0, 0).setColor(top & 0x00FFFFFF);
+            bb.addVertex(1, 0, 0).setColor(top & 0x00FFFFFF);
+            bb.addVertex(1, 1, 0).setColor(top);
+            bb.addVertex(-1, 1, 0).setColor(top);
+
+            bb.addVertex(-1, -1, 0).setColor(bottom);
+            bb.addVertex(1, -1, 0).setColor(bottom);
+            bb.addVertex(1, 0, 0).setColor(bottom & 0x00FFFFFF);
+            bb.addVertex(-1, 0, 0).setColor(bottom & 0x00FFFFFF);
+
+            if (realm == TriRealmSyncPayload.REALM_END) {
+                for (int i = 0; i < 48; i++) {
+                    float x = ((i * 0.371F) % 1.0F) * 2.0F - 1.0F;
+                    float y = (i * 0.619F) % 1.0F;
+                    float twinkle = 0.55F + 0.45F * Mth.sin(time * 0.14F + i * 2.3F);
+                    float size = i % 5 == 0 ? 0.013F : 0.006F;
+                    drawAtmosphereSpeck(bb, x, y, size, ((int) (85.0F * twinkle) << 24) | 0xE1C6FF);
+                }
+            } else if (realm == TriRealmSyncPayload.REALM_NETHER) {
+                for (int i = 0; i < 24; i++) {
+                    float x = ((i * 0.413F + time * 0.002F) % 1.0F) * 2.0F - 1.0F;
+                    float y = ((i * 0.289F + time * 0.009F) % 1.0F) * 2.0F - 1.0F;
+                    drawAtmosphereSpeck(bb, x, y, 0.010F, 0x73FF982E);
+                }
+            }
+
+            MeshData mesh = bb.build();
+            if (mesh != null) {
+                BufferUploader.drawWithShader(mesh);
+            }
+        } finally {
+            mv.popMatrix();
+            RenderSystem.applyModelViewMatrix();
         }
-        mv.popMatrix();
-        RenderSystem.applyModelViewMatrix();
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void renderRealmEntities(Minecraft mc, ClientLevel level, List<RealmEntitySnap> entities, Vec3 camPos) {
+    private static void drawAtmosphereSpeck(BufferBuilder bb, float x, float y, float size, int color) {
+        bb.addVertex(x - size, y - size, 0).setColor(color);
+        bb.addVertex(x + size, y - size, 0).setColor(color);
+        bb.addVertex(x + size, y + size, 0).setColor(color);
+        bb.addVertex(x - size, y + size, 0).setColor(color);
+    }
+
+    private static void renderRealmEntities(Minecraft mc, ClientLevel level, List<RealmEntitySnap> entities,
+                                            Vec3 camPos, float partial, float time) {
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        PoseStack pose = new PoseStack();
         for (RealmEntitySnap es : entities) {
             Entity dummy = DUMMY_ENTITIES.computeIfAbsent(es.entityTypeId(), id -> {
                 ResourceLocation rl = ResourceLocation.tryParse(id);
@@ -495,6 +585,10 @@ public final class TriRealmViewportRenderer {
             });
             if (dummy == null) continue;
             try {
+                dummy.tickCount = (int) time;
+                if (dummy instanceof EndCrystal crystal) {
+                    crystal.time = (int) time;
+                }
                 dummy.setYRot(es.yaw());
                 dummy.yRotO = es.yaw();
                 if (dummy instanceof LivingEntity lv) {
@@ -503,12 +597,9 @@ public final class TriRealmViewportRenderer {
                     lv.yHeadRot = es.yaw();
                     lv.yHeadRotO = es.yaw();
                 }
-                pose.pushPose();
+                PoseStack pose = new PoseStack();
                 pose.translate(es.x() - camPos.x, es.y() - camPos.y, es.z() - camPos.z);
-                var renderer = dispatcher.getRenderer(dummy);
-                ((net.minecraft.client.renderer.entity.EntityRenderer) renderer)
-                        .render(dummy, es.yaw(), 0.0F, pose, buf, LightTexture.FULL_BRIGHT);
-                pose.popPose();
+                dispatcher.getRenderer(dummy).render(dummy, es.yaw(), partial, pose, buf, LightTexture.FULL_BRIGHT);
             } catch (Throwable ignored) {
             }
         }
@@ -519,7 +610,7 @@ public final class TriRealmViewportRenderer {
         int sx = p.sizeX(), sy = p.sizeY(), sz = p.sizeZ();
         int total = sx * sy * sz;
         if (total <= 0) {
-            return new RealmScene(p.realm(), p.camOffsetX(), p.camOffsetY(), p.camOffsetZ(), List.of(), p.entities());
+            return new RealmScene(p, List.of());
         }
 
         BlockState[] pal = new BlockState[p.palette().length];
@@ -569,6 +660,13 @@ public final class TriRealmViewportRenderer {
                     if (st.isAir()) continue;
                     BlockUVSet uvSet = getOrComputeBlockUV(mc, brd, st);
                     int wx = p.originX() + dx;
+                    SurfaceGlow glow = SurfaceGlow.NONE;
+                    if (p.realm() == TriRealmSyncPayload.REALM_NETHER && (st.is(Blocks.LAVA) || st.is(Blocks.MAGMA_BLOCK))) {
+                        glow = SurfaceGlow.LAVA;
+                    } else if (p.realm() == TriRealmSyncPayload.REALM_END && st.is(Blocks.OBSIDIAN)) {
+                        glow = SurfaceGlow.OBSIDIAN;
+                    }
+                    float phase = glow == SurfaceGlow.NONE ? 0.0F : (float) ((wx + (double) wz) % (2.0 * Math.PI));
 
                     for (int d = 0; d < 6; d++) {
                         Direction dir = DIRS[d];
@@ -591,17 +689,14 @@ public final class TriRealmViewportRenderer {
                             cr = (int) (cr * 0.56F); cg = (int) (cg * 0.88F); cb = (int) (cb * 0.42F);
                         } else if (st.is(Blocks.WATER)) {
                             cr = (int) (cr * 0.28F); cg = (int) (cg * 0.55F); cb = (int) (cb * 0.96F);
-                        } else if (st.is(Blocks.OBSIDIAN)) {
-                            // 末地黑曜石柱微提紫辉轮廓，在深邃末地星空中更醒目立体！
-                            cr = Math.min(255, cr + 22); cg = Math.min(255, cg + 10); cb = Math.min(255, cb + 36);
                         }
                         float[] uv = uvSet.uvs[d];
-                        faces.add(makeFace(wx, wy, wz, dir, uv[0], uv[1], uv[2], uv[3], cr, cg, cb, uvSet.emissive));
+                        faces.add(makeFace(wx, wy, wz, dir, uv[0], uv[1], uv[2], uv[3], cr, cg, cb, glow, phase));
                     }
                 }
             }
         }
-        return new RealmScene(p.realm(), p.camOffsetX(), p.camOffsetY(), p.camOffsetZ(), faces, p.entities());
+        return new RealmScene(p, faces);
     }
 
     private static float faceShade(Direction d) {
@@ -615,26 +710,26 @@ public final class TriRealmViewportRenderer {
 
     private static CachedFace makeFace(float x, float y, float z, Direction dir,
                                        float u0, float v0, float u1, float v1,
-                                       int r, int g, int b, boolean emissive) {
+                                       int r, int g, int b, SurfaceGlow glow, float phase) {
         return switch (dir) {
             case UP -> new CachedFace(
                     x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
             case DOWN -> new CachedFace(
                     x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
             case NORTH -> new CachedFace(
                     x + 1, y, z, x, y, z, x, y + 1, z, x + 1, y + 1, z,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
             case SOUTH -> new CachedFace(
                     x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, x, y + 1, z + 1,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
             case WEST -> new CachedFace(
                     x, y, z, x, y, z + 1, x, y + 1, z + 1, x, y + 1, z,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
             case EAST -> new CachedFace(
                     x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, x + 1, y + 1, z + 1,
-                    u0, v0, u1, v1, r, g, b, emissive);
+                    u0, v0, u1, v1, r, g, b, glow, phase);
         };
     }
 

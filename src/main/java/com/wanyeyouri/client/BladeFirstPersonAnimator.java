@@ -8,6 +8,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 /**
  * 「万业有日涅槃无枝」第一人称重刃身法与三段连斩动画控制器（v2.2）。
@@ -20,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
  * </ul>
  */
 public final class BladeFirstPersonAnimator {
+    private static Level lastLevel;
     private static int comboIndex = 0;
     private static boolean prevSwinging = false;
     private static int prevSwingTime = 99;
@@ -32,6 +34,13 @@ public final class BladeFirstPersonAnimator {
     private static long lastRecoilUpdateTime = -1L;
 
     private BladeFirstPersonAnimator() {
+    }
+
+    static void updateLevel(Level level) {
+        if (level != lastLevel) {
+            resetState();
+            lastLevel = level;
+        }
     }
 
     /** 切换存档或退出世界时彻底清零客户端动画时钟，防止跨世界时间回退错乱。 */
@@ -61,6 +70,7 @@ public final class BladeFirstPersonAnimator {
     public static boolean apply(PoseStack pose, LocalPlayer player, HumanoidArm arm,
                                 ItemStack stack, float partialTick, float equipProcess,
                                 float swingProcess) {
+        updateLevel(player.level());
         float s = (arm == HumanoidArm.RIGHT) ? 1.0F : -1.0F;
         long gameTime = player.level().getGameTime();
         float time = gameTime + partialTick;
