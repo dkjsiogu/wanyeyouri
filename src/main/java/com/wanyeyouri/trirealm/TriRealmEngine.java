@@ -74,9 +74,7 @@ public final class TriRealmEngine {
     private static final int END_RADIUS_XZ = 26;
     private static final int END_RADIUS_Y = 16;
     private static final int FAST_CARVE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-    /** 服务器全局每 tick 最多同步的侧屏维度快照数（多持刃者共享配额，防止 N 倍同步扫描拉爆主线程）。 */
-    private static final int MAX_NEW_CHUNKS_INITIAL_SNAPSHOT = 4;
-    private static final int MAX_NEW_CHUNKS_PERIODIC_SNAPSHOT = 2;
+    /** 全部三个真实维度槽位：由服务器全局每 tick 最多同步 1 帧单维度侧屏快照共享轮转。 */
     private static final byte[] ALL_REALMS = {
             TriRealmSyncPayload.REALM_NETHER,
             TriRealmSyncPayload.REALM_OVERWORLD,
@@ -157,9 +155,6 @@ public final class TriRealmEngine {
     }
 
     private record Arrival(Vec3 pos, boolean carve) {
-    }
-
-    private record SnapshotResult(TriRealmSyncPayload payload, boolean hasUnloadedChunks) {
     }
 
     private record FlightState(boolean mayFly, boolean flying, GameType gameMode) {
@@ -743,23 +738,14 @@ public final class TriRealmEngine {
         }
         Vec3 off = st.offsetFromCurrent(sp, targetDim);
         BlockPos center = BlockPos.containing(sp.position().add(off));
-        int maxChunkLoads = st.realmInitial[realm]
-                ? MAX_NEW_CHUNKS_INITIAL_SNAPSHOT
-                : MAX_NEW_CHUNKS_PERIODIC_SNAPSHOT;
-        SnapshotResult res = buildRealmSnapshotInternal(targetLevel, realm, off, center, maxChunkLoads);
-        WanYeNetworking.sendToPlayer(sp, res.payload());
+        WanYeNetworking.sendToPlayer(sp, buildRealmSnapshot(targetLevel, realm, off, center));
         st.lastRealmSyncTick[realm] = st.ticks;
         st.lastRealmSyncPos[realm] = sp.position();
-        st.realmInitial[realm] = st.realmInitial[realm] && res.hasUnloadedChunks();
-        st.realmDirty[realm] = res.hasUnloadedChunks();
+        st.realmInitial[realm] = false;
+        st.realmDirty[realm] = false;
     }
 
     public static TriRealmSyncPayload buildRealmSnapshot(ServerLevel level, byte realm, Vec3 camOffset, BlockPos center) {
-        return buildRealmSnapshotInternal(level, realm, camOffset, center, Integer.MAX_VALUE).payload();
-    }
-
-    private static SnapshotResult buildRealmSnapshotInternal(ServerLevel level, byte realm, Vec3 camOffset,
-                                                             BlockPos center, int maxChunkLoads) {
         int radXZ = realm == TriRealmSyncPayload.REALM_END ? END_RADIUS_XZ : RADIUS_XZ;
         int radY = realm == TriRealmSyncPayload.REALM_END ? END_RADIUS_Y : RADIUS_Y;
         int ox = center.getX() - radXZ;
@@ -776,21 +762,10 @@ public final class TriRealmEngine {
         int cw = cx1 - cx0 + 1;
         int ch = cz1 - cz0 + 1;
         LevelChunk[] chunks = new LevelChunk[cw * ch];
-        int loadedNow = 0;
-        boolean hasUnloadedChunks = false;
         for (int cz = cz0; cz <= cz1; cz++) {
             int row = (cz - cz0) * cw;
             for (int cx = cx0; cx <= cx1; cx++) {
-                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) {
-                    if (loadedNow < maxChunkLoads) {
-                        chunk = level.getChunk(cx, cz);
-                        loadedNow++;
-                    } else {
-                        hasUnloadedChunks = true;
-                    }
-                }
-                chunks[row + (cx - cx0)] = chunk;
+                chunks[row + (cx - cx0)] = level.getChunk(cx, cz);
             }
         }
 
@@ -887,7 +862,7 @@ public final class TriRealmEngine {
             if (entities.size() >= TriRealmSyncPayload.MAX_ENTITIES) break;
         }
 
-        return new SnapshotResult(new TriRealmSyncPayload(realm, camOffset.x, camOffset.y, camOffset.z,
-                ox, oy, oz, sx, sy, sz, paletteArr, rleArr, entities), hasUnloadedChunks);
+        return new TriRealmSyncPayload(realm, camOffset.x, camOffset.y, camOffset.z,
+                ox, oy, oz, sx, sy, sz, paletteArr, rleArr, entities);
     }
 }
