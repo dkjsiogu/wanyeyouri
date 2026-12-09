@@ -11,6 +11,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Container;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -72,7 +74,7 @@ public final class CausalJournal {
         }
     }
 
-    private record SequencedEntry(long seq, Object payload) {
+    private record SequencedEntry(long seq, long epoch, Object payload) {
     }
 
     private static volatile boolean recordingActive = false;
@@ -92,6 +94,7 @@ public final class CausalJournal {
         }
     };
     private static long generation = 0L;
+    private static long currentEpoch = 1L;
     private static long nextSeq = 1L;
     private static long lastTruncationSeq = 0L;
     private static @Nullable UUID activeRewindOwner = null;
@@ -133,6 +136,19 @@ public final class CausalJournal {
         return nextSeq;
     }
 
+    /**
+     * 当新玩家开启一段因果律句子时开启新纪元并清空去重表，
+     * 保证此后触碰的任何方块（即便已被更早的在线/离线玩家改过）都会记录新句子起点的真实基线，
+     * 避免后启动玩家先回放时遗漏自己造成的改动。
+     */
+    public static void beginSentenceEpoch() {
+        if (!TIMELINE.isEmpty() || !ACTIVE_REWIND_QUEUE.isEmpty()) {
+            currentEpoch++;
+            SEEN_BLOCK_FIRST_STATE.clear();
+            SEEN_CHUNK_FIRST_STATE.clear();
+        }
+    }
+
     public static boolean wasTruncatedSince(long startSeq) {
         return lastTruncationSeq >= startSeq;
     }
@@ -153,6 +169,7 @@ public final class CausalJournal {
         activeRewindOwner = null;
         activeRewindChunkEstimate = 0;
         lastRewindTick = -1;
+        currentEpoch = 1L;
         nextSeq = 1L;
         lastTruncationSeq = 0L;
         TIMELINE.clear();
@@ -222,7 +239,7 @@ public final class CausalJournal {
         }
         long seq = nextSeq++;
         SEEN_BLOCK_FIRST_STATE.put(key, seq);
-        TIMELINE.addLast(new SequencedEntry(seq, new BlockDelta(level.dimension(), posLong, oldState,
+        TIMELINE.addLast(new SequencedEntry(seq, currentEpoch, new BlockDelta(level.dimension(), posLong, oldState,
                 blockEntityTag == null ? null : blockEntityTag.copy())));
         blockCount++;
         return !oldState.hasBlockEntity() || blockEntityTag != null;
@@ -285,7 +302,7 @@ public final class CausalJournal {
             return;
         }
         seen.or(changed);
-        TIMELINE.addLast(new SequencedEntry(nextSeq++, snapshot));
+        TIMELINE.addLast(new SequencedEntry(nextSeq++, currentEpoch, snapshot));
         chunkCount++;
     }
 
@@ -309,7 +326,7 @@ public final class CausalJournal {
             nbt.putShort("DeathTime", (short) 0);
             nbt.putShort("HurtTime", (short) 0);
             nbt.putShort("Fire", (short) 0);
-            TIMELINE.addLast(new SequencedEntry(nextSeq++,
+            TIMELINE.addLast(new SequencedEntry(nextSeq++, currentEpoch,
                     new DeadEntityRecord(level.dimension(), nbt, entity.position(), entity.getUUID())));
             entityCount++;
         } catch (Throwable ignored) {
@@ -413,10 +430,12 @@ public final class CausalJournal {
                         }
                         restoreChunkSnapshot(lvl, chunk, cs);
                     }
-                    BitSet seen = SEEN_CHUNK_FIRST_STATE.get(cs.key());
-                    if (seen != null) {
-                        seen.andNot(cs.changedBlocks());
-                        if (seen.isEmpty()) SEEN_CHUNK_FIRST_STATE.remove(cs.key());
+                    if (se.epoch() == currentEpoch) {
+                        BitSet seen = SEEN_CHUNK_FIRST_STATE.get(cs.key());
+                        if (seen != null) {
+                            seen.andNot(cs.changedBlocks());
+                            if (seen.isEmpty()) SEEN_CHUNK_FIRST_STATE.remove(cs.key());
+                        }
                     }
                     chunkCount = Math.max(0, chunkCount - 1);
                     chunkBudget--;
@@ -466,6 +485,7 @@ public final class CausalJournal {
             recordingActive = false;
             TIMELINE.clear();
             resetCaptureTracking();
+            currentEpoch = 1L;
             lastTruncationSeq = 0L;
         } else {
             recordingActive = hasOnlineUsers;
@@ -500,7 +520,10 @@ public final class CausalJournal {
                 if (current != target) {
                     if (current.getLightEmission(level, pos) > 0) removedLights.set(index);
                     if (current.hasBlockEntity()) {
-                        chunk.getBlockEntity(pos);
+                        BlockEntity existingBe = chunk.getBlockEntity(pos);
+                        if (existingBe instanceof Container container) {
+                            Containers.dropContents(level, pos, container);
+                        }
                         chunk.removeBlockEntity(pos);
                     }
                     sec.setBlockState(x, y, z, target, false);

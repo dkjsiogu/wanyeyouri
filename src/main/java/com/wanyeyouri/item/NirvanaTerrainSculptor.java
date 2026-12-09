@@ -11,14 +11,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.Clearable;
-import net.minecraft.world.Container;
-import net.minecraft.world.Containers;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -109,16 +105,14 @@ public final class NirvanaTerrainSculptor {
     }
 
     /**
-     * 统一受因果账本托管的方块替换：仅当该位置的方块实体完整 NBT 已被 {@link CausalJournal}
-     * 首次可靠托管时才静默清空容器防止复原刷物；未记录、达到上限或此前已记录其他方块时不清空容器，
-     * 交由原版破坏流程正常掉落物品，杜绝吞物与刷物。
+     * 统一受因果账本保护的方块替换：
+     * 永远保留含方块实体的容器/功能方块（箱子、潜影盒、熔炉及模组存储方块等），
+     * 避免因服务端重启清空内存态因果账本导致物品永久丢失，亦彻底杜绝复原刷物。
      */
     public static void replaceBlockWithEscrow(ServerLevel level, BlockPos pos, BlockState oldState,
                                               BlockState replacement, int flags) {
-        boolean escrowed = CausalJournal.recordBlockBeforeChange(level, pos, oldState);
-        if (oldState.hasBlockEntity() && escrowed) {
-            Clearable.tryClear(level.getBlockEntity(pos));
-        }
+        if (oldState.hasBlockEntity()) return;
+        CausalJournal.recordBlockBeforeChange(level, pos, oldState);
         level.setBlock(pos, replacement, flags);
     }
 
@@ -441,8 +435,8 @@ public final class NirvanaTerrainSculptor {
                     for (int lz = 0; lz < 16; lz++) {
                         for (int lx = 0; lx < 16; lx++) {
                             BlockState st = sec.getBlockState(lx, ly, lz);
-                            if (st.isAir() || isProtectedForever(st)) continue;
-                            replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, snapshot, journalChanges,
+                            if (st.isAir() || st.hasBlockEntity() || isProtectedForever(st)) continue;
+                            replaceHorizonBlock(level, sec, sIdx, lx, ly, lz, st, air, journalChanges,
                                     changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                             secChanged = true;
                         }
@@ -456,8 +450,8 @@ public final class NirvanaTerrainSculptor {
                         if (mode == 1) {
                             for (int ly = lyStart; ly <= lyEnd; ly++) {
                                 BlockState st = sec.getBlockState(lx, ly, lz);
-                                if (st.isAir() || isProtectedForever(st)) continue;
-                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, snapshot, journalChanges,
+                                if (st.isAir() || st.hasBlockEntity() || isProtectedForever(st)) continue;
+                                replaceHorizonBlock(level, sec, sIdx, lx, ly, lz, st, air, journalChanges,
                                         changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                                 secChanged = true;
                             }
@@ -472,7 +466,7 @@ public final class NirvanaTerrainSculptor {
                                 if (roll >= 0.48F) continue;
                                 BlockState replacement = roll < 0.16F ? magma : rng.nextBoolean() ? blackstone : basalt;
                                 if (st == replacement) continue;
-                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, replacement, snapshot, journalChanges,
+                                replaceHorizonBlock(level, sec, sIdx, lx, ly, lz, st, replacement, journalChanges,
                                         changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                                 secChanged = true;
                             }
@@ -497,23 +491,13 @@ public final class NirvanaTerrainSculptor {
         refreshHorizonChunk(level, chunk, changedColumnYs, removedLights);
     }
 
-    private static void replaceHorizonBlock(ServerLevel level, LevelChunk chunk, LevelChunkSection section, int sectionIndex,
+    private static void replaceHorizonBlock(ServerLevel level, LevelChunkSection section, int sectionIndex,
                                             int x, int y, int z, BlockState oldState, BlockState replacement,
-                                            CausalJournal.ChunkSnapshot snapshot, BitSet journalChanges,
-                                            int[] changedColumnYs, BitSet removedLights, BlockPos pos) {
+                                            BitSet journalChanges, int[] changedColumnYs, BitSet removedLights, BlockPos pos) {
+        if (oldState.hasBlockEntity()) return;
         int column = (z << 4) | x;
         int index = (sectionIndex << 12) | (y << 8) | column;
         int oldLight = oldState.getLightEmission(level, pos);
-        if (oldState.hasBlockEntity()) {
-            // Promote pending BE data; only discard container items silently if this exact BE NBT is escrowed in the snapshot.
-            BlockEntity be = chunk.getBlockEntity(pos);
-            boolean escrowed = snapshot != null && snapshot.blockEntities().containsKey(pos)
-                    && !CausalJournal.isChunkCellRecorded(snapshot.key(), index);
-            if (!escrowed && be instanceof Container container) {
-                Containers.dropContents(level, pos, container);
-            }
-            chunk.removeBlockEntity(pos);
-        }
         section.setBlockState(x, y, z, replacement, false);
         if (journalChanges != null) journalChanges.set(index);
         changedColumnYs[column] = (index >> 8) + 1;
@@ -730,13 +714,12 @@ public final class NirvanaTerrainSculptor {
     }
 
     private static boolean isCarvable(ServerLevel level, BlockPos pos, BlockState state, boolean destroyAll) {
-        if (state.isAir() || state.is(Blocks.BEDROCK) || isProtectedForever(state)) return false;
+        if (state.isAir() || state.is(Blocks.BEDROCK) || state.hasBlockEntity() || isProtectedForever(state)) return false;
         if (destroyAll) {
-            // 三界同观破坏一切模式：黑曜石、哭泣黑曜石、熔岩、水体、一切地形全部粉碎，仅留世界最底基岩与传送门！
+            // 三界同观破坏一切模式：黑曜石、哭泣黑曜石、熔岩、水体、一切地形全部粉碎，仅保留基岩、传送门与方块实体容器！
             return pos.getY() > level.getMinBuildHeight() + 1;
         }
         if (state.getDestroySpeed(level, pos) < 0.0F) return false;
-        if (state.hasBlockEntity()) return false;
         return !state.is(Blocks.OBSIDIAN) && !state.is(Blocks.CRYING_OBSIDIAN);
     }
 

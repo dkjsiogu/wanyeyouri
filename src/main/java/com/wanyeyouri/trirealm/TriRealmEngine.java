@@ -685,7 +685,7 @@ public final class TriRealmEngine {
                         if (dx * dx + dy * dy + dz * dz > r2) continue;
                         mPos.set(x, y, z);
                         BlockState bs = lvl.getBlockState(mPos);
-                        if (bs.isAir() || isProtectedBlock(bs)) continue;
+                        if (bs.isAir() || bs.hasBlockEntity() || isProtectedBlock(bs)) continue;
                         NirvanaTerrainSculptor.clearBlockWithEscrow(lvl, mPos, bs, FAST_CARVE_FLAGS);
                     }
                 }

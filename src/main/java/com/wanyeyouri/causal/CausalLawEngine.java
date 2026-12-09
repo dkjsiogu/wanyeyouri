@@ -15,14 +15,20 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -109,7 +115,11 @@ public final class CausalLawEngine {
 
     public static PlayerCausalState getOrStartState(ServerPlayer player) {
         return STATES.computeIfAbsent(player.getUUID(), id -> {
-            long startSeq = (CausalJournal.isRecording() && STATES.isEmpty()) ? 1L : CausalJournal.currentSeq();
+            boolean adoptPreRecorded = CausalJournal.isRecording() && STATES.isEmpty();
+            if (!adoptPreRecorded) {
+                CausalJournal.beginSentenceEpoch();
+            }
+            long startSeq = adoptPreRecorded ? 1L : CausalJournal.currentSeq();
             CausalJournal.beginRecording();
             PlayerCausalState state = new PlayerCausalState();
             state.journalGeneration = CausalJournal.getGeneration();
@@ -481,13 +491,87 @@ public final class CausalLawEngine {
         syncJournalRecording(server);
     }
 
+    private static final int[][] SAFE_RETURN_XZ = {
+            {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+    };
+
     private static void restoreFromSpectatorSafely(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
-        ServerLevel impactLevel = st.spectatorDim == null ? null : server.getLevel(st.spectatorDim);
-        if (impactLevel != null && st.impactPos.lengthSqr() > 0.0) {
-            sp.teleportTo(impactLevel, st.impactPos.x, st.impactPos.y, st.impactPos.z, st.spectatorYaw, 0.0F);
+        ServerLevel targetLevel = st.spectatorDim == null ? sp.serverLevel() : server.getLevel(st.spectatorDim);
+        if (targetLevel == null) targetLevel = server.overworld();
+        Vec3 anchor = st.impactPos.lengthSqr() > 0.0 ? st.impactPos : sp.position();
+        Vec3 safe = findSafeStandingPos(targetLevel, sp, anchor);
+        if (safe != null) {
+            sp.teleportTo(targetLevel, safe.x, safe.y, safe.z, st.spectatorYaw, 0.0F);
+        } else {
+            ServerLevel overworld = server.overworld();
+            BlockPos spawn = overworld.getSharedSpawnPos();
+            overworld.getChunk(spawn.getX() >> 4, spawn.getZ() >> 4);
+            int spawnY = Math.max(overworld.getMinBuildHeight() + 2,
+                    overworld.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ()));
+            Vec3 spawnPos = new Vec3(spawn.getX() + 0.5, spawnY, spawn.getZ() + 0.5);
+            Vec3 safeSpawn = findSafeStandingPos(overworld, sp, spawnPos);
+            Vec3 dest = safeSpawn != null ? safeSpawn : spawnPos;
+            sp.teleportTo(overworld, dest.x, dest.y, dest.z, st.spectatorYaw, 0.0F);
         }
+        sp.setDeltaMovement(Vec3.ZERO);
         sp.resetFallDistance();
         sp.setGameMode(GameType.SURVIVAL);
+    }
+
+    @Nullable
+    private static Vec3 findSafeStandingPos(ServerLevel level, ServerPlayer player, Vec3 origin) {
+        int baseX = Mth.floor(origin.x);
+        int baseZ = Mth.floor(origin.z);
+        int minY = level.getMinBuildHeight() + 1;
+        int maxY = level.getMaxBuildHeight() - 2;
+        if (level.dimension().equals(Level.NETHER) && origin.y < 126.0) {
+            maxY = Math.min(maxY, 124);
+        }
+        int startY = Mth.clamp(Mth.floor(origin.y), minY, maxY);
+        int searchTop = Math.min(maxY, startY + 32);
+
+        for (int[] off : SAFE_RETURN_XZ) {
+            int x = baseX + off[0];
+            int z = baseZ + off[1];
+            level.getChunk(x >> 4, z >> 4);
+            // 先沿复原后的地形由原落点向上寻找最近的安全站位，避免卡死在被倒带填满的岩体中
+            for (int y = startY; y <= searchTop; y++) {
+                Vec3 candidate = new Vec3(x + 0.5, y, z + 0.5);
+                if (isSafeStandingSpot(level, player, candidate)) return candidate;
+            }
+            for (int y = startY - 1; y >= Math.max(minY, startY - 8); y--) {
+                Vec3 candidate = new Vec3(x + 0.5, y, z + 0.5);
+                if (isSafeStandingSpot(level, player, candidate)) return candidate;
+            }
+            int surfaceY = Mth.clamp(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), minY, maxY);
+            Vec3 surface = new Vec3(x + 0.5, surfaceY, z + 0.5);
+            if (isSafeStandingSpot(level, player, surface)) return surface;
+        }
+        return null;
+    }
+
+    private static boolean isSafeStandingSpot(ServerLevel level, ServerPlayer player, Vec3 pos) {
+        AABB box = player.getDimensions(Pose.STANDING).makeBoundingBox(pos);
+        if (!level.getWorldBorder().isWithinBounds(box)) return false;
+        BlockPos feet = BlockPos.containing(pos);
+        BlockPos head = feet.above();
+        BlockPos below = feet.below();
+        BlockState belowState = level.getBlockState(below);
+        if (belowState.getCollisionShape(level, below).isEmpty()) return false;
+        if (belowState.is(Blocks.MAGMA_BLOCK) || belowState.is(Blocks.FIRE) || belowState.is(Blocks.SOUL_FIRE)
+                || level.getFluidState(below).is(FluidTags.LAVA)) {
+            return false;
+        }
+        BlockState feetState = level.getBlockState(feet);
+        BlockState headState = level.getBlockState(head);
+        if (feetState.isSuffocating(level, feet) || headState.isSuffocating(level, head)) return false;
+        if (feetState.is(Blocks.FIRE) || feetState.is(Blocks.SOUL_FIRE)
+                || headState.is(Blocks.FIRE) || headState.is(Blocks.SOUL_FIRE)
+                || level.getFluidState(feet).is(FluidTags.LAVA)
+                || level.getFluidState(head).is(FluidTags.LAVA)) {
+            return false;
+        }
+        return level.noBlockCollision(player, box);
     }
 
     /**
