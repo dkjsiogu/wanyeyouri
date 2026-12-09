@@ -612,7 +612,7 @@ public final class CausalLawEngine {
         sp.setDeltaMovement(Vec3.ZERO);
         sp.resetFallDistance();
         sp.setGameMode(GameType.SURVIVAL);
-        return true;
+        return sp.gameMode.getGameModeForPlayer() == GameType.SURVIVAL;
     }
 
     @Nullable
