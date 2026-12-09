@@ -348,12 +348,12 @@ public final class PrefetchBodyRenderer {
                 renderEmeraldSpiritBody(pose, buffer, mc.player, camPos, partial, time);
             }
 
-            // 2) 假世中：渲染真界锚柱 + 附近所有敌对/生灵的未来轨迹弧、淡绿虚影与环绕预取 3D 破迷除信剑！
+            // 2) 假世中：渲染真界锚柱 + 附近所有敌对/生灵的未来轨迹弧、真实半透明淡绿实体未来残影与环绕预取 3D 破迷除信剑！
             if (localActive) {
                 renderTrueWorldAnchor(pose, buffer, anchorPos, camPos, time);
                 List<FutureEchoEntry> snap = echoes;
                 for (FutureEchoEntry e : snap) {
-                    renderFutureEchoAndBlades(pose, buffer, e, camPos, time);
+                    renderFutureEchoAndBlades(mc, level, pose, buffer, e, camPos, time);
                 }
             }
 
@@ -407,38 +407,38 @@ public final class PrefetchBodyRenderer {
         pose.mulPose(Axis.YP.rotationDegrees(-bodyYaw));
         Matrix4f bm = pose.last().pose();
 
-        // 主体包裹 4 面星形交叉绿焰（从脚踝燃至头冠之上，高饱和鲜明可见！）
-        int bodyCol = FastColor.ARGB32.color(238, 226, 255, 198);
+        // 主体包裹 4 面星形交叉绿焰（更高更紧密包覆肩颈头冠，呈现 1:1 漫画柠黄炽心 + 翠绿灵躯！）
+        int bodyCol = FastColor.ARGB32.color(246, 236, 255, 198);
         float[] degs = {0.0F, 90.0F, 45.0F, -45.0F};
         for (int p = 0; p < degs.length; p++) {
             float rad = degs[p] * Mth.DEG_TO_RAD;
             float cos = Mth.cos(rad);
             float sin = Mth.sin(rad);
-            float hw = (p < 2 ? 0.78F : 0.68F);
+            float hw = (p < 2 ? 0.72F : 0.64F);
             float sway = 0.08F * Mth.sin(time * 0.24F + p * 1.3F);
             emitQuad(flameVc, bm,
-                    -hw * cos, -0.05F, -hw * sin, 0.0F, 1.0F,
-                    hw * cos, -0.05F, hw * sin, 1.0F, 1.0F,
-                    (hw + sway) * cos, h + 0.58F, (hw + sway) * sin, 1.0F, 0.0F,
-                    (-hw + sway) * cos, h + 0.58F, (-hw + sway) * sin, 0.0F, 0.0F,
+                    -hw * cos, -0.04F, -hw * sin, 0.0F, 1.0F,
+                    hw * cos, -0.04F, hw * sin, 1.0F, 1.0F,
+                    (hw + sway) * cos, h + 0.74F, (hw + sway) * sin, 1.0F, 0.0F,
+                    (-hw + sway) * cos, h + 0.74F, (-hw + sway) * sin, 0.0F, 0.0F,
                     bodyCol);
         }
 
-        // 背后翻涌飘飞的 5 股翡翠暗青绿焰衣摆（1:1 漫画图 3 & 图 6 的标志性飘逸火尾！）
-        int tailCol = FastColor.ARGB32.color(218, 126, 232, 138);
-        for (int i = 0; i < 5; i++) {
-            float side = (i - 2) * 0.24F;
-            float phase = time * 0.28F + i * 1.12F;
-            float tailLen = 1.15F + 0.32F * Mth.sin(phase);
-            float waveX = side * 1.45F + 0.22F * Mth.sin(phase * 1.3F);
-            float waveY = 0.24F + 0.14F * Mth.cos(phase);
-            float z0 = -0.22F;
-            float z1 = -0.22F - tailLen;
+        // 背后向一侧逆风扬起的 4 股翡翠暗青绿焰衣摆（1:1 漫画图 3 & 图 6 侧向猎猎飘飞的炎衣下摆！）
+        int tailCol = FastColor.ARGB32.color(224, 128, 236, 138);
+        for (int i = 0; i < 4; i++) {
+            float side = -0.10F + i * 0.16F;
+            float phase = time * 0.26F + i * 1.08F;
+            float tailLen = 1.05F + 0.28F * Mth.sin(phase) + i * 0.14F;
+            float windX = 0.55F + i * 0.18F + 0.16F * Mth.sin(phase * 1.2F);
+            float waveY = 0.20F + 0.12F * Mth.cos(phase);
+            float z0 = -0.18F;
+            float z1 = -0.18F - tailLen;
             emitQuad(flameVc, bm,
-                    side - 0.16F, 0.92F, z0, 0.15F, 0.95F,
-                    side + 0.16F, 0.92F, z0, 0.85F, 0.95F,
-                    waveX + 0.28F, waveY + 0.65F, z1, 0.92F, 0.08F,
-                    waveX - 0.28F, waveY, z1, 0.08F, 0.08F,
+                    side - 0.14F, 0.88F + i * 0.08F, z0, 0.18F, 0.95F,
+                    side + 0.14F, 0.88F + i * 0.08F, z0, 0.82F, 0.95F,
+                    windX + 0.24F, waveY + 0.62F, z1, 0.92F, 0.08F,
+                    windX - 0.24F, waveY, z1, 0.08F, 0.08F,
                     tailCol);
         }
 
@@ -465,10 +465,10 @@ public final class PrefetchBodyRenderer {
         // Pass B: 炽热柠黄内芯辉光 + 荧光绿双瞳 + 环身升腾翡翠火星（Additive soft_glow.png）
         VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_spirit_glow", TEX_SOFT_GLOW));
         Matrix4f m = pose.last().pose();
-        int coreCol = FastColor.ARGB32.color(142, 232, 255, 112);
-        emitCrossedQuad(glowVc, m, 0.0F, h * 0.56F, 0.0F, 0.88F, 1.15F, coreCol);
-        int headGlow = FastColor.ARGB32.color(165, 245, 255, 148);
-        emitCrossedQuad(glowVc, m, 0.0F, h * 0.92F, 0.0F, 0.55F, 0.65F, headGlow);
+        int coreCol = FastColor.ARGB32.color(185, 242, 255, 118);
+        emitCrossedQuad(glowVc, m, 0.0F, h * 0.60F, 0.0F, 0.96F, 1.25F, coreCol);
+        int headGlow = FastColor.ARGB32.color(215, 248, 255, 152);
+        emitCrossedQuad(glowVc, m, 0.0F, h * 0.94F, 0.0F, 0.64F, 0.72F, headGlow);
 
         // 荧光绿双瞳（随头部朝向精准浮现于眼部前方）
         float headRad = headYaw * Mth.DEG_TO_RAD;
@@ -527,21 +527,29 @@ public final class PrefetchBodyRenderer {
         pose.popPose();
     }
 
-    private static void renderFutureEchoAndBlades(PoseStack pose, MultiBufferSource buffer,
+    private static void renderFutureEchoAndBlades(Minecraft mc, ClientLevel level, PoseStack pose,
+                                                  MultiBufferSource.BufferSource buffer,
                                                   FutureEchoEntry e, Vec3 camPos, float time) {
         Vec3 cur = new Vec3(e.curX(), e.curY(), e.curZ());
         Vec3 fut = new Vec3(e.futureX(), e.futureY(), e.futureZ());
         float h = Math.max(0.9F, e.height());
         float w = Math.max(0.55F, e.width());
 
-        // 1) 淡绿半透明未来预知残影 + 地面预知光环（1:1 漫画图 3/6 中假世内淡绿虚影！）
+        // 1) 真实半透明淡青白实体未来预知剪影（1:1 漫画图 3/6 假世内苍白淡绿未来残影！）+ 地面预知空间环
+        Entity liveEnt = level.getEntity(e.entityId());
+        if (liveEnt != null) {
+            TemporalEchoRenderer.renderGhostEntityAt(
+                    mc.getEntityRenderDispatcher(), liveEnt,
+                    fut.x, fut.y, fut.z, e.yaw(), e.yaw(), 0.0F,
+                    camPos, pose, buffer,
+                    178, 246, 186, 132,
+                    "fw_future_" + (e.entityId() & 7));
+        }
         pose.pushPose();
         pose.translate(fut.x - camPos.x, fut.y - camPos.y, fut.z - camPos.z);
-        VertexConsumer ghostVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_future_ghost", TEX_SPIRIT_FLAME));
-        Matrix4f fm = pose.last().pose();
-        int ghostCol = FastColor.ARGB32.color(136, 178, 242, 168);
-        emitCrossedQuad(ghostVc, fm, 0.0F, h * 0.56F, 0.0F, w * 0.72F, h * 0.62F, ghostCol);
-        emitHorizontalQuad(ghostVc, fm, 0.0F, 0.06F, 0.0F, w * 0.92F, FastColor.ARGB32.color(142, 164, 255, 128));
+        VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_future_ring", TEX_CRACK));
+        emitHorizontalQuad(ringVc, pose.last().pose(), 0.0F, 0.06F, 0.0F, w * 0.95F,
+                FastColor.ARGB32.color(158, 168, 255, 142));
         pose.popPose();
 
         // 2) 从真身 → 未来落点的荧光绿金虚线轨迹弧（Additive）

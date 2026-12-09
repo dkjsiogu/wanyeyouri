@@ -1194,14 +1194,14 @@ public final class WanYeArtShot {
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             clearHands(mc);
-            setFov(mc, 44);
+            setFov(mc, 46);
             ArtShotSupport.serverCommand(mc, "difficulty peaceful");
             ArtShotSupport.serverCommand(mc, "time set 14000");
             ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
             ArtShotSupport.serverCommand(mc, "fill -14 99 -14 14 99 14 minecraft:polished_deepslate");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -14 14 114 14 minecraft:air");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -9 14 114 -9 minecraft:gray_concrete");
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.2 5.8 180.0 -8.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.7 6.8 180.0 -3.5");
             server.execute(() -> {
                 var lvl = server.overworld();
                 // 1) 正面展示盔甲架（直对 +Z 镜头，完美展现镂空双轨钢柄 + 梯形赤红三曲符护手 + 向上飞掠烈焰锋！）
@@ -1311,6 +1311,7 @@ public final class WanYeArtShot {
                 sp.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
                 sp.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
                 sp.getInventory().selected = 0;
+                sp.inventoryMenu.broadcastChanges();
 
                 IronGolem g1 = EntityType.IRON_GOLEM.create(lvl);
                 if (g1 != null) {

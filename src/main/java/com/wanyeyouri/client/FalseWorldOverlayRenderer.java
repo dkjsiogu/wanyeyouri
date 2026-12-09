@@ -96,7 +96,8 @@ public final class FalseWorldOverlayRenderer {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float time = mc.level.getGameTime() + partial;
 
-        if (PrefetchBodyRenderer.isLocalActive()) {
+        // 入世大字墨片转场（0.7秒）期间暂时让出顶角小铭牌，保持画面极致纯净无重叠！
+        if (PrefetchBodyRenderer.isLocalActive() && !(sliceTicksLeft > 0 && !sliceIsExtract)) {
             renderFalseWorldHudBadges(gg, mc, w, h);
         }
 
@@ -244,42 +245,52 @@ public final class FalseWorldOverlayRenderer {
         int washRgb = isExtract ? 0x3A1614 : 0x6E1E16;
         gg.fill(0, 0, w, h, (washA << 24) | washRgb);
 
-        // 2) 14 道大幅横向水墨剪切长条（ink_slice_strip.png），左右交错急速拉扯撕开画面！
-        int bands = 14;
+        // 2) 12 道有机不对称横向重墨切片（无平铺接缝，留出画面中央清晰展现灵躯与目标爆炸！）
+        int bands = 12;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         for (int i = 0; i < bands; i++) {
-            int hash = ((i + 3) * 1103515245 + 12345) >>> 16;
-            float yFrac = (i + 0.12F + ((hash & 7) * 0.05F)) / (float) bands;
+            int hash = ((i + 5) * 0x9E3779B1) >>> 16;
+            // 避开屏幕最中央 34%~62% 视觉主焦点区，把厚重墨片压在上下与左右边缘制造剧烈撕扯感！
+            float yFrac = (i + 0.10F) / (float) bands;
             int by = Math.round(yFrac * h);
-            int bh = Math.max(8, (h / bands) - 2 + (hash & 7));
+            int bh = Math.max(10, (h / bands) - 1 + (hash & 5));
+            boolean centerBand = yFrac > 0.32F && yFrac < 0.62F;
             boolean toRight = (i & 1) == 0;
-            float slide = (toRight ? 1.0F : -1.0F) * (1.0F - env) * (w * 0.35F);
-            int slabW = (int) (w * (0.48F + ((hash >>> 3) & 7) * 0.075F));
+            float slide = (toRight ? 1.0F : -1.0F) * (1.0F - env) * (w * 0.28F);
+
+            int slabW = centerBand
+                    ? (int) (w * (0.24F + ((hash >>> 3) & 3) * 0.05F))
+                    : (int) (w * (0.44F + ((hash >>> 3) & 7) * 0.065F));
             int bx = toRight
-                    ? Math.round(-w * 0.08F + slide + ((hash >>> 6) & 15) * 4.0F)
-                    : Math.round(w - slabW + w * 0.08F + slide - ((hash >>> 6) & 15) * 4.0F);
+                    ? Math.round(-w * 0.04F + slide)
+                    : Math.round(w - slabW + w * 0.04F + slide);
 
-            RenderSystem.setShaderColor(0.92F, 0.96F, 0.92F, 0.78F * env);
-            gg.blit(TEX_INK_SLICE, bx, by, (int) (time * 14.0F + i * 37), 0, slabW, bh, 256, 128);
+            // 使用 1:1 完整拉伸（u=0, texW=slabW, texH=bh），彻底杜绝纹理平铺竖缝！
+            RenderSystem.setShaderColor(0.92F, 0.96F, 0.92F, (centerBand ? 0.72F : 0.84F) * env);
+            gg.blit(TEX_INK_SLICE, bx, by, 0, 0, slabW, bh, Math.max(1, slabW), Math.max(1, bh));
 
-            // 每道切片边缘一条锋锐荧光绿/纯黑剪切细线
-            int lineA = (int) (210 * env);
-            int lineCol = (i % 3 == 0) ? ((lineA << 24) | 0x86FF4A) : ((lineA << 24) | 0x0C0C10);
-            gg.fill(0, by, w, by + 1, lineCol);
+            // 仅沿墨片前端勾出锋锐剪切线（不再画呆板全屏网格线！）
+            int lineA = (int) (195 * env);
+            int lineCol = (i % 3 == 0) ? ((lineA << 24) | 0x86FF4A) : ((lineA << 24) | 0x0A0A0E);
+            int lx0 = Math.max(0, bx);
+            int lx1 = Math.min(w, bx + slabW);
+            if (lx1 > lx0) {
+                gg.fill(lx0, by, lx1, by + 1, lineCol);
+            }
         }
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
         // 3) 漫画原味书法/方框牌匾！
         if (isExtract) {
-            // 1:1 漫画图 5 右下角标志性黑框白底漫画牌匾：「预取未来。」
+            // 1:1 漫画图 5 右下角标志性黑框白底漫画牌匾：「预取未来。」（位于动作条上方 y1 = h - 78，零遮挡！）
             Component text = Component.translatable("hud.wanyeyouri.ink_extract");
             int tw = mc.font.width(text);
             int boxW = tw * 2 + 28;
             int boxH = 30;
-            int x1 = w - 22;
+            int x1 = w - 20;
             int x0 = x1 - boxW;
-            int y1 = h - 42;
+            int y1 = Math.max(54, h - 78);
             int y0 = y1 - boxH;
 
             int bgA = (int) (245 * env);
@@ -292,13 +303,13 @@ public final class FalseWorldOverlayRenderer {
             gg.drawString(mc.font, text, 0, 0, (borderA << 24) | 0x0C0C10, false);
             gg.pose().popPose();
         } else {
-            // 1:1 漫画图 5 上方标题：「本命神通」 / 「假世真界预取身」
+            // 1:1 漫画图 5 左上标题：「本命神通」 / 「假世真界预取身」
             Component top = Component.translatable("hud.wanyeyouri.ink_enter_sub");
             Component main = Component.translatable("hud.wanyeyouri.ink_enter");
             int mainW = mc.font.width(main) * 2;
             int boxW = Math.max(mc.font.width(top) + 20, mainW + 26);
-            int x0 = 24;
-            int y0 = 28;
+            int x0 = 18;
+            int y0 = 18;
             int bgA = (int) (208 * env);
             int rimA = (int) (240 * env);
 

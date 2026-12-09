@@ -362,10 +362,11 @@ public final class TemporalEchoRenderer {
         pose.popPose();
     }
 
-    private static void renderGhostEntityAt(EntityRenderDispatcher dispatcher, Entity entity,
-                                            double x, double y, double z, float yaw, float headYaw, float pitch,
-                                            Vec3 camPos, PoseStack pose, MultiBufferSource.BufferSource buffer,
-                                            int r, int g, int b, int a, String layerTag) {
+    /** 渲染指定实体的半透明纯色投影幽影（供溯往残影与假世未来预知残影共用）。 */
+    static void renderGhostEntityAt(EntityRenderDispatcher dispatcher, Entity entity,
+                                    double x, double y, double z, float yaw, float headYaw, float pitch,
+                                    Vec3 camPos, PoseStack pose, MultiBufferSource.BufferSource buffer,
+                                    int r, int g, int b, int a, String layerTag) {
         try {
             EntityRenderer<? super Entity> renderer = dispatcher.getRenderer(entity);
             ResourceLocation tex = renderer.getTextureLocation(entity);
