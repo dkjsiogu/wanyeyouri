@@ -104,9 +104,19 @@ public final class WanYeArtShot {
     private static java.util.UUID bystanderPigUuid;
     private static java.util.UUID doomedPigUuid;
     private static java.util.UUID testCreeperUuid;
+    private static final java.util.concurrent.atomic.AtomicInteger SERVER_PENDING = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile boolean shot25Grabbed;
     private static final List<Shot> SHOTS = new ArrayList<>();
 
     private WanYeArtShot() {
+    }
+
+    private static void markServerFence(Minecraft mc) {
+        var srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            SERVER_PENDING.incrementAndGet();
+            srv.execute(SERVER_PENDING::decrementAndGet);
+        }
     }
 
     @SubscribeEvent
@@ -128,13 +138,16 @@ public final class WanYeArtShot {
         if (stage == Stage.DONE) {
             return;
         }
-        stageTicks++;
         timeoutTicks++;
         if (timeoutTicks > 7200) {
             ArtShotSupport.fail(mc, SCENARIO, "总时长超时");
             finish(mc);
             return;
         }
+        if (SERVER_PENDING.get() > 0) {
+            return;
+        }
+        stageTicks++;
 
         switch (stage) {
             case BOOT -> {
@@ -169,13 +182,14 @@ public final class WanYeArtShot {
             case SETUP -> {
                 if (stageTicks == 1) {
                     buildStudio(mc);
+                    markServerFence(mc);
                 }
-                if (stageTicks > 25) {
+                if (stageTicks > 45) {
                     next(Stage.SETTLE);
                 }
             }
             case SETTLE -> {
-                if (stageTicks == 25) {
+                if (stageTicks == 35) {
                     verifyResources(mc);
                     prepareShots();
                     next(Stage.SHOTS);
@@ -195,6 +209,7 @@ public final class WanYeArtShot {
                         }
                         ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f %.1f %.1f",
                                 s.x(), s.y(), s.z(), s.yaw(), s.pitch()));
+                        markServerFence(mc);
                     } else if (stageTicks == 10) {
                         ArtShotSupport.grab(mc, s.name());
                     } else if (stageTicks >= 16 && ArtShotSupport.pendingShots() == 0) {
@@ -295,6 +310,7 @@ public final class WanYeArtShot {
                     setFov(mc, 60);
                     ArtShotSupport.serverCommand(mc, "time set midnight");
                     ArtShotSupport.serverCommand(mc, String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f 180.0 -14.0", CX, CY, CZ + 6.5));
+                    markServerFence(mc);
                 } else if (stageTicks == 14) {
                     ArtShotSupport.grab(mc, "shot-14-night-front");
                 } else if (stageTicks == 22) {
@@ -518,6 +534,7 @@ public final class WanYeArtShot {
                             }
                             superVoidVerified = totalChecks >= 12 && emptyChecks == totalChecks;
                         });
+                        markServerFence(mc);
                     }
                 } else if (stageTicks == 180) {
                     clearHands(mc);
@@ -775,6 +792,7 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "time set 13500");
             ArtShotSupport.serverCommand(mc, "fill -18 99 -18 18 99 18 minecraft:polished_deepslate");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.5 15.5 180.0 -16.0");
+            markServerFence(mc);
         } else if (stageTicks == 10) {
             NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING, mc.player.getId(),
@@ -791,6 +809,7 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "time set noon");
             ArtShotSupport.serverCommand(mc, "fill -6 100 -6 6 107 -1 minecraft:stone");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 104.0 10.5 180.0 8.0");
+            shot25Grabbed = false;
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 CausalLawEngine.clearAll();
@@ -801,6 +820,7 @@ public final class WanYeArtShot {
                 NirvanaTerrainSculptor.flushAllNow();
                 CausalLawEngine.triggerNow(sp, true);
             });
+            markServerFence(mc);
         } else if (stageTicks == 32) {
             // 第一击必杀已劈落：验证玩家被强制打回生存并击毙，随后模拟玩家点击复活等待第二击！
             server.execute(() -> {
@@ -810,15 +830,19 @@ public final class WanYeArtShot {
                         SCENARIO, sp.gameMode.getGameModeForPlayer(), sp.isAlive(), causalStrike1Verified);
             });
             mc.player.respawn();
-        } else if (stageTicks == 118) {
-            // 第二击劈落 24 tick 后：初始雷闪已淡去，水平银白扫描线正清晰覆盖全屏，石碑在旁观者眼前逆向回放修复！
-            server.execute(() -> {
-                var sp = server.getPlayerList().getPlayers().get(0);
-                var st = CausalLawEngine.getState(sp.getUUID());
+        } else if (stageTicks >= 80 && stageTicks <= 165 && !shot25Grabbed) {
+            // 当服务端稳定进入 REWINDING 且初始雷闪已淡出后，抓拍清晰的水平银白扫描线旁观者倒带画面！
+            var st = CausalLawEngine.getState(mc.player.getUUID());
+            if (st != null && st.phase == CausalLawEngine.Phase.REWINDING && st.stageTimer >= 24) {
+                causalRewindPhaseObserved = true;
+                shot25Grabbed = true;
+                ArtShotSupport.grab(mc, "shot-25-causal-correction");
+            } else if (stageTicks == 150) {
                 causalRewindPhaseObserved = st != null
                         && (st.phase == CausalLawEngine.Phase.REWINDING || st.phase == CausalLawEngine.Phase.WAIT_STRIKE_3);
-            });
-            ArtShotSupport.grab(mc, "shot-25-causal-correction");
+                shot25Grabbed = true;
+                ArtShotSupport.grab(mc, "shot-25-causal-correction");
+            }
         } else if (stageTicks == 180) {
             // 核验石碑已被因果律修正 100% 复原，并等待进入第三阶段 ERASED
             server.execute(() -> {

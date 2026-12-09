@@ -314,12 +314,19 @@ public final class TriRealmViewportRenderer {
         drawRealmTag(gg, mc, Component.translatable(realmLangKey(realms[1])), w / 2, 10, realmAccentColor(realms[1]), hov == 1);
         drawRealmTag(gg, mc, Component.translatable(realmLangKey(realms[2])), xRight + (w - xRight) / 2, 10, realmAccentColor(realms[2]), hov == 2);
 
-        // 4. 极简底部交互微提示（仅非隐藏 GUI 且未打开选界屏幕时显示）
+        // 4. 极简底部交互微提示（仅非隐藏 GUI 且未打开选界屏幕时显示，自动缩放入中屏 1/3 宽内绝不压线）
         if (!mc.options.hideGui && !(mc.screen instanceof TriRealmLeapScreen)) {
             Component hint = Component.translatable("hud.wanyeyouri.trirealm_hint");
             int tw = mc.font.width(hint);
-            gg.fill(w / 2 - tw / 2 - 8, 25, w / 2 + tw / 2 + 8, 37, 0x77090508);
-            gg.drawCenteredString(mc.font, hint, w / 2, 27, 0xFFD9C7B0);
+            int maxW = Math.max(60, (xRight - xLeft) - 20);
+            float scale = tw > maxW ? (float) maxW / (float) tw : 1.0F;
+            int boxHalfW = (int) Math.ceil((tw * scale) * 0.5F) + 6;
+            gg.fill(w / 2 - boxHalfW, 25, w / 2 + boxHalfW, 36, 0x88090508);
+            gg.pose().pushPose();
+            gg.pose().translate(w / 2.0F, 27.0F, 0.0F);
+            gg.pose().scale(scale, scale, 1.0F);
+            gg.drawCenteredString(mc.font, hint, 0, 0, 0xFFD9C7B0);
+            gg.pose().popPose();
         }
     }
 
@@ -385,6 +392,9 @@ public final class TriRealmViewportRenderer {
         RenderSystem.clearColor(skyR, skyG, skyB, 1.0F);
         RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 
+        // 先绘制天穹渐变与星尘背景，确保星空永远处于末地黑曜石柱与下界岩壁之后（绝不穿模透在方块前！）
+        drawAtmosphere(realm, time);
+
         float aspect = Math.max(0.1F, panelW / (float) fbH);
         float fovRad = (float) Math.toRadians(Mth.clamp(mc.options.fov().get(), 58, 105));
         Matrix4f proj = new Matrix4f().setPerspective(fovRad, aspect, 0.05F, 256.0F);
@@ -424,9 +434,6 @@ public final class TriRealmViewportRenderer {
             mvStack.popMatrix();
             RenderSystem.applyModelViewMatrix();
         }
-
-        // Apply the same atmospheric gradient to the sky and terrain once their horizon colors match.
-        drawAtmosphere(realm, time);
     }
 
     private static void renderTerrain(Minecraft mc, Matrix4fStack mvStack, byte realm, RealmScene scene, Vec3 camera,
@@ -444,9 +451,9 @@ public final class TriRealmViewportRenderer {
             double edgeX = Math.min(camera.x - scene.min.x, scene.max.x - camera.x);
             double edgeY = Math.min(camera.y - scene.min.y, scene.max.y - camera.y) * FOG_VERTICAL_SCALE;
             double edgeZ = Math.min(camera.z - scene.min.z, scene.max.z - camera.z);
-            float maxFogEnd = realm == TriRealmSyncPayload.REALM_END ? 24.0F : 20.0F;
-            float fogEnd = Mth.clamp((float) Math.min(edgeY, Math.min(edgeX, edgeZ)) - 1.0F, 0.2F, maxFogEnd);
-            RenderSystem.setShaderFogStart(fogEnd * 0.56F);
+            float maxFogEnd = realm == TriRealmSyncPayload.REALM_END ? 26.5F : 22.0F;
+            float fogEnd = Mth.clamp((float) Math.min(edgeY, Math.min(edgeX, edgeZ)) - 0.8F, 0.2F, maxFogEnd);
+            RenderSystem.setShaderFogStart(fogEnd * 0.68F);
             RenderSystem.setShaderFogEnd(fogEnd);
             RenderSystem.setShaderFogShape(FogShape.SPHERE);
             RenderSystem.setShaderFogColor(skyR, skyG, skyB, 1.0F);
@@ -545,7 +552,7 @@ public final class TriRealmViewportRenderer {
                     float y = (i * 0.619F) % 1.0F;
                     float twinkle = 0.55F + 0.45F * Mth.sin(time * 0.14F + i * 2.3F);
                     float size = i % 5 == 0 ? 0.013F : 0.006F;
-                    drawAtmosphereSpeck(bb, x, y, size, ((int) (85.0F * twinkle) << 24) | 0xE1C6FF);
+                    drawAtmosphereSpeck(bb, x, y, size, ((int) (195.0F * twinkle) << 24) | 0xE8D4FF);
                 }
             } else if (realm == TriRealmSyncPayload.REALM_NETHER) {
                 for (int i = 0; i < 24; i++) {
