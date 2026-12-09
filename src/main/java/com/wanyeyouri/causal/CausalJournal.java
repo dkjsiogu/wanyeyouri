@@ -11,8 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Mth;
-import net.minecraft.world.Container;
-import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -99,6 +97,7 @@ public final class CausalJournal {
     private static long lastTruncationSeq = 0L;
     private static @Nullable UUID activeRewindOwner = null;
     private static int activeRewindChunkEstimate = 0;
+    private static boolean activeRewindIncomplete = false;
     private static int blockCount = 0;
     private static int chunkCount = 0;
     private static int entityCount = 0;
@@ -168,6 +167,7 @@ public final class CausalJournal {
         applyingRewindWrite = false;
         activeRewindOwner = null;
         activeRewindChunkEstimate = 0;
+        activeRewindIncomplete = false;
         lastRewindTick = -1;
         currentEpoch = 1L;
         nextSeq = 1L;
@@ -347,28 +347,34 @@ public final class CausalJournal {
         markVictimResurrected(originalVictimUuid);
     }
 
-    /** 为指定玩家独占开启其 startSeq 之后历史区段的倒序回放（若已有其他玩家在回放中则返回 false 等待排班）。 */
-    public static boolean tryStartRewind(UUID owner, long startSeq) {
+    public record RewindCompletion(UUID owner, boolean incomplete) {
+    }
+
+    /** 为指定玩家独占开启其 startSeq 之后历史区段的倒序回放（返回本次摘取的条目数；若已有活跃回放返回 -1）。 */
+    public static int tryStartRewind(UUID owner, long startSeq) {
         if (activeRewindOwner != null) {
-            return activeRewindOwner.equals(owner);
+            return -1;
         }
         activeRewindOwner = owner;
+        activeRewindIncomplete = false;
         int chunks = 0;
+        int extracted = 0;
         while (!TIMELINE.isEmpty() && TIMELINE.peekLast().seq() >= startSeq) {
             SequencedEntry se = TIMELINE.pollLast();
             ACTIVE_REWIND_QUEUE.addLast(se);
             if (se.payload() instanceof ChunkSnapshot) chunks++;
+            extracted++;
         }
         activeRewindChunkEstimate = chunks;
-        return true;
+        return extracted;
     }
 
     /**
      * 每 tick 推进一帧当前持有者的逆向修正回放；
-     * 当且仅当该持有者的回放区段全部复原完毕时返回其 {@link UUID}，否则返回 {@code null}。
+     * 当且仅当该持有者的回放区段全部复原完毕时返回其 {@link RewindCompletion}，否则返回 {@code null}。
      */
     @Nullable
-    public static UUID stepRewind(MinecraftServer server) {
+    public static RewindCompletion stepRewind(MinecraftServer server) {
         if (activeRewindOwner == null) return null;
         int now = server.getTickCount();
         if (lastRewindTick == now) return null;
@@ -428,7 +434,9 @@ public final class CausalJournal {
                             chunk = lvl.getChunk(pos.x, pos.z);
                             unloadedChunkBudget--;
                         }
-                        restoreChunkSnapshot(lvl, chunk, cs);
+                        if (restoreChunkSnapshot(lvl, chunk, cs)) {
+                            activeRewindIncomplete = true;
+                        }
                     }
                     if (se.epoch() == currentEpoch) {
                         BitSet seen = SEEN_CHUNK_FIRST_STATE.get(cs.key());
@@ -473,9 +481,11 @@ public final class CausalJournal {
 
         if (ACTIVE_REWIND_QUEUE.isEmpty()) {
             UUID finished = activeRewindOwner;
+            boolean incomplete = activeRewindIncomplete;
             activeRewindOwner = null;
             activeRewindChunkEstimate = 0;
-            return finished;
+            activeRewindIncomplete = false;
+            return new RewindCompletion(finished, incomplete);
         }
         return null;
     }
@@ -492,13 +502,15 @@ public final class CausalJournal {
         }
     }
 
-    private static void restoreChunkSnapshot(ServerLevel level, LevelChunk chunk, ChunkSnapshot snap) {
+    /** @return {@code true} 若为保护玩家后置的方块实体（讲台/箱子/模组存储等）而跳过了至少一格复原。 */
+    private static boolean restoreChunkSnapshot(ServerLevel level, LevelChunk chunk, ChunkSnapshot snap) {
         LevelChunkSection[] sections = chunk.getSections();
         ThreadedLevelLightEngine lightEngine = level.getChunkSource().getLightEngine();
         ChunkPos cp = chunk.getPos();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int[] changedColumnYs = new int[256];
         BitSet removedLights = new BitSet();
+        boolean skippedProtectedBlock = false;
 
         for (SectionCopy copy : snap.sections()) {
             if (copy.sectionIndex() < 0 || copy.sectionIndex() >= sections.length) continue;
@@ -518,14 +530,13 @@ public final class CausalJournal {
                 BlockState target = saved.get(x, y, z);
                 pos.set(cp.getMinBlockX() + x, (secY << 4) + y, cp.getMinBlockZ() + z);
                 if (current != target) {
-                    if (current.getLightEmission(level, pos) > 0) removedLights.set(index);
                     if (current.hasBlockEntity()) {
-                        BlockEntity existingBe = chunk.getBlockEntity(pos);
-                        if (existingBe instanceof Container container) {
-                            Containers.dropContents(level, pos, container);
-                        }
-                        chunk.removeBlockEntity(pos);
+                        // Preserve any block entity (lecterns with books, chests, modded capability storage) placed
+                        // after a horizon wipe rather than bypassing BlockBehaviour#onRemove; mark rewind incomplete.
+                        skippedProtectedBlock = true;
+                        continue;
                     }
+                    if (current.getLightEmission(level, pos) > 0) removedLights.set(index);
                     sec.setBlockState(x, y, z, target, false);
                     changedColumnYs[index & 255] = (index >> 8) + 1;
                 }
@@ -537,6 +548,7 @@ public final class CausalJournal {
         }
 
         NirvanaTerrainSculptor.refreshHorizonChunk(level, chunk, changedColumnYs, removedLights);
+        return skippedProtectedBlock;
     }
 
     private static void restoreBlockEntity(ServerLevel level, BlockPos pos, @Nullable CompoundTag tag) {
