@@ -125,6 +125,24 @@ public final class NirvanaTargeter {
                 eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
+    /** 客户端潜行右键「破迷除信剑」时携带当前观测 sessionId 提交「退！」撤离包。 */
+    public static void dispatchPoMiRetreat(LocalPlayer player) {
+        if (player == null) return;
+        Vec3 eye = player.getEyePosition(1.0F);
+        Vec3 look = player.getLookAngle().normalize();
+        WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                NirvanaActionPayload.ACTION_POMI_RETREAT, PrefetchBodyRenderer.getLocalSessionId(),
+                eye.x, eye.y, eye.z, look.x, look.y, look.z));
+    }
+
+    /** 客户端右键/潜行右键「假世真界预取身」法印时携带当前观测 sessionId 统一走 H/J 会话绑定通道。 */
+    public static void dispatchSealUse(LocalPlayer player, boolean sneaking) {
+        if (player == null) return;
+        sendSimpleAction(player,
+                sneaking ? NirvanaActionPayload.ACTION_PREFETCH_EXTRACT : NirvanaActionPayload.ACTION_TOGGLE_FALSE_WORLD,
+                PrefetchBodyRenderer.getLocalSessionId());
+    }
+
     @SubscribeEvent
     public static void onLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) return;

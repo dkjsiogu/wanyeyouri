@@ -21,6 +21,8 @@ public final class WanYeNetworking {
     private static volatile Consumer<FalseWorldSyncPayload> falseWorldHandler = p -> {};
     private static volatile Runnable mirageStrikeDispatcher = () -> {};
     private static volatile Runnable poMiVolleyDispatcher = () -> {};
+    private static volatile Runnable poMiRetreatDispatcher = () -> {};
+    private static volatile Consumer<Boolean> sealUseDispatcher = s -> {};
 
     private WanYeNetworking() {
     }
@@ -55,6 +57,22 @@ public final class WanYeNetworking {
 
     public static void triggerClientPoMiVolley() {
         poMiVolleyDispatcher.run();
+    }
+
+    public static void setPoMiRetreatDispatcher(Runnable dispatcher) {
+        poMiRetreatDispatcher = dispatcher;
+    }
+
+    public static void triggerClientPoMiRetreat() {
+        poMiRetreatDispatcher.run();
+    }
+
+    public static void setSealUseDispatcher(Consumer<Boolean> dispatcher) {
+        sealUseDispatcher = dispatcher;
+    }
+
+    public static void triggerClientSealUse(boolean sneaking) {
+        sealUseDispatcher.accept(sneaking);
     }
 
     public static void register(IEventBus modBus) {
@@ -93,7 +111,7 @@ public final class WanYeNetworking {
                 byte type = payload.actionType();
                 if (type >= NirvanaActionPayload.ACTION_LEFT_SLASH && type <= NirvanaActionPayload.ACTION_TRIREALM_LEAP) {
                     NirvanaBladeItem.handleActionPacket(sp, payload);
-                } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH && type <= NirvanaActionPayload.ACTION_PREFETCH_EXTRACT) {
+                } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH && type <= NirvanaActionPayload.ACTION_POMI_RETREAT) {
                     FalseWorldEngine.handleActionPacket(sp, payload);
                 }
             }

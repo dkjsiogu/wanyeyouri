@@ -110,6 +110,18 @@ public final class WanYeClient {
                 NirvanaTargeter.dispatchPoMiVolley(mc.player);
             }
         });
+        WanYeNetworking.setPoMiRetreatDispatcher(() -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchPoMiRetreat(mc.player);
+            }
+        });
+        WanYeNetworking.setSealUseDispatcher(sneaking -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchSealUse(mc.player, sneaking);
+            }
+        });
     }
 
     @SubscribeEvent

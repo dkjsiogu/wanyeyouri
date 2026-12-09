@@ -1,6 +1,6 @@
 package com.wanyeyouri.item;
 
-import com.wanyeyouri.falseworld.FalseWorldEngine;
+import com.wanyeyouri.network.WanYeNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,14 +28,9 @@ public class FalseWorldSealItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (player instanceof ServerPlayer sp) {
-            if (!sp.isAlive() || sp.isSpectator()) return InteractionResultHolder.fail(stack);
-            int sid = FalseWorldEngine.getActiveSessionId(sp.getUUID());
-            if (sp.isShiftKeyDown()) {
-                FalseWorldEngine.handlePrefetchOrCancel(sp, sp.getEyePosition(), sp.getLookAngle().normalize(), sid);
-            } else {
-                FalseWorldEngine.handleToggleFalseWorld(sp, sid);
-            }
+        if (level.isClientSide && player.isLocalPlayer()) {
+            // 统一经由携带客户端观测 sessionId 的 C2S 通道提交，杜绝假世到期刹那误转为真界 64 伤斩击！
+            WanYeNetworking.triggerClientSealUse(player.isShiftKeyDown());
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }

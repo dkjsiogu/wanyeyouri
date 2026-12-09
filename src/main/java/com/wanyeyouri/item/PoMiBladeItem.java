@@ -131,7 +131,7 @@ public class PoMiBladeItem extends SwordItem {
             if (age >= VOLLEY_FALLBACK_DELAY && PENDING_SHORT_RELEASE.remove(id, pending)) {
                 ServerPlayer sp = server.getPlayerList().getPlayer(id);
                 if (isPendingValidFor(sp, pending)) {
-                    executeVolley(sp, -1, pending.eye(), pending.look(), now, pending.sessionId() > 0);
+                    executeVolley(sp, -1, pending.eye(), pending.look(), pending.sessionId() > 0);
                 }
             }
         }
@@ -172,19 +172,18 @@ public class PoMiBladeItem extends SwordItem {
             return InteractionResultHolder.fail(stack);
         }
         if (player.isShiftKeyDown()) {
-            if (!level.isClientSide && player instanceof ServerPlayer sp) {
-                FalseWorldEngine.executeRetreatVortex(sp, sp.getEyePosition(), sp.getLookAngle().normalize());
-                if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 24);
+            if (level.isClientSide && player.isLocalPlayer()) {
+                // 统一经由携带客户端观测 sessionId 的 ACTION_POMI_RETREAT 通道提交，杜绝超时误转为真界留剑！
+                WanYeNetworking.triggerClientPoMiRetreat();
             }
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
         if (player.isUsingItem()) return InteractionResultHolder.consume(stack);
-        // 若上一记短按剑阵尚在等待客户端提示包，连点新一轮使用前先结算上一记，杜绝吞刀零出手！
+        // 若上一记短按剑阵尚在等待客户端提示包（且已于松手时预留冷却），连点新一轮使用前先结算上一记，杜绝吞刀零出手！
         if (player instanceof ServerPlayer sp) {
             PendingShortRelease prev = PENDING_SHORT_RELEASE.remove(sp.getUUID());
             if (prev != null && isPendingValidFor(sp, prev)) {
-                executeVolley(sp, -1, prev.eye(), prev.look(),
-                        sp.serverLevel().getServer().getTickCount(), prev.sessionId() > 0);
+                executeVolley(sp, -1, prev.eye(), prev.look(), prev.sessionId() > 0);
             }
         }
         player.startUsingItem(hand);
@@ -230,6 +229,12 @@ public class PoMiBladeItem extends SwordItem {
         int now = sp.serverLevel().getServer().getTickCount();
         int used = now - start.startTick();
         if (used < MIN_LANCE_TICKS) {
+            // 在松手瞬间权威裁决并预留冷却：无论提示包准时、迟到还是丢失，同一记松手的结果恒定唯一！
+            Integer lastCast = VOLLEY_COOLDOWN_TICK.get(id);
+            if (lastCast != null && now - lastCast >= 0 && now - lastCast < VOLLEY_COOLDOWN) {
+                return;
+            }
+            VOLLEY_COOLDOWN_TICK.put(id, now);
             PENDING_SHORT_RELEASE.put(id, new PendingShortRelease(
                     now, start.hand(), start.sessionId(), start.dim(), start.stackRef(),
                     sp.getEyePosition(), sp.getLookAngle().normalize()));
@@ -313,7 +318,7 @@ public class PoMiBladeItem extends SwordItem {
                 tilt, inFalseWorld ? 1.25F : 1.0F));
     }
 
-    /** 权威右键轻点「借宝 · 万法剑阵」：凭空凝化 5 柄破迷剑锋飞射索敌！ */
+    /** 权威右键轻点「借宝 · 万法剑阵」：结算已在松手时预留资格的唯一一次剑阵（支持客户端精准索敌提示）！ */
     public static void handleVolleyAction(ServerPlayer sp, int hintEntityId, Vec3 eye, Vec3 look) {
         ServerLevel level = sp.serverLevel();
         UUID id = sp.getUUID();
@@ -322,17 +327,11 @@ public class PoMiBladeItem extends SwordItem {
         if (pending == null || now - pending.releaseTick() < 0
                 || now - pending.releaseTick() > VOLLEY_RELEASE_WINDOW) return;
         if (!isPendingValidFor(sp, pending)) return;
-        executeVolley(sp, hintEntityId, eye, look, now, pending.sessionId() > 0);
+        executeVolley(sp, hintEntityId, eye, look, pending.sessionId() > 0);
     }
 
-    private static void executeVolley(ServerPlayer sp, int hintEntityId, Vec3 eye, Vec3 look,
-                                      int now, boolean brandOnly) {
+    private static void executeVolley(ServerPlayer sp, int hintEntityId, Vec3 eye, Vec3 look, boolean brandOnly) {
         ServerLevel level = sp.serverLevel();
-        UUID id = sp.getUUID();
-        Integer lastCast = VOLLEY_COOLDOWN_TICK.get(id);
-        if (lastCast != null && now - lastCast >= 0 && now - lastCast < VOLLEY_COOLDOWN) return;
-        VOLLEY_COOLDOWN_TICK.put(id, now);
-
         boolean inFalseWorld = brandOnly;
         List<LivingEntity> targets = collectConeTargets(level, sp, hintEntityId, eye, look, 48.0, 24.0, 5);
         Vec3 fallbackEnd;

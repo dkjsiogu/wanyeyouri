@@ -33,6 +33,7 @@ public record NirvanaActionPayload(
     public static final byte ACTION_POMI_VOLLEY = 7;
     public static final byte ACTION_TOGGLE_FALSE_WORLD = 8;
     public static final byte ACTION_PREFETCH_EXTRACT = 9;
+    public static final byte ACTION_POMI_RETREAT = 10;
 
     /** 兼容无过去虚影 UUID 的便捷构造器。 */
     public NirvanaActionPayload(byte actionType, int targetEntityId,

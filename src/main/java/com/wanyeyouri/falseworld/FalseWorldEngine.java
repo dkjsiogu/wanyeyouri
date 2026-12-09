@@ -47,6 +47,19 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Fireball;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
+import net.minecraft.world.entity.projectile.ThrownTrident;
+import net.minecraft.world.item.EggItem;
+import net.minecraft.world.item.EnderpearlItem;
+import net.minecraft.world.item.ExperienceBottleItem;
+import net.minecraft.world.item.FireChargeItem;
+import net.minecraft.world.item.FireworkRocketItem;
+import net.minecraft.world.item.FishingRodItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ProjectileWeaponItem;
+import net.minecraft.world.item.SnowballItem;
+import net.minecraft.world.item.ThrowablePotionItem;
+import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.WindChargeItem;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -67,6 +80,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
@@ -189,17 +203,19 @@ public final class FalseWorldEngine {
         final int casterDeathGen;
         final ResourceKey<Level> dim;
         final @Nullable UUID targetRootUuid;
+        final int targetDeathGen;
         final Vec3 impactPos;
         final boolean brandOnly;
         final float damage;
         final int triggerTick;
 
         DelayedRetreatPin(UUID casterUuid, int casterDeathGen, ResourceKey<Level> dim, @Nullable UUID targetRootUuid,
-                          Vec3 impactPos, boolean brandOnly, float damage, int triggerTick) {
+                          int targetDeathGen, Vec3 impactPos, boolean brandOnly, float damage, int triggerTick) {
             this.casterUuid = casterUuid;
             this.casterDeathGen = casterDeathGen;
             this.dim = dim;
             this.targetRootUuid = targetRootUuid;
+            this.targetDeathGen = targetDeathGen;
             this.impactPos = impactPos;
             this.brandOnly = brandOnly;
             this.damage = damage;
@@ -333,6 +349,17 @@ public final class FalseWorldEngine {
             Vec3 eye = sp.getEyePosition();
             Vec3 look = sanitizeLook(sp, p.lx(), p.ly(), p.lz());
             PoMiBladeItem.handleVolleyAction(sp, p.targetEntityId(), eye, look);
+        } else if (type == NirvanaActionPayload.ACTION_POMI_RETREAT) {
+            if (!isHoldingPoMiBlade(sp)) return;
+            if (sp.getCooldowns().isOnCooldown(WanYeItems.poMiBlade())) return;
+            int currentSid = getActiveSessionId(id);
+            if (p.targetEntityId() != currentSid) return;
+            Vec3 eye = sp.getEyePosition();
+            Vec3 look = sanitizeLook(sp, p.lx(), p.ly(), p.lz());
+            executeRetreatVortex(sp, eye, look, currentSid > 0);
+            if (!sp.isCreative()) {
+                sp.getCooldowns().addCooldown(WanYeItems.poMiBlade(), 24);
+            }
         }
     }
 
@@ -356,7 +383,8 @@ public final class FalseWorldEngine {
             return false;
         }
         if (active != null) {
-            exitSession(sp, ExitReason.COMMIT_EXTRACT);
+            // 若在同 tick 丢弃最后一件资格道具后按 H，立即退出但走 ABORT_CLEAN（与 tick 失格中止语义严格一致！）
+            exitSession(sp, hasFalseWorldEligibility(sp) ? ExitReason.COMMIT_EXTRACT : ExitReason.ABORT_CLEAN);
             return false;
         }
         if (!hasFalseWorldEligibility(sp)) return false;
@@ -412,7 +440,7 @@ public final class FalseWorldEngine {
             TemporalEchoEngine.setPastMode(sp, false);
         }
         NirvanaDomainHandler.deactivateDomain(sp);
-        if (sp.getUseItem().is(WanYeItems.blade()) || sp.getUseItem().is(WanYeItems.poMiBlade())) {
+        if (sp.isUsingItem()) {
             sp.stopUsingItem();
         }
         PoMiBladeItem.invalidatePlayerCasts(id);
@@ -483,8 +511,8 @@ public final class FalseWorldEngine {
         TargetKey key = new TargetKey(level.dimension(), living.getUUID());
         int targetDeathGen = living instanceof ServerPlayer tp ? deathGen(tp.getUUID()) : 0;
         PrefetchedVerdict verdict = session.verdicts.get(key);
-        if (verdict == null) {
-            if (session.verdicts.size() >= MAX_VERDICTS_PER_PLAYER) return 0;
+        if (verdict == null || verdict.targetDeathGen != targetDeathGen) {
+            if (verdict == null && session.verdicts.size() >= MAX_VERDICTS_PER_PLAYER) return 0;
             verdict = new PrefetchedVerdict(level.dimension(), living.getUUID(), targetDeathGen, 0.0F, 0, living.position());
             session.verdicts.put(key, verdict);
         }
@@ -647,17 +675,18 @@ public final class FalseWorldEngine {
     }
 
     /** 「退！」绿焰螺旋撤离：将破迷除信剑钉入敌阵，身躯在剑柄处化作翡翠绿焰漩涡瞬间后撤，12 tick 后留剑爆裂！ */
-    public static void executeRetreatVortex(ServerPlayer sp, Vec3 eye, Vec3 look) {
+    public static void executeRetreatVortex(ServerPlayer sp, Vec3 eye, Vec3 look, boolean inFalseWorld) {
         ServerLevel level = sp.serverLevel();
         MinecraftServer server = level.getServer();
-        boolean inFalseWorld = isActive(sp);
 
         LivingEntity target = findAimedLiving(level, sp, eye, look, 28.0, 20.0);
         Vec3 pinPos;
         UUID targetUuid = null;
+        int targetDeathGen = 0;
         if (target != null) {
             pinPos = target.position().add(0.0, target.getBbHeight() * 0.55, 0.0);
             targetUuid = target.getUUID();
+            targetDeathGen = target instanceof ServerPlayer tp ? deathGen(tp.getUUID()) : 0;
         } else {
             HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(16.0)),
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, sp));
@@ -679,14 +708,14 @@ public final class FalseWorldEngine {
             // 留剑标记（假世栽剑永不转为真界活伤）
             if (DELAYED_PINS.size() < MAX_DELAYED_PINS) {
                 DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), deathGen(sp.getUUID()),
-                        level.dimension(), targetUuid, pinPos, true, 0.0F, server.getTickCount() + 12));
+                        level.dimension(), targetUuid, targetDeathGen, pinPos, true, 0.0F, server.getTickCount() + 12));
             }
             // 假世中按「退！」：化作绿焰漩涡瞬移回真界锚点，同时兑现已预取因果！
             FalseWorldSession curSession = SESSIONS.get(sp.getUUID());
             if (curSession == null) return;
             Vec3 anchorPos = curSession.anchorPos;
             ResourceKey<Level> anchorDim = curSession.anchorDim;
-            exitSession(sp, ExitReason.COMMIT_EXTRACT);
+            exitSession(sp, hasFalseWorldEligibility(sp) ? ExitReason.COMMIT_EXTRACT : ExitReason.ABORT_CLEAN);
             ServerLevel anchorLevel = server.getLevel(anchorDim);
             if (anchorLevel != null && sp.isAlive() && !sp.isSpectator()) {
                 Vec3 safe = findLoadedSafeLanding(anchorLevel, sp, anchorPos);
@@ -704,7 +733,7 @@ public final class FalseWorldEngine {
         // 真界中按「退！」：留剑 12 tick 后爆裂，自身沿视线反方向后撤至最多 14 格处的已加载安全立足点！
         if (DELAYED_PINS.size() < MAX_DELAYED_PINS) {
             DELAYED_PINS.add(new DelayedRetreatPin(sp.getUUID(), deathGen(sp.getUUID()),
-                    level.dimension(), targetUuid, pinPos, false, 48.0F, server.getTickCount() + 12));
+                    level.dimension(), targetUuid, targetDeathGen, pinPos, false, 48.0F, server.getTickCount() + 12));
         }
         Vec3 horizBack = new Vec3(-look.x, 0.0, -look.z);
         if (horizBack.lengthSqr() < 1e-4) horizBack = new Vec3(0.0, 0.0, -1.0);
@@ -738,11 +767,36 @@ public final class FalseWorldEngine {
         }
     }
 
-    /** 假世因果隔绝期间禁止一切投射物生成（防法印携带者用原版弓箭/三叉戟/药水穿透隔绝伤害真界）。 */
+    /** 假世因果隔绝期间在物品使用前拦截原版弓弩/三叉戟/投掷药水等投射道具（杜绝生存模式投掷三叉戟扣道具吞实体！）。 */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRightClickItemInFalseWorld(PlayerInteractEvent.RightClickItem event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp) || !SESSIONS.containsKey(sp.getUUID())) return;
+        Item item = event.getItemStack().getItem();
+        if (isBlockedFalseWorldProjectileItem(item)) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static boolean isBlockedFalseWorldProjectileItem(Item item) {
+        return item instanceof ProjectileWeaponItem
+                || item instanceof TridentItem
+                || item instanceof ThrowablePotionItem
+                || item instanceof EnderpearlItem
+                || item instanceof SnowballItem
+                || item instanceof EggItem
+                || item instanceof WindChargeItem
+                || item instanceof FireChargeItem
+                || item instanceof ExperienceBottleItem
+                || item instanceof FishingRodItem
+                || item instanceof FireworkRocketItem;
+    }
+
+    /** 拦截假世玩家新发射的非三叉戟投射物（跳过区块重载 loadedFromDisk() 且绝不吞噬生存三叉戟实体）。 */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide()) return;
+        if (event.getLevel().isClientSide() || event.loadedFromDisk()) return;
         if (event.getEntity() instanceof Projectile proj
+                && !(proj instanceof ThrownTrident)
                 && proj.getOwner() instanceof ServerPlayer sp
                 && SESSIONS.containsKey(sp.getUUID())) {
             event.setCanceled(true);
@@ -964,14 +1018,16 @@ public final class FalseWorldEngine {
                 && deathGen(caster.getUUID()) == pin.casterDeathGen;
         if (!pin.brandOnly && casterValid) {
             Entity pinned = pin.targetRootUuid == null ? null : level.getEntity(pin.targetRootUuid);
-            if (pinned instanceof LivingEntity living && living.isAlive() && isValidCombatTarget(caster, living)) {
+            boolean sameTargetLife = !(pinned instanceof ServerPlayer tp) || deathGen(tp.getUUID()) == pin.targetDeathGen;
+            if (sameTargetLife && pinned instanceof LivingEntity living && living.isAlive() && isValidCombatTarget(caster, living)) {
                 blastPos = living.position().add(0.0, living.getBbHeight() * 0.5, 0.0);
                 NirvanaCausalEngine.dealCausalStrike(level, caster, living, pin.damage);
             }
             AABB splash = new AABB(blastPos.x - 3.6, blastPos.y - 2.6, blastPos.z - 3.6,
                     blastPos.x + 3.6, blastPos.y + 2.6, blastPos.z + 3.6);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, splash,
-                    ent -> isValidCombatTarget(caster, ent) && !ent.getUUID().equals(pin.targetRootUuid))) {
+                    ent -> isValidCombatTarget(caster, ent)
+                            && !(sameTargetLife && ent.getUUID().equals(pin.targetRootUuid)))) {
                 NirvanaCausalEngine.dealCausalStrike(level, caster, e, pin.damage * 0.65F);
             }
         }
