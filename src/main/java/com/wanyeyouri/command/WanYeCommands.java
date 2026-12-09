@@ -7,6 +7,8 @@ import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalExistenceSavedData;
 import com.wanyeyouri.causal.CausalJournal;
 import com.wanyeyouri.causal.CausalLawEngine;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
+import com.wanyeyouri.falseworld.FalseWorldSavedData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -91,6 +93,34 @@ public final class WanYeCommands {
                                                 ctx.getSource().sendFailure(Component.literal("无效 UUID：" + raw));
                                                 return 0;
                                             }
-                                        })))));
+                                        }))))
+                .then(Commands.literal("falseworld")
+                        .then(Commands.literal("toggle").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            if (FalseWorldEngine.isActive(sp)) {
+                                FalseWorldEngine.exitSession(sp, FalseWorldEngine.ExitReason.COMMIT_EXTRACT);
+                                ctx.getSource().sendSuccess(() -> Component.literal("已兑现预取未来并回归真界。").withStyle(ChatFormatting.GREEN), true);
+                            } else {
+                                FalseWorldEngine.enterSession(sp, FalseWorldEngine.MAX_DURATION_TICKS, false);
+                                ctx.getSource().sendSuccess(() -> Component.literal("已步入「假世真界预取身」。").withStyle(ChatFormatting.GREEN), true);
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("status").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            boolean active = FalseWorldEngine.isActive(sp);
+                            int blades = FalseWorldEngine.getMarkedBladeCount(sp.getUUID());
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    active ? ("假世激活中 · 已预取因果：" + blades + " 刃") : "当前处于真界（现世）")
+                                    .withStyle(active ? ChatFormatting.GREEN : ChatFormatting.GRAY), false);
+                            return 1;
+                        }))
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            FalseWorldEngine.abortIfActive(sp);
+                            FalseWorldSavedData.get(ctx.getSource().getServer()).setCheatDeathReady(sp.getUUID(), 0L);
+                            ctx.getSource().sendSuccess(() -> Component.literal("已重置假世与替死冷却。").withStyle(ChatFormatting.GRAY), true);
+                            return 1;
+                        }))));
     }
 }

@@ -29,6 +29,10 @@ public record NirvanaActionPayload(
     public static final byte ACTION_TOGGLE_PAST_MODE = 3;
     public static final byte ACTION_TOGGLE_TRIREALM = 4;
     public static final byte ACTION_TRIREALM_LEAP = 5;
+    public static final byte ACTION_POMI_SLASH = 6;
+    public static final byte ACTION_POMI_VOLLEY = 7;
+    public static final byte ACTION_TOGGLE_FALSE_WORLD = 8;
+    public static final byte ACTION_PREFETCH_EXTRACT = 9;
 
     /** 兼容无过去虚影 UUID 的便捷构造器。 */
     public NirvanaActionPayload(byte actionType, int targetEntityId,

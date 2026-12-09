@@ -1,6 +1,7 @@
 package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload;
@@ -136,6 +137,9 @@ public class NirvanaBladeItem extends SwordItem {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onAttackEntity(AttackEntityEvent event) {
         if (isHoldingBladeInPastMode(event.getEntity())) event.setCanceled(true);
+        else if (event.getEntity() instanceof ServerPlayer sp && !heldBlade(sp).isEmpty() && FalseWorldEngine.isActive(sp)) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -177,7 +181,7 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (player instanceof ServerPlayer sp && (!sp.isAlive() || sp.isSpectator())) {
+        if (player instanceof ServerPlayer sp && (!sp.isAlive() || sp.isSpectator() || FalseWorldEngine.isActive(sp))) {
             return InteractionResultHolder.fail(stack);
         }
         if (player.isShiftKeyDown()) {
@@ -240,7 +244,8 @@ public class NirvanaBladeItem extends SwordItem {
         if (level.isClientSide) {
             return;
         }
-        if (entity instanceof ServerPlayer sp && TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) return;
+        if (entity instanceof ServerPlayer sp
+                && (TemporalEchoEngine.isPastModeEnabled(sp.getUUID()) || FalseWorldEngine.isActive(sp))) return;
         // 蓄力过程纯火焰燃烧呼吸，无叮当提示音
         if (used > 8 && used % 12 == 0) {
             level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
@@ -283,7 +288,8 @@ public class NirvanaBladeItem extends SwordItem {
         UUID id = sp.getUUID();
         Integer started = USE_START_TICK.remove(id);
         SHORT_RELEASE_TICK.remove(id);
-        if (started == null || !sp.isAlive() || sp.isSpectator() || heldBlade(sp).isEmpty()) return;
+        if (started == null || !sp.isAlive() || sp.isSpectator() || heldBlade(sp).isEmpty()
+                || FalseWorldEngine.isActive(sp)) return;
 
         ServerLevel serverLevel = sp.serverLevel();
         int now = serverLevel.getServer().getTickCount();
@@ -367,8 +373,10 @@ public class NirvanaBladeItem extends SwordItem {
         boolean terrain = isTerrainDamageEnabled(blade);
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
+            if (FalseWorldEngine.isActive(sp)) return;
             performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain, p.targetEchoUuid());
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
+            if (FalseWorldEngine.isActive(sp)) return;
             int now = level.getServer().getTickCount();
             Integer released = SHORT_RELEASE_TICK.remove(id);
             if (released == null || now - released > MIRAGE_RELEASE_WINDOW || sp.isUsingItem()) return;
@@ -621,8 +629,9 @@ public class NirvanaBladeItem extends SwordItem {
 
     @Override
     public boolean hurtEnemy(ItemStack stack, LivingEntity target, LivingEntity attacker) {
-        if (attacker instanceof ServerPlayer sp && TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
-            // 斩过去模式下绝不直接伤害现世生灵，避免“连着现在一起砍死”！
+        if (attacker instanceof ServerPlayer sp
+                && (TemporalEchoEngine.isPastModeEnabled(sp.getUUID()) || FalseWorldEngine.isActive(sp))) {
+            // 斩过去或假世隔绝模式下绝不直接伤害现世生灵！
             return false;
         }
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
@@ -638,8 +647,8 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND && sp.level() instanceof ServerLevel sLevel) {
-            if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
-                // 斩过去模式只走精准目标包（ACTION_LEFT_SLASH），禁止触发 72 格大片横扫与劈山！
+            if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID()) || FalseWorldEngine.isActive(sp)) {
+                // 斩过去或假世隔绝模式禁止触发现世 72 格大片横扫与劈山！
                 return false;
             }
             performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F, isTerrainDamageEnabled(stack), null);

@@ -2,6 +2,7 @@ package com.wanyeyouri.temporal;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalJournal;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaCausalEngine;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TemporalEchoPayload;
@@ -312,6 +313,7 @@ public final class TemporalEchoEngine {
 
     public static void setPastMode(ServerPlayer sp, boolean enabled) {
         if (enabled) {
+            FalseWorldEngine.abortIfActive(sp);
             PAST_MODE_PLAYERS.add(sp.getUUID());
             // 立刻推送一帧过去虚影，做到零延迟切镜！
             syncPastEchoesForPlayer(sp);

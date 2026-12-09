@@ -15,6 +15,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -53,6 +54,7 @@ public final class NirvanaTargeter {
     private static float pastLockProgress = 0.0F;
 
     private static long lastLeftPacketTick = -100L;
+    private static long lastPoMiLeftTick = -100L;
     private static boolean awaitCursorKeyRelease;
 
     private NirvanaTargeter() {
@@ -111,23 +113,80 @@ public final class NirvanaTargeter {
                 eye.x, eye.y, eye.z, look.x, look.y, look.z, echoId));
     }
 
+    /** 客户端短按「破迷除信剑」右键松手时触发「借宝 · 万法剑阵」！ */
+    public static void dispatchPoMiVolley(LocalPlayer player) {
+        if (player == null) return;
+        updatePresentEntityLock(player);
+        int tid = getLockedTargetId();
+        Vec3 eye = player.getEyePosition(1.0F);
+        Vec3 look = player.getLookAngle().normalize();
+        WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                NirvanaActionPayload.ACTION_POMI_VOLLEY, tid,
+                eye.x, eye.y, eye.z, look.x, look.y, look.z));
+    }
+
     @SubscribeEvent
     public static void onLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
-        if (!event.getItemStack().is(WanYeItems.blade())) return;
-        fireLeftSlashPacket();
+        if (event.getItemStack().is(WanYeItems.blade())) {
+            fireLeftSlashPacket();
+        } else if (event.getItemStack().is(WanYeItems.poMiBlade())) {
+            firePoMiSlashPacket();
+        }
     }
 
-    /** Intercept Past attacks before the multiplayer game mode sends an attack or mining packet. */
+    /** Intercept Past & False-World attacks before the multiplayer game mode sends a live melee/mining packet. */
     @SubscribeEvent
     public static void onAttackInput(InputEvent.InteractionKeyMappingTriggered event) {
-        if (!event.isAttack() || !TemporalEchoRenderer.isPastModeEnabled()) return;
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null || !(player.getMainHandItem().is(WanYeItems.blade())
+        if (!event.isAttack()) return;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) return;
+
+        boolean holdingPoMi = player.getMainHandItem().is(WanYeItems.poMiBlade())
+                || player.getOffhandItem().is(WanYeItems.poMiBlade());
+        if (holdingPoMi) {
+            if (PrefetchBodyRenderer.isLocalActive()) {
+                event.setCanceled(true);
+                event.setSwingHand(true);
+                firePoMiSlashPacket();
+                return;
+            }
+            if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.ENTITY) {
+                firePoMiSlashPacket();
+            }
+            return;
+        }
+
+        if (PrefetchBodyRenderer.isLocalActive()) {
+            // 假世因果隔绝中禁止用普通武器或万业有日直接造成现世接触伤害
+            if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.ENTITY) {
+                event.setCanceled(true);
+            }
+            return;
+        }
+
+        if (!TemporalEchoRenderer.isPastModeEnabled()) return;
+        if (!(player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade()))) return;
         event.setCanceled(true);
         event.setSwingHand(true);
         fireLeftSlashPacket();
+    }
+
+    private static void firePoMiSlashPacket() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return;
+        long now = mc.level.getGameTime();
+        long delta = now - lastPoMiLeftTick;
+        if (delta >= 0L && delta <= 2L) return;
+        lastPoMiLeftTick = now;
+        Vec3 eye = player.getEyePosition(1.0F);
+        Vec3 look = player.getLookAngle().normalize();
+        WanYeNetworking.sendToServer(new NirvanaActionPayload(
+                NirvanaActionPayload.ACTION_POMI_SLASH, getLockedTargetId(),
+                eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 
     private static void fireLeftSlashPacket() {
@@ -178,8 +237,10 @@ public final class NirvanaTargeter {
             lockedPastUuid = null;
             pastLockProgress = 0.0F;
             lastLeftPacketTick = -100L;
+            lastPoMiLeftTick = -100L;
             awaitCursorKeyRelease = false;
             BladeFirstPersonAnimator.resetState();
+            PoMiFirstPersonAnimator.resetState();
             return;
         }
         if (mc.isPaused()) {
@@ -193,8 +254,25 @@ public final class NirvanaTargeter {
             return;
         }
 
+        // H / J「假世真界预取身」快捷键：手持破迷除信剑、或背包携带假世真界预取身法印、或正处于假世中随时可按！
+        boolean fwEligible = PrefetchBodyRenderer.isLocalActive() || hasFalseWorldEligibility(player);
+        while (WanYeClient.TOGGLE_FALSE_WORLD_KEY.consumeClick()) {
+            if (fwEligible) {
+                sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_FALSE_WORLD,
+                        PrefetchBodyRenderer.getLocalSessionId());
+            }
+        }
+        while (WanYeClient.PREFETCH_EXTRACT_KEY.consumeClick()) {
+            if (fwEligible) {
+                sendSimpleAction(player, NirvanaActionPayload.ACTION_PREFETCH_EXTRACT,
+                        PrefetchBodyRenderer.getLocalSessionId());
+            }
+        }
+
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade());
+        boolean holdingPoMi = player.getMainHandItem().is(WanYeItems.poMiBlade())
+                || player.getOffhandItem().is(WanYeItems.poMiBlade());
 
         if (!holding) {
             while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {}
@@ -207,6 +285,13 @@ public final class NirvanaTargeter {
                 if (TriRealmViewportRenderer.isActive()) {
                     sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
                 }
+            }
+            if (holdingPoMi) {
+                lockedPastEcho = null;
+                lockedPastUuid = null;
+                pastLockProgress = Math.max(0.0F, pastLockProgress - 0.25F);
+                updatePresentEntityLock(player);
+                return;
             }
             lockedTarget = null;
             lockedTargetId = -1;
@@ -231,10 +316,29 @@ public final class NirvanaTargeter {
     }
 
     private static void sendSimpleAction(LocalPlayer player, byte actionType) {
+        sendSimpleAction(player, actionType, -1);
+    }
+
+    private static void sendSimpleAction(LocalPlayer player, byte actionType, int targetOrSessionId) {
         Vec3 eye = player.getEyePosition(1.0F);
         Vec3 look = player.getLookAngle().normalize();
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                actionType, -1, eye.x, eye.y, eye.z, look.x, look.y, look.z));
+                actionType, targetOrSessionId, eye.x, eye.y, eye.z, look.x, look.y, look.z));
+    }
+
+    private static boolean hasFalseWorldEligibility(LocalPlayer player) {
+        if (player.getMainHandItem().is(WanYeItems.poMiBlade())
+                || player.getOffhandItem().is(WanYeItems.poMiBlade())
+                || player.getMainHandItem().is(WanYeItems.falseWorldSeal())
+                || player.getOffhandItem().is(WanYeItems.falseWorldSeal())) {
+            return true;
+        }
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).is(WanYeItems.falseWorldSeal())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static void latchCursorKeyOnClose(Minecraft mc) {

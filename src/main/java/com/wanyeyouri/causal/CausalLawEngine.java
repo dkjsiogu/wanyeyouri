@@ -2,6 +2,7 @@ package com.wanyeyouri.causal;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalExistenceSavedData.SavedCausalTimer;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaCausalEngine;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.WanYeNetworking;
@@ -137,6 +138,11 @@ public final class CausalLawEngine {
 
     public static PlayerCausalState getState(UUID uuid) {
         return STATES.get(uuid);
+    }
+
+    /** 玩家是否正处于最高规格因果律即死执行期（绝不允许假世隔绝或替死拦截）。 */
+    public static boolean isUnderCausalExecution(UUID uuid) {
+        return CAUSAL_EXECUTION_SET.contains(uuid);
     }
 
     /** 供指令或演示随时修改剩余倒计时（秒）。 */
@@ -437,16 +443,21 @@ public final class CausalLawEngine {
             Phase previousPhase = st.phase;
             switch (st.phase) {
                 case COUNTDOWN -> {
-                    st.ticksRemaining--;
-                    // 仅在最后 10 秒给出极简冷峻征兆
-                    if (st.ticksRemaining == 200) {
-                        sp.displayClientMessage(
-                                Component.translatable("message.wanyeyouri.causal_warning")
-                                        .withStyle(ChatFormatting.AQUA),
-                                true);
-                    }
-                    if (st.ticksRemaining <= 0) {
-                        executeStrikeOne(sp, st);
+                    // 假世因果隔绝可暂停 8:20 潜伏倒计时，但不阻塞强制 dryRun 或最后一 tick 裁决
+                    boolean pausedByFalseWorld = FalseWorldEngine.isActive(uuid)
+                            && !st.dryRunNoKick && st.ticksRemaining > 1;
+                    if (!pausedByFalseWorld) {
+                        st.ticksRemaining--;
+                        // 仅在最后 10 秒给出极简冷峻征兆
+                        if (st.ticksRemaining == 200) {
+                            sp.displayClientMessage(
+                                    Component.translatable("message.wanyeyouri.causal_warning")
+                                            .withStyle(ChatFormatting.AQUA),
+                                    true);
+                        }
+                        if (st.ticksRemaining <= 0) {
+                            executeStrikeOne(sp, st);
+                        }
                     }
                 }
                 case WAIT_STRIKE_2 -> {
@@ -675,6 +686,7 @@ public final class CausalLawEngine {
      * 第一击「因果律之罚」：漫天惨白青蓝分形闪电静谧劈落，最高规格即死，强制打回生存模式！
      */
     private static void executeStrikeOne(ServerPlayer sp, PlayerCausalState st) {
+        FalseWorldEngine.abortIfActive(sp);
         ServerLevel level = sp.serverLevel();
         setStrikeImpact(sp, st);
         spawnSilentCausalLightning(sp, st.impactPos, 1.0F, 34.0F);

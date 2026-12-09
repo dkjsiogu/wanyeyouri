@@ -1,6 +1,7 @@
 package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -68,6 +69,7 @@ public final class NirvanaCausalEngine {
     static boolean tryDealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
         Entity target = resolveRoot(rawTarget);
         if (target == null || !canHarmTarget(attacker, target) || target == attacker || !target.isAlive()) return false;
+        if (target instanceof ServerPlayer targetSp && FalseWorldEngine.isIsolatedFrom(targetSp, attacker)) return false;
         DamageSource src = causalSource(level, attacker);
         if (isProtected(target, src)) return false;
         target.igniteForSeconds(10);
@@ -93,6 +95,7 @@ public final class NirvanaCausalEngine {
     public static boolean executeMirageDecapitation(ServerLevel level, ServerPlayer attacker, Entity rawTarget) {
         Entity target = resolveRoot(rawTarget);
         if (target == null || !canHarmTarget(attacker, target) || target == attacker || !target.isAlive()) return false;
+        if (target instanceof ServerPlayer targetSp && FalseWorldEngine.isIsolatedFrom(targetSp, attacker)) return false;
         DamageSource src = causalSource(level, attacker);
         if (isProtected(target, src)) return false;
         target.igniteForSeconds(12);

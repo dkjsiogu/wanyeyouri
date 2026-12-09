@@ -1,7 +1,9 @@
 package com.wanyeyouri.registry;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.FalseWorldSealItem;
 import com.wanyeyouri.item.NirvanaBladeItem;
+import com.wanyeyouri.item.PoMiBladeItem;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
@@ -35,10 +37,29 @@ public final class WanYeItems {
                     .stacksTo(1)
                     .attributes(NirvanaBladeItem.createBladeAttributes())));
 
+    /** 破迷除信剑：高皓光以借宝术法炼制的三真万法剑，双轨机巧长柄、赤纹护格与随心延展的烈焰剑刃。 */
+    public static final DeferredItem<PoMiBladeItem> PO_MI_CHU_XIN = ITEMS.register("po_mi_chu_xin",
+            () -> new PoMiBladeItem(new Item.Properties()
+                    .rarity(Rarity.EPIC)
+                    .fireResistant()
+                    .stacksTo(1)
+                    .attributes(PoMiBladeItem.createBladeAttributes())));
+
+    /** 本命神通 · 假世真界预取身：常驻物品栏即可施展假世隔绝因果、预知轨迹与预取未来。 */
+    public static final DeferredItem<FalseWorldSealItem> FALSE_WORLD_BODY = ITEMS.register("false_world_body",
+            () -> new FalseWorldSealItem(new Item.Properties()
+                    .rarity(Rarity.EPIC)
+                    .fireResistant()
+                    .stacksTo(1)));
+
     public static final Supplier<CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup." + WanYeYouRi.MOD_ID))
             .icon(() -> new ItemStack(WAN_YE_YOU_RI.get()))
-            .displayItems((parameters, output) -> output.accept(WAN_YE_YOU_RI.get()))
+            .displayItems((parameters, output) -> {
+                output.accept(WAN_YE_YOU_RI.get());
+                output.accept(PO_MI_CHU_XIN.get());
+                output.accept(FALSE_WORLD_BODY.get());
+            })
             .build());
 
     public static void register(IEventBus modEventBus) {
@@ -49,6 +70,14 @@ public final class WanYeItems {
     /** 供验收驱动在无命令权限时直接取物品。 */
     public static Item blade() {
         return WAN_YE_YOU_RI.get();
+    }
+
+    public static Item poMiBlade() {
+        return PO_MI_CHU_XIN.get();
+    }
+
+    public static Item falseWorldSeal() {
+        return FALSE_WORLD_BODY.get();
     }
 
     static {

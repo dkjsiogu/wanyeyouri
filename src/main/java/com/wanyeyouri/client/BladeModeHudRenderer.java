@@ -28,7 +28,19 @@ public final class BladeModeHudRenderer {
         ItemStack held = mc.player.getMainHandItem().is(WanYeItems.blade())
                 ? mc.player.getMainHandItem()
                 : (mc.player.getOffhandItem().is(WanYeItems.blade()) ? mc.player.getOffhandItem() : ItemStack.EMPTY);
-        if (held.isEmpty()) return;
+        if (held.isEmpty()) {
+            // 若手持「破迷除信剑」或「假世真界预取身」法印且当前在真界，显示简洁的赤金翡翠右下角状态铭牌！
+            if (!PrefetchBodyRenderer.isLocalActive()) {
+                boolean holdingPoMiOrSeal = mc.player.getMainHandItem().is(WanYeItems.poMiBlade())
+                        || mc.player.getOffhandItem().is(WanYeItems.poMiBlade())
+                        || mc.player.getMainHandItem().is(WanYeItems.falseWorldSeal())
+                        || mc.player.getOffhandItem().is(WanYeItems.falseWorldSeal());
+                if (holdingPoMiOrSeal) {
+                    renderPoMiBadge(event.getGuiGraphics(), mc);
+                }
+            }
+            return;
+        }
 
         boolean pastOn = TemporalEchoRenderer.isPastModeEnabled();
         boolean terrainOn = NirvanaBladeItem.isTerrainDamageEnabled(held);
@@ -57,5 +69,23 @@ public final class BladeModeHudRenderer {
 
         gg.drawString(mc.font, title, x0 + 8, y0 + 4, pastOn ? 0xFFFF7A5C : 0xFFFFBE58, true);
         gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCBEB4A8, false);
+    }
+
+    private static void renderPoMiBadge(GuiGraphics gg, Minecraft mc) {
+        int w = gg.guiWidth();
+        int h = gg.guiHeight();
+        Component title = Component.translatable("hud.wanyeyouri.pomi_badge");
+        Component sub = Component.translatable("hud.wanyeyouri.pomi_badge_sub");
+        int boxW = Math.max(mc.font.width(title), mc.font.width(sub)) + 16;
+        int x1 = w - 10;
+        int x0 = x1 - boxW;
+        int y1 = h - 10;
+        int y0 = y1 - 26;
+
+        gg.fill(x0, y0, x1, y1, 0xAC080C0A);
+        gg.fill(x0, y0, x0 + 2, y1, 0xEE84FF48);
+        gg.fill(x0, y1 - 1, x1, y1, 0x99E84634);
+        gg.drawString(mc.font, title, x0 + 8, y0 + 4, 0xFFFFB24A, true);
+        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCA8CFA8, false);
     }
 }

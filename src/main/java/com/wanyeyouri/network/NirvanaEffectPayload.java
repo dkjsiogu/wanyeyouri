@@ -26,6 +26,13 @@ public record NirvanaEffectPayload(
     public static final byte TYPE_CAUSAL_CORRECTION_HUD = 5;
     public static final byte TYPE_TEMPORAL_SNAP = 6;
     public static final byte TYPE_TRIREALM_STATE = 7;
+    public static final byte TYPE_FALSE_WORLD_STATE = 8;
+    public static final byte TYPE_INK_SLICE_REWRITE = 9;
+    public static final byte TYPE_POMI_SLASH = 10;
+    public static final byte TYPE_POMI_BLADE_VOLLEY = 11;
+    public static final byte TYPE_POMI_LANCE_BEAM = 12;
+    public static final byte TYPE_POMI_RETREAT_VORTEX = 13;
+    public static final byte TYPE_PREFETCH_EXTRACT_BURST = 14;
 
     public static final Type<NirvanaEffectPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_effect"));

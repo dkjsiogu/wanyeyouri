@@ -65,6 +65,20 @@ public final class WanYeClient {
             GLFW.GLFW_KEY_LEFT_ALT,
             "key.categories.wanyeyouri");
 
+    /** 「假世真界预取身」步入假世 / 兑现预取未来热键（默认 H）。 */
+    public static final KeyMapping TOGGLE_FALSE_WORLD_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_false_world",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_H,
+            "key.categories.wanyeyouri");
+
+    /** 现世「预取未来」/ 假世「撤回真界锚点」热键（默认 J）。 */
+    public static final KeyMapping PREFETCH_EXTRACT_KEY = new KeyMapping(
+            "key.wanyeyouri.prefetch_extract",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_J,
+            "key.categories.wanyeyouri");
+
     private WanYeClient() {
     }
 
@@ -74,6 +88,8 @@ public final class WanYeClient {
         event.register(TOGGLE_PAST_KEY);
         event.register(TOGGLE_TRIREALM_KEY);
         event.register(TRIREALM_CURSOR_KEY);
+        event.register(TOGGLE_FALSE_WORLD_KEY);
+        event.register(PREFETCH_EXTRACT_KEY);
     }
 
     @SubscribeEvent
@@ -81,10 +97,17 @@ public final class WanYeClient {
         WanYeNetworking.setClientHandler(NirvanaWorldEffects::onPayload);
         WanYeNetworking.setTemporalHandler(TemporalEchoRenderer::onPayload);
         WanYeNetworking.setTriRealmHandler(TriRealmViewportRenderer::onPayload);
+        WanYeNetworking.setFalseWorldHandler(PrefetchBodyRenderer::onSyncPayload);
         WanYeNetworking.setMirageStrikeDispatcher(() -> {
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             if (mc.player != null) {
                 NirvanaTargeter.dispatchMirageStrike(mc.player);
+            }
+        });
+        WanYeNetworking.setPoMiVolleyDispatcher(() -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchPoMiVolley(mc.player);
             }
         });
     }
@@ -114,6 +137,28 @@ public final class WanYeClient {
                 return HumanoidModel.ArmPose.ITEM;
             }
         }, WanYeItems.WAN_YE_YOU_RI);
+
+        event.registerItem(new IClientItemExtensions() {
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                return PoMiBladeRenderer.INSTANCE;
+            }
+
+            @Override
+            public boolean applyForgeHandTransform(PoseStack pose, LocalPlayer player, HumanoidArm arm,
+                                                   ItemStack stack, float partialTick, float equipProcess,
+                                                   float swingProcess) {
+                return PoMiFirstPersonAnimator.apply(pose, player, arm, stack, partialTick, equipProcess, swingProcess);
+            }
+
+            @Override
+            public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
+                if (entity.isUsingItem() && entity.getUsedItemHand() == hand) {
+                    return HumanoidModel.ArmPose.THROW_SPEAR;
+                }
+                return HumanoidModel.ArmPose.ITEM;
+            }
+        }, WanYeItems.PO_MI_CHU_XIN);
     }
 
     @SubscribeEvent
@@ -150,5 +195,7 @@ public final class WanYeClient {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         BladeItemRenderer.clearAllErrors();
+        PrefetchBodyRenderer.clearAll();
+        PoMiFirstPersonAnimator.resetState();
     }
 }

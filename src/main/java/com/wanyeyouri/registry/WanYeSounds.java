@@ -27,6 +27,12 @@ public final class WanYeSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> CAUSAL_REWIND = register("causal_rewind");
     public static final DeferredHolder<SoundEvent, SoundEvent> TEMPORAL_SLASH = register("temporal_slash");
     public static final DeferredHolder<SoundEvent, SoundEvent> TRIREALM_OPEN = register("trirealm_open");
+    public static final DeferredHolder<SoundEvent, SoundEvent> POMI_SLASH = register("pomi_slash");
+    public static final DeferredHolder<SoundEvent, SoundEvent> POMI_VOLLEY = register("pomi_volley");
+    public static final DeferredHolder<SoundEvent, SoundEvent> POMI_LANCE = register("pomi_lance");
+    public static final DeferredHolder<SoundEvent, SoundEvent> POMI_RETREAT = register("pomi_retreat");
+    public static final DeferredHolder<SoundEvent, SoundEvent> FALSE_WORLD_ENTER = register("false_world_enter");
+    public static final DeferredHolder<SoundEvent, SoundEvent> PREFETCH_EXTRACT = register("prefetch_extract");
 
     private WanYeSounds() {
     }

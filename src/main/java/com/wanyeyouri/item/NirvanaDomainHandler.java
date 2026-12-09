@@ -33,7 +33,7 @@ public final class NirvanaDomainHandler {
         ACTIVE_DOMAINS.put(player.getUUID(), durationTicks);
     }
 
-    static void deactivateDomain(ServerPlayer player) {
+    public static void deactivateDomain(ServerPlayer player) {
         ACTIVE_DOMAINS.remove(player.getUUID());
     }
 

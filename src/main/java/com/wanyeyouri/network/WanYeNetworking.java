@@ -1,8 +1,10 @@
 package com.wanyeyouri.network;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaBladeItem;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -16,7 +18,9 @@ public final class WanYeNetworking {
     private static volatile Consumer<NirvanaEffectPayload> clientHandler = p -> {};
     private static volatile Consumer<TemporalEchoPayload> temporalHandler = p -> {};
     private static volatile Consumer<TriRealmSyncPayload> triRealmHandler = p -> {};
+    private static volatile Consumer<FalseWorldSyncPayload> falseWorldHandler = p -> {};
     private static volatile Runnable mirageStrikeDispatcher = () -> {};
+    private static volatile Runnable poMiVolleyDispatcher = () -> {};
 
     private WanYeNetworking() {
     }
@@ -33,6 +37,10 @@ public final class WanYeNetworking {
         triRealmHandler = handler;
     }
 
+    public static void setFalseWorldHandler(Consumer<FalseWorldSyncPayload> handler) {
+        falseWorldHandler = handler;
+    }
+
     public static void setMirageStrikeDispatcher(Runnable dispatcher) {
         mirageStrikeDispatcher = dispatcher;
     }
@@ -41,16 +49,25 @@ public final class WanYeNetworking {
         mirageStrikeDispatcher.run();
     }
 
+    public static void setPoMiVolleyDispatcher(Runnable dispatcher) {
+        poMiVolleyDispatcher = dispatcher;
+    }
+
+    public static void triggerClientPoMiVolley() {
+        poMiVolleyDispatcher.run();
+    }
+
     public static void register(IEventBus modBus) {
         modBus.addListener(WanYeNetworking::onRegisterPayloads);
     }
 
     private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
         event.registrar(WanYeYouRi.MOD_ID)
-                .versioned("6")
+                .versioned("7")
                 .playToClient(NirvanaEffectPayload.TYPE, NirvanaEffectPayload.STREAM_CODEC, WanYeNetworking::handleClient)
                 .playToClient(TemporalEchoPayload.TYPE, TemporalEchoPayload.STREAM_CODEC, WanYeNetworking::handleTemporal)
                 .playToClient(TriRealmSyncPayload.TYPE, TriRealmSyncPayload.STREAM_CODEC, WanYeNetworking::handleTriRealm)
+                .playToClient(FalseWorldSyncPayload.TYPE, FalseWorldSyncPayload.STREAM_CODEC, WanYeNetworking::handleFalseWorld)
                 .playToServer(NirvanaActionPayload.TYPE, NirvanaActionPayload.STREAM_CODEC, WanYeNetworking::handleServer);
     }
 
@@ -66,16 +83,30 @@ public final class WanYeNetworking {
         ctx.enqueueWork(() -> triRealmHandler.accept(payload));
     }
 
+    private static void handleFalseWorld(FalseWorldSyncPayload payload, IPayloadContext ctx) {
+        ctx.enqueueWork(() -> falseWorldHandler.accept(payload));
+    }
+
     private static void handleServer(NirvanaActionPayload payload, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer sp) {
-                NirvanaBladeItem.handleActionPacket(sp, payload);
+                byte type = payload.actionType();
+                if (type >= NirvanaActionPayload.ACTION_LEFT_SLASH && type <= NirvanaActionPayload.ACTION_TRIREALM_LEAP) {
+                    NirvanaBladeItem.handleActionPacket(sp, payload);
+                } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH && type <= NirvanaActionPayload.ACTION_PREFETCH_EXTRACT) {
+                    FalseWorldEngine.handleActionPacket(sp, payload);
+                }
             }
         });
     }
 
     public static void broadcast(ServerPlayer source, NirvanaEffectPayload payload) {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(source, payload);
+    }
+
+    public static void broadcastNear(ServerLevel level, double x, double y, double z, double radius,
+                                     NirvanaEffectPayload payload) {
+        PacketDistributor.sendToPlayersNear(level, null, x, y, z, radius, payload);
     }
 
     public static void sendToPlayer(ServerPlayer target, CustomPacketPayload payload) {

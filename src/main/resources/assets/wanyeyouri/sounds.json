@@ -71,5 +71,41 @@
     "sounds": [
       { "name": "wanyeyouri:trirealm_open", "volume": 0.90, "pitch": 1.0 }
     ]
+  },
+  "pomi_slash": {
+    "subtitle": "subtitle.wanyeyouri.pomi_slash",
+    "sounds": [
+      { "name": "wanyeyouri:pomi_slash", "volume": 0.88, "pitch": 1.0 }
+    ]
+  },
+  "pomi_volley": {
+    "subtitle": "subtitle.wanyeyouri.pomi_volley",
+    "sounds": [
+      { "name": "wanyeyouri:pomi_volley", "volume": 0.90, "pitch": 1.0, "attenuation_distance": 48 }
+    ]
+  },
+  "pomi_lance": {
+    "subtitle": "subtitle.wanyeyouri.pomi_lance",
+    "sounds": [
+      { "name": "wanyeyouri:pomi_lance", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
+  },
+  "pomi_retreat": {
+    "subtitle": "subtitle.wanyeyouri.pomi_retreat",
+    "sounds": [
+      { "name": "wanyeyouri:pomi_retreat", "volume": 0.92, "pitch": 1.0, "attenuation_distance": 48 }
+    ]
+  },
+  "false_world_enter": {
+    "subtitle": "subtitle.wanyeyouri.false_world_enter",
+    "sounds": [
+      { "name": "wanyeyouri:false_world_enter", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 48 }
+    ]
+  },
+  "prefetch_extract": {
+    "subtitle": "subtitle.wanyeyouri.prefetch_extract",
+    "sounds": [
+      { "name": "wanyeyouri:prefetch_extract", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
   }
 }

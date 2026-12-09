@@ -198,6 +198,13 @@ public final class NirvanaWorldEffects {
                     TriRealmViewportRenderer.setClientActiveHint(enabled);
                 }
             }
+            case NirvanaEffectPayload.TYPE_FALSE_WORLD_STATE,
+                 NirvanaEffectPayload.TYPE_INK_SLICE_REWRITE,
+                 NirvanaEffectPayload.TYPE_POMI_SLASH,
+                 NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY,
+                 NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM,
+                 NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX,
+                 NirvanaEffectPayload.TYPE_PREFETCH_EXTRACT_BURST -> PrefetchBodyRenderer.onEffectPayload(p);
             default -> {}
         }
     }
@@ -209,6 +216,7 @@ public final class NirvanaWorldEffects {
     public static void clearAll() {
         clearEffects();
         PlayerBladeAnimator.clearAll();
+        PrefetchBodyRenderer.clearAll();
     }
 
     private static void clearEffects() {

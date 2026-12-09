@@ -1,6 +1,7 @@
 package com.wanyeyouri.client;
 
 import com.wanyeyouri.item.NirvanaBladeItem;
+import com.wanyeyouri.item.PoMiBladeItem;
 import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
@@ -64,8 +65,9 @@ public final class PlayerBladeAnimator {
             return;
         }
         boolean mainRight = entity.getMainArm() == HumanoidArm.RIGHT;
-        boolean holdingMain = entity.getMainHandItem().is(WanYeItems.blade());
-        if (!holdingMain) {
+        boolean holdingNirvana = entity.getMainHandItem().is(WanYeItems.blade());
+        boolean holdingPoMi = entity.getMainHandItem().is(WanYeItems.poMiBlade());
+        if (!holdingNirvana && !holdingPoMi) {
             return;
         }
         updateLevel(Minecraft.getInstance().level);
@@ -73,7 +75,8 @@ public final class PlayerBladeAnimator {
         float s = mainRight ? 1.0F : -1.0F;
         var mainArm = mainRight ? model.rightArm : model.leftArm;
         var offArm = mainRight ? model.leftArm : model.rightArm;
-        boolean holdingOff = entity.getOffhandItem().is(WanYeItems.blade());
+        boolean holdingOff = entity.getOffhandItem().is(WanYeItems.blade())
+                || entity.getOffhandItem().is(WanYeItems.poMiBlade());
         float headPitchRad = headPitch * ((float) Math.PI / 180.0F);
         float now = entity.level() != null ? entity.level().getGameTime() + (ageInTicks - entity.tickCount) : ageInTicks;
 
@@ -91,8 +94,11 @@ public final class PlayerBladeAnimator {
 
         // 2. 右键按住蓄力姿态（侧身蓄势、持剑臂前指瞄准、左手胸前结印护胸！）
         if (entity.isUsingItem() && entity.getUsedItemHand() == InteractionHand.MAIN_HAND
-                && entity.getUseItem().is(WanYeItems.blade())) {
-            float charge = Mth.clamp(entity.getTicksUsingItem() / (float) NirvanaBladeItem.FULL_CHARGE_TICKS, 0.0F, 1.0F);
+                && (entity.getUseItem().is(WanYeItems.blade()) || entity.getUseItem().is(WanYeItems.poMiBlade()))) {
+            float fullTicks = entity.getUseItem().is(WanYeItems.poMiBlade())
+                    ? (float) PoMiBladeItem.FULL_LANCE_TICKS
+                    : (float) NirvanaBladeItem.FULL_CHARGE_TICKS;
+            float charge = Mth.clamp(entity.getTicksUsingItem() / fullTicks, 0.0F, 1.0F);
             float c = easeOutCubic(charge);
             float tremor = charge > 0.4F ? 0.035F * (charge - 0.4F) * Mth.sin(ageInTicks * 2.6F) : 0.0F;
 

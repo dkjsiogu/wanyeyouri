@@ -2,6 +2,7 @@ package com.wanyeyouri.trirealm;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalJournal;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaTerrainSculptor;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload;
@@ -197,6 +198,8 @@ public final class TriRealmEngine {
         if (server == null) return;
 
         if (enable) {
+            // 与假世真界预取身严格双向互斥：先干净收尾假世并复原原始飞行基线，再记录三界飞行基线！
+            FalseWorldEngine.abortIfActive(sp);
             if (!ACTIVE.containsKey(sp.getUUID())) {
                 boolean hadMayFly = sp.getAbilities().mayfly;
                 boolean hadFlying = sp.getAbilities().flying;
@@ -223,6 +226,11 @@ public final class TriRealmEngine {
                     Component.translatable("message.wanyeyouri.trirealm_off").withStyle(ChatFormatting.GRAY),
                     true);
         }
+    }
+
+    /** 供假世真界预取身开启前静默关闭三界同观并归还飞行基线。 */
+    public static void forceDeactivate(ServerPlayer player) {
+        deactivate(player, false);
     }
 
     private static void deactivate(ServerPlayer player, boolean sendIfInactive) {

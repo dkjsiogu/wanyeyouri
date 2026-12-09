@@ -6,13 +6,18 @@ import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
 import com.wanyeyouri.client.CausalOverlayRenderer;
+import com.wanyeyouri.client.FalseWorldOverlayRenderer;
 import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
 import com.wanyeyouri.client.PlayerBladeAnimator;
+import com.wanyeyouri.client.PrefetchBodyRenderer;
 import com.wanyeyouri.client.TemporalEchoRenderer;
 import com.wanyeyouri.client.TriRealmViewportRenderer;
+import com.wanyeyouri.falseworld.FalseWorldEngine;
+import com.wanyeyouri.falseworld.FalseWorldSavedData;
 import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.item.NirvanaTerrainSculptor;
+import com.wanyeyouri.item.PoMiBladeItem;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload;
@@ -74,7 +79,7 @@ public final class WanYeArtShot {
     private static final double CX = 0.5, CY = 100.0, CZ = 0.5;
     private static final int DEFAULT_FOV = 70;
 
-    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, VERIFY, DONE }
+    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, FALSE_WORLD, VERIFY, DONE }
 
     private record Shot(String name, double x, double y, double z, float yaw, float pitch,
                         boolean hold, int fov, boolean hideGui) {
@@ -99,6 +104,12 @@ public final class WanYeArtShot {
     private static boolean pastResurrectVictimVerified;
     private static boolean triRealmSyncVerified;
     private static boolean triRealmLeapVerified;
+    private static boolean pomiStudioVerified;
+    private static boolean fwIsolationAndExtractVerified;
+    private static boolean fwCheatDeathVerified;
+    private static boolean fwMutexVerified;
+    private static java.util.UUID fwGolem1Uuid;
+    private static java.util.UUID fwGolem2Uuid;
     private static int creeperCraterBefore;
     private static boolean victimPigKilledByBlast;
     private static java.util.UUID bystanderPigUuid;
@@ -553,6 +564,9 @@ public final class WanYeArtShot {
             case V4_SHOWCASE -> {
                 tickV4Showcase(mc);
             }
+            case FALSE_WORLD -> {
+                tickFalseWorldShowcase(mc);
+            }
             case VERIFY -> {
                 runFinalChecks(mc);
                 ArtShotSupport.complete(mc, SCENARIO, "Redesigned Nirvana Blade multi-angle studio capture");
@@ -657,6 +671,16 @@ public final class WanYeArtShot {
                 "textures/item/blade/causal_scanlines.png",
                 "textures/item/blade/trirealm_aura.png",
                 "textures/item/blade/temporal_ring.png",
+                "textures/item/po_mi_chu_xin.png",
+                "textures/item/false_world_body.png",
+                "textures/item/pomi/pomi_steel_rail.png",
+                "textures/item/pomi/pomi_crimson_emblem.png",
+                "textures/item/pomi/pomi_flame_blade.png",
+                "textures/item/pomi/pomi_slash_arc.png",
+                "textures/item/pomi/emerald_spirit_flame.png",
+                "textures/item/pomi/emerald_spiral_vortex.png",
+                "textures/item/pomi/false_world_crack.png",
+                "textures/item/pomi/ink_slice_strip.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -685,6 +709,12 @@ public final class WanYeArtShot {
                 "sounds/causal_rewind.ogg",
                 "sounds/temporal_slash.ogg",
                 "sounds/trirealm_open.ogg",
+                "sounds/pomi_slash.ogg",
+                "sounds/pomi_volley.ogg",
+                "sounds/pomi_lance.ogg",
+                "sounds/pomi_retreat.ogg",
+                "sounds/false_world_enter.ogg",
+                "sounds/prefetch_extract.ogg",
         };
         int missSfx = 0;
         List<String> missSfxList = new ArrayList<>();
@@ -721,6 +751,14 @@ public final class WanYeArtShot {
                 "trirealm immersive split view loaded Nether & End Main Island snapshots=" + triRealmSyncVerified);
         ArtShotSupport.check(SCENARIO, "trirealm_leap_ok", triRealmLeapVerified,
                 "click-to-leap crossed Overworld -> Nether -> End -> Overworld=" + triRealmLeapVerified);
+        ArtShotSupport.check(SCENARIO, "pomi_studio_ok", pomiStudioVerified,
+                "Po Mi Chu Xin Sword equipped on armor stand & item frame=" + pomiStudioVerified);
+        ArtShotSupport.check(SCENARIO, "false_world_isolation_and_extract_ok", fwIsolationAndExtractVerified,
+                "False World blocked live damage, branded targets with 0 live HP loss, then extracted atomically=" + fwIsolationAndExtractVerified);
+        ArtShotSupport.check(SCENARIO, "false_world_cheat_death_ok", fwCheatDeathVerified,
+                "Fatal damage in Survival triggered 40% HP emergency False World with cooldown=" + fwCheatDeathVerified);
+        ArtShotSupport.check(SCENARIO, "false_world_mutex_ok", fwMutexVerified,
+                "Bidirectional mutual exclusion between False World, Tri-Realm, and Past Mode=" + fwMutexVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
 
@@ -1122,6 +1160,264 @@ public final class WanYeArtShot {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             NirvanaWorldEffects.clearAll();
             CausalOverlayRenderer.clearAll();
+            next(Stage.FALSE_WORLD);
+        }
+    }
+
+    /**
+     * v5.0 「假世真界预取身」与「破迷除信剑」实机多镜摄制与核心不变量验收：
+     * <ul>
+     *   <li>{@code shot-28-pomi-studio}：破迷除信剑 3D 实模（双轨寒铁柄 + 梯形赤红符护手 + 向上飞掠烈焰锋）摄影棚特写；</li>
+     *   <li>{@code shot-29-pomi-first-person}：破迷除信剑第一人称持剑 + 两件新道具 128×128 快捷栏图标 + 状态铭牌；</li>
+     *   <li>{@code shot-30-pomi-skills}：借宝万法剑阵 5 剑齐发 + 贯界长锋光矛 +「退！」荧光绿焰螺旋撤离漩涡；</li>
+     *   <li>{@code shot-31-false-world-body}：第三人称荧光翡翠绿焰灵躯 + 左绯红假世/撕裂墨缝/右冷蓝碎裂真界视界 + 未来预知残影与环绕预取剑刃；</li>
+     *   <li>{@code shot-32-prefetch-extract}：「预取未来。」横向墨片错位剪切转场 + 降临 3D 破迷灵刃因果大爆！</li>
+     * </ul>
+     */
+    private static void tickFalseWorldShowcase(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return;
+
+        // ---- 1) shot-28-pomi-studio: 破迷除信剑 3D 实模摄影棚特写（盔甲架 + 展示框） ----
+        if (stageTicks == 1) {
+            NirvanaWorldEffects.clearAll();
+            CausalOverlayRenderer.clearAll();
+            PrefetchBodyRenderer.clearAll();
+            FalseWorldOverlayRenderer.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            clearHands(mc);
+            setFov(mc, 46);
+            ArtShotSupport.serverCommand(mc, "difficulty peaceful");
+            ArtShotSupport.serverCommand(mc, "time set 14000");
+            ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
+            ArtShotSupport.serverCommand(mc, "fill -14 99 -14 14 99 14 minecraft:polished_deepslate");
+            ArtShotSupport.serverCommand(mc, "fill -14 100 -14 14 114 14 minecraft:air");
+            ArtShotSupport.serverCommand(mc, "fill -14 100 -9 14 114 -9 minecraft:gray_concrete");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.1 5.4 180.0 -8.0");
+            server.execute(() -> {
+                var lvl = server.overworld();
+                // 1) 正面展示盔甲架（直对 +Z 镜头，完美展现镂空双轨钢柄 + 梯形赤红三曲符护手 + 向上飞掠烈焰锋！）
+                ArmorStand stand = new ArmorStand(lvl, -0.55, 100.0, 0.5);
+                stand.setNoGravity(true);
+                stand.setShowArms(true);
+                stand.setNoBasePlate(true);
+                stand.setYRot(-90.0F);
+                stand.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WanYeItems.poMiBlade()));
+                stand.setRightArmPose(new net.minecraft.core.Rotations(-72.0F, 0.0F, 0.0F));
+                lvl.addFreshEntity(stand);
+
+                // 2) 侧面 3/4 展示盔甲架（展现立体菱形剑脊与 4 面立体交叉焰片绝非纸片！）
+                ArmorStand standSide = new ArmorStand(lvl, 1.55, 100.0, 0.8);
+                standSide.setNoGravity(true);
+                standSide.setShowArms(true);
+                standSide.setNoBasePlate(true);
+                standSide.setYRot(-32.0F);
+                standSide.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(WanYeItems.poMiBlade()));
+                standSide.setRightArmPose(new net.minecraft.core.Rotations(-72.0F, 0.0F, 0.0F));
+                lvl.addFreshEntity(standSide);
+
+                ItemFrame frame = new ItemFrame(lvl, new BlockPos(-2, 102, -8), net.minecraft.core.Direction.SOUTH);
+                frame.setItem(new ItemStack(WanYeItems.poMiBlade()), false);
+                lvl.addFreshEntity(frame);
+                pomiStudioVerified = stand.getMainHandItem().is(WanYeItems.poMiBlade())
+                        && frame.getItem().is(WanYeItems.poMiBlade());
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 14) {
+            ArtShotSupport.grab(mc, "shot-28-pomi-studio");
+
+        // ---- 2) shot-29-pomi-first-person: 第一人称持破迷除信剑 + 双新道具热键栏图标 ----
+        } else if (stageTicks == 22) {
+            mc.options.hideGui = false;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            setFov(mc, 70);
+            ArtShotSupport.serverCommand(mc, "time set noon");
+            ArtShotSupport.serverCommand(mc, "tp @a 5.5 100.0 5.5 140.0 4.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
+                sp.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
+                sp.getInventory().setItem(2, new ItemStack(WanYeItems.blade()));
+                sp.getInventory().selected = 0;
+                sp.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                sp.inventoryMenu.broadcastChanges();
+            });
+            mc.player.getInventory().selected = 0;
+            markServerFence(mc);
+        } else if (stageTicks == 36) {
+            ArtShotSupport.grab(mc, "shot-29-pomi-first-person");
+
+        // ---- 3) shot-30-pomi-skills: 万法剑阵 + 贯界长锋 +「退！」绿焰螺旋漩涡全家福 ----
+        } else if (stageTicks == 44) {
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            clearHands(mc);
+            setFov(mc, 72);
+            ArtShotSupport.serverCommand(mc, "time set 13500");
+            ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 103.5 13.5 180.0 8.0");
+            markServerFence(mc);
+        } else if (stageTicks == 52) {
+            int pid = mc.player.getId();
+            // 左侧：5 柄 3D 破迷除信剑「借宝 · 万法剑阵」扇形齐发
+            for (int i = 0; i < 5; i++) {
+                double lx = -5.5 + i * 0.95;
+                double ly = 102.6 + (2 - Math.abs(i - 2)) * 0.45;
+                PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                        NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY, pid,
+                        lx, ly, 5.0, -3.5 + i * 0.45, 101.4, -3.5, (float) i, 26.0F));
+            }
+            // 中央：「破迷 · 贯界长锋」熔金长矛光柱
+            PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM, pid,
+                    0.5, 102.0, 5.5, 0.5, 102.0, -16.0, 1.0F, 26.0F));
+            // 右侧：「退！」钉敌破迷长剑 + 剑柄处狂转荧光翡翠绿焰螺旋漩涡！
+            PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX, pid,
+                    5.2, 102.2, 4.0, 4.6, 101.6, -2.6, 1.0F, 28.0F));
+        } else if (stageTicks == 58) {
+            ArtShotSupport.grab(mc, "shot-30-pomi-skills");
+
+        // ---- 4) shot-31-false-world-body & shot-32-prefetch-extract + 真实服务端隔离/预取/兑现验收 ----
+        } else if (stageTicks == 68) {
+            NirvanaWorldEffects.clearAll();
+            PrefetchBodyRenderer.clearAll();
+            mc.options.hideGui = false;
+            setFov(mc, 72);
+            ArtShotSupport.serverCommand(mc, "difficulty normal");
+            ArtShotSupport.serverCommand(mc, "time set 12800");
+            ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
+            ArtShotSupport.serverCommand(mc, "fill -16 99 -16 16 99 16 minecraft:polished_deepslate");
+            ArtShotSupport.serverCommand(mc, "fill -16 100 -16 16 112 16 minecraft:air");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 6.5 180.0 6.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                FalseWorldEngine.clearAll();
+                PoMiBladeItem.clearRuntimeState();
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.setHealth(sp.getMaxHealth());
+                sp.getInventory().clearContent();
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
+                sp.getInventory().setItem(1, new ItemStack(WanYeItems.falseWorldSeal()));
+                sp.getInventory().selected = 0;
+
+                IronGolem g1 = EntityType.IRON_GOLEM.create(lvl);
+                if (g1 != null) {
+                    g1.moveTo(-2.4, 100.0, -0.8, 25.0F, 0.0F);
+                    g1.setNoAi(true);
+                    lvl.addFreshEntity(g1);
+                    fwGolem1Uuid = g1.getUUID();
+                }
+                IronGolem g2 = EntityType.IRON_GOLEM.create(lvl);
+                if (g2 != null) {
+                    g2.moveTo(2.8, 100.0, -1.6, -25.0F, 0.0F);
+                    g2.setNoAi(true);
+                    lvl.addFreshEntity(g2);
+                    fwGolem2Uuid = g2.getUUID();
+                }
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 78) {
+            // 步入假世 → 检验伤害隔离 + 破迷除信剑 3 连斩无副作用预取烙印（两只铁傀儡现世血量 100% 不掉！）
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TOGGLE_FALSE_WORLD, 0,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, -1));
+                float hpBefore = sp.getHealth();
+                sp.hurt(lvl.damageSources().generic(), 10.0F);
+                boolean blockedDamage = sp.getHealth() >= hpBefore - 0.01F && FalseWorldEngine.isActive(sp);
+
+                // 对两只铁傀儡各烙印 3 刃预取未来（每刃 60+ 伤害，但假世中两傀儡必须仍满血！）
+                Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
+                Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
+                if (e1 instanceof IronGolem g1) {
+                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g1, 140.0F, 3);
+                }
+                if (e2 instanceof IronGolem g2) {
+                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g2, 140.0F, 3);
+                }
+                boolean zeroLiveLoss = (e1 instanceof IronGolem g1 && g1.isAlive() && g1.getHealth() >= g1.getMaxHealth() - 0.1F)
+                        && (e2 instanceof IronGolem g2 && g2.isAlive() && g2.getHealth() >= g2.getMaxHealth() - 0.1F);
+                boolean markedOk = FalseWorldEngine.getMarkedBladeCount(sp.getUUID()) >= 6;
+                fwIsolationAndExtractVerified = blockedDamage && zeroLiveLoss && markedOk;
+                ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} zeroLiveLoss={} marked={}",
+                        SCENARIO, blockedDamage, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
+            });
+            // 切至第三人称正面/斜后方俯瞰荧光翡翠绿焰灵躯 + 左右红蓝碎裂真假视界 + 铁傀儡未来残影与环绕破迷灵剑！
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
+            markServerFence(mc);
+        } else if (stageTicks == 96) {
+            // 待入世横向墨片转场（16 tick）散去，清晰拍下「假世真界预取身」荧光绿焰灵躯 + 红蓝碎裂分裂视界 + 环绕预取剑刃！
+            ArtShotSupport.grab(mc, "shot-31-false-world-body");
+        } else if (stageTicks == 104) {
+            // 再次按 H 键触发「预取未来。」因果兑现：原子退出假世 + 同步击杀两只铁傀儡 + 回收生存飞行！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                int sid = FalseWorldEngine.getActiveSessionId(sp.getUUID());
+                FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_TOGGLE_FALSE_WORLD, sid,
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, -1));
+                Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
+                Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
+                boolean bothDead = (e1 == null || !e1.isAlive()) && (e2 == null || !e2.isAlive());
+                boolean flightCleaned = !FalseWorldEngine.isActive(sp) && !sp.getAbilities().mayfly;
+                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified && bothDead && flightCleaned;
+                ArtShotSupport.LOG.info("[{}] False World atomic extract check: bothDead={} flightCleaned={} ok={}",
+                        SCENARIO, bothDead, flightCleaned, fwIsolationAndExtractVerified);
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 108) {
+            // 精准抓拍「预取未来。」横向墨片剪切 + 降临 3D 破迷灵刃爆发高潮帧！
+            ArtShotSupport.grab(mc, "shot-32-prefetch-extract");
+
+        // ---- 5) 假世替死（生存致死 → 40% HP 假世 + 600t 持久冷却）& 三界/溯往双向互斥验收 ----
+        } else if (stageTicks == 124) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                FalseWorldSavedData.get(server).setCheatDeathReady(sp.getUUID(), 0L);
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.setHealth(sp.getMaxHealth());
+                sp.invulnerableTime = 0;
+
+                // 致命一击：检验假世替死发动（留 40% HP + 切入紧急假世）
+                sp.hurt(lvl.damageSources().generic(), 500.0F);
+                boolean survivedInFalseWorld = sp.isAlive()
+                        && sp.getHealth() >= sp.getMaxHealth() * 0.35F
+                        && FalseWorldEngine.isActive(sp);
+                long readyTick = FalseWorldSavedData.get(server).getCheatDeathReady(sp.getUUID());
+                boolean cooldownPersisted = readyTick > server.overworld().getGameTime();
+                fwCheatDeathVerified = survivedInFalseWorld && cooldownPersisted;
+
+                // 检验与三界同观 / 溯往模式的严格双向互斥！
+                TriRealmEngine.setActive(sp, true);
+                boolean triAbortedFw = !FalseWorldEngine.isActive(sp) && TriRealmEngine.isActive(sp);
+                FalseWorldEngine.enterSession(sp, FalseWorldEngine.MAX_DURATION_TICKS, false);
+                boolean fwAbortedTri = FalseWorldEngine.isActive(sp) && !TriRealmEngine.isActive(sp);
+                TemporalEchoEngine.setPastMode(sp, true);
+                boolean pastAbortedFw = !FalseWorldEngine.isActive(sp) && TemporalEchoEngine.isPastModeEnabled(sp.getUUID());
+                TemporalEchoEngine.setPastMode(sp, false);
+                fwMutexVerified = triAbortedFw && fwAbortedTri && pastAbortedFw && !sp.getAbilities().mayfly;
+
+                ArtShotSupport.LOG.info("[{}] Cheat-death & mutex check: cheatDeath={} (hp={} cdOk={}) mutex={} (tri={} fw={} past={})",
+                        SCENARIO, fwCheatDeathVerified, sp.getHealth(), cooldownPersisted,
+                        fwMutexVerified, triAbortedFw, fwAbortedTri, pastAbortedFw);
+
+                sp.setGameMode(GameType.CREATIVE);
+                FalseWorldEngine.clearAll();
+            });
+            markServerFence(mc);
+        } else if (stageTicks >= 134 && ArtShotSupport.pendingShots() == 0) {
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            NirvanaWorldEffects.clearAll();
+            PrefetchBodyRenderer.clearAll();
+            FalseWorldOverlayRenderer.clearAll();
             next(Stage.VERIFY);
         }
     }
