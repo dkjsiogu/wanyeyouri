@@ -11,10 +11,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Clearable;
+import net.minecraft.world.Container;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -104,6 +108,24 @@ public final class NirvanaTerrainSculptor {
         }
     }
 
+    /**
+     * 统一受因果账本托管的方块替换：仅当该位置的方块实体完整 NBT 已被 {@link CausalJournal}
+     * 首次可靠托管时才静默清空容器防止复原刷物；未记录、达到上限或此前已记录其他方块时不清空容器，
+     * 交由原版破坏流程正常掉落物品，杜绝吞物与刷物。
+     */
+    public static void replaceBlockWithEscrow(ServerLevel level, BlockPos pos, BlockState oldState,
+                                              BlockState replacement, int flags) {
+        boolean escrowed = CausalJournal.recordBlockBeforeChange(level, pos, oldState);
+        if (oldState.hasBlockEntity() && escrowed) {
+            Clearable.tryClear(level.getBlockEntity(pos));
+        }
+        level.setBlock(pos, replacement, flags);
+    }
+
+    public static void clearBlockWithEscrow(ServerLevel level, BlockPos pos, BlockState oldState, int flags) {
+        replaceBlockWithEscrow(level, pos, oldState, Blocks.AIR.defaultBlockState(), flags);
+    }
+
     /** 左键「三连斩」：默认雕刻常规方块；三界同观时传入 {@code destroyAll=true} 粉碎包括黑曜石与液体在内的一切方块！ */
     public static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tiltDeg) {
         carveSlashTrench(level, origin, look, tiltDeg, false);
@@ -186,14 +208,14 @@ public final class NirvanaTerrainSculptor {
                     if (!isCarvable(level, mPos, state, destroyAll)) continue;
 
                     if (ell <= 1.0) {
-                        CausalJournal.recordBlockBeforeChange(level, mPos, state);
-                        if (debris < 5 && rng.nextFloat() < 0.004F && isSolidBlock(level, mPos, state)) {
+                        if (debris < 5 && !state.hasBlockEntity() && rng.nextFloat() < 0.004F && isSolidBlock(level, mPos, state)) {
+                            CausalJournal.recordBlockBeforeChange(level, mPos, state);
                             launchDebris(level, mPos.immutable(), state, fwd.scale(0.45).add(planeN.scale(0.35)).add(0, 0.48, 0));
                             debris++;
                         } else {
-                            level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
+                            clearBlockWithEscrow(level, mPos, state, FAST_AIR_FLAGS);
                         }
-                    } else if (isSolidBlock(level, mPos, state)) {
+                    } else if (!state.hasBlockEntity() && isSolidBlock(level, mPos, state)) {
                         scorchSingleBlock(level, mPos, abovePos, state, rng, 0.44F, 0.18F, 0.12F);
                     }
                 }
@@ -420,7 +442,7 @@ public final class NirvanaTerrainSculptor {
                         for (int lx = 0; lx < 16; lx++) {
                             BlockState st = sec.getBlockState(lx, ly, lz);
                             if (st.isAir() || isProtectedForever(st)) continue;
-                            replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, journalChanges,
+                            replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, snapshot, journalChanges,
                                     changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                             secChanged = true;
                         }
@@ -435,7 +457,7 @@ public final class NirvanaTerrainSculptor {
                             for (int ly = lyStart; ly <= lyEnd; ly++) {
                                 BlockState st = sec.getBlockState(lx, ly, lz);
                                 if (st.isAir() || isProtectedForever(st)) continue;
-                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, journalChanges,
+                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, air, snapshot, journalChanges,
                                         changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                                 secChanged = true;
                             }
@@ -450,7 +472,7 @@ public final class NirvanaTerrainSculptor {
                                 if (roll >= 0.48F) continue;
                                 BlockState replacement = roll < 0.16F ? magma : rng.nextBoolean() ? blackstone : basalt;
                                 if (st == replacement) continue;
-                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, replacement, journalChanges,
+                                replaceHorizonBlock(level, chunk, sec, sIdx, lx, ly, lz, st, replacement, snapshot, journalChanges,
                                         changedColumnYs, removedLights, lightPos.set(baseX + lx, secMinY + ly, baseZ + lz));
                                 secChanged = true;
                             }
@@ -477,13 +499,19 @@ public final class NirvanaTerrainSculptor {
 
     private static void replaceHorizonBlock(ServerLevel level, LevelChunk chunk, LevelChunkSection section, int sectionIndex,
                                             int x, int y, int z, BlockState oldState, BlockState replacement,
-                                            BitSet journalChanges, int[] changedColumnYs, BitSet removedLights, BlockPos pos) {
+                                            CausalJournal.ChunkSnapshot snapshot, BitSet journalChanges,
+                                            int[] changedColumnYs, BitSet removedLights, BlockPos pos) {
         int column = (z << 4) | x;
         int index = (sectionIndex << 12) | (y << 8) | column;
         int oldLight = oldState.getLightEmission(level, pos);
         if (oldState.hasBlockEntity()) {
-            // The journal already captured this NBT. Promote pending data so removal also clears it.
-            chunk.getBlockEntity(pos);
+            // Promote pending BE data; only discard container items silently if this exact BE NBT is escrowed in the snapshot.
+            BlockEntity be = chunk.getBlockEntity(pos);
+            boolean escrowed = snapshot != null && snapshot.blockEntities().containsKey(pos)
+                    && !CausalJournal.isChunkCellRecorded(snapshot.key(), index);
+            if (!escrowed && be instanceof Container container) {
+                Containers.dropContents(level, pos, container);
+            }
             chunk.removeBlockEntity(pos);
         }
         section.setBlockState(x, y, z, replacement, false);
@@ -629,17 +657,17 @@ public final class NirvanaTerrainSculptor {
                     if (!isCarvable(level, mPos, state, destroyAll)) continue;
 
                     if (d2 <= radius * radius) {
-                        CausalJournal.recordBlockBeforeChange(level, mPos, state);
-                        if (debris < maxDebris && rng.nextFloat() < 0.0022F && isSolidBlock(level, mPos, state)) {
+                        if (debris < maxDebris && !state.hasBlockEntity() && rng.nextFloat() < 0.0022F && isSolidBlock(level, mPos, state)) {
+                            CausalJournal.recordBlockBeforeChange(level, mPos, state);
                             Vec3 out = new Vec3(dx, Math.max(0.25, dy), dz);
                             if (out.lengthSqr() < 1e-3) out = new Vec3(0, 1, 0);
                             out = out.normalize().scale(0.65 + rng.nextDouble() * 0.45).add(fwd.scale(0.42)).add(0, 0.58, 0);
                             launchDebris(level, mPos.immutable(), state, out);
                             debris++;
                         } else {
-                            level.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_AIR_FLAGS);
+                            clearBlockWithEscrow(level, mPos, state, FAST_AIR_FLAGS);
                         }
-                    } else if (isSolidBlock(level, mPos, state)) {
+                    } else if (!state.hasBlockEntity() && isSolidBlock(level, mPos, state)) {
                         scorchSingleBlock(level, mPos, abovePos, state, rng, charChance, magmaChance, fireChance);
                     }
                 }

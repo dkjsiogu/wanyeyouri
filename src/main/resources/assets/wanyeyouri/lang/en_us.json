@@ -42,6 +42,7 @@
   "message.wanyeyouri.causal_strike_1": "Causal Retribution.",
   "message.wanyeyouri.causal_strike_2": "Causal Correction.",
   "message.wanyeyouri.causal_restored": "Everything has been restored.",
+  "message.wanyeyouri.causal_incomplete": "Causal record overflowed — partial correction applied; erasure aborted.",
   "message.wanyeyouri.causal_erased": "Your existence has been erased from this world by the Law of Causality.",
   "death.attack.wanyeyouri.nirvana_causal": "%1$s was erased by Causality",
   "death.attack.wanyeyouri.nirvana_causal.player": "%1$s fell to %2$s's Wan Ye You Ri",

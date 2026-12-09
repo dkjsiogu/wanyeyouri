@@ -2,6 +2,7 @@ package com.wanyeyouri.trirealm;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalJournal;
+import com.wanyeyouri.item.NirvanaTerrainSculptor;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload.RealmEntitySnap;
@@ -18,7 +19,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.Clearable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -31,6 +31,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -72,6 +74,14 @@ public final class TriRealmEngine {
     private static final int END_RADIUS_XZ = 26;
     private static final int END_RADIUS_Y = 16;
     private static final int FAST_CARVE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+    /** 服务器全局每 tick 最多同步的侧屏维度快照数（多持刃者共享配额，防止 N 倍同步扫描拉爆主线程）。 */
+    private static final int MAX_NEW_CHUNKS_INITIAL_SNAPSHOT = 4;
+    private static final int MAX_NEW_CHUNKS_PERIODIC_SNAPSHOT = 2;
+    private static final byte[] ALL_REALMS = {
+            TriRealmSyncPayload.REALM_NETHER,
+            TriRealmSyncPayload.REALM_OVERWORLD,
+            TriRealmSyncPayload.REALM_END
+    };
     private static final int[] ARRIVAL_Y_OFFSETS = {0, 1, 2, -1, 3, 4};
     private static final int[][] ARRIVAL_XZ_OFFSETS = {
             {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
@@ -87,12 +97,26 @@ public final class TriRealmEngine {
         Vec3 overworldAnchor;
         Vec3 netherAnchor;
         Vec3 endAnchor;
-        Vec3 lastSyncPos = Vec3.ZERO;
-        boolean dirty = true;
+        final Vec3[] lastRealmSyncPos = {Vec3.ZERO, Vec3.ZERO, Vec3.ZERO};
+        final int[] lastRealmSyncTick = {-100, -100, -100};
+        final boolean[] realmDirty = {true, true, true};
+        final boolean[] realmInitial = {true, true, true};
         int ticks = 0;
-        int lastSyncTick = 0;
         /** 跃迁刚完成时的静默延后帧数：确保跨维度传包零阻塞秒到，2 tick 后再后台刷新另两界画面！ */
         int postLeapSyncDelay = 0;
+
+        void markAllDirty() {
+            realmDirty[0] = true;
+            realmDirty[1] = true;
+            realmDirty[2] = true;
+        }
+
+        void markAllInitial() {
+            markAllDirty();
+            realmInitial[0] = true;
+            realmInitial[1] = true;
+            realmInitial[2] = true;
+        }
 
         ActiveState(boolean hadMayFly, boolean hadFlying, GameType activatedGameMode,
                     Vec3 owAnchor, Vec3 netherAnchor, Vec3 endAnchor) {
@@ -135,6 +159,9 @@ public final class TriRealmEngine {
     private record Arrival(Vec3 pos, boolean carve) {
     }
 
+    private record SnapshotResult(TriRealmSyncPayload payload, boolean hasUnloadedChunks) {
+    }
+
     private record FlightState(boolean mayFly, boolean flying, GameType gameMode) {
     }
 
@@ -160,7 +187,7 @@ public final class TriRealmEngine {
     public static void markDirty(ServerPlayer sp) {
         ActiveState st = ACTIVE.get(sp.getUUID());
         if (st != null) {
-            st.dirty = true;
+            st.markAllDirty();
         }
     }
 
@@ -193,7 +220,8 @@ public final class TriRealmEngine {
                     true);
             WanYeNetworking.broadcast(sp, realmStatePayload(sp, true));
             carveTriRealmAuraAroundPlayer(sp);
-            syncOtherRealmsToPlayer(sp);
+            ActiveState active = ACTIVE.get(sp.getUUID());
+            if (active != null) active.markAllInitial();
         } else {
             deactivate(sp, true);
             sp.displayClientMessage(
@@ -280,11 +308,11 @@ public final class TriRealmEngine {
                         .withStyle(ChatFormatting.GOLD),
                 true);
 
-        // 零阻塞！不在传送当帧扫 9 万方块卡顿，而是立刻发包把玩家送进新维度，2 tick 后后台静默刷新侧屏！
+        // 零阻塞！不在传送当帧扫 9 万方块卡顿，而是立刻发包把玩家送进新维度，2 tick 后由共享预算后台静默刷新侧屏！
         WanYeNetworking.broadcast(sp, realmStatePayload(sp, true));
-        st.dirty = true;
+        st.markAllDirty();
         st.postLeapSyncDelay = 2;
-        st.lastSyncPos = sp.position();
+        st.lastRealmSyncPos[targetRealm] = sp.position();
         return true;
     }
 
@@ -384,7 +412,7 @@ public final class TriRealmEngine {
             }
             action.accept(other, offset);
         }
-        st.dirty = true;
+        st.markAllDirty();
     }
 
     private static Vec3[] computeInitialAnchors(MinecraftServer server, ServerPlayer sp) {
@@ -563,6 +591,11 @@ public final class TriRealmEngine {
     public static void onServerTick(ServerTickEvent.Post event) {
         if (ACTIVE.isEmpty()) return;
         MinecraftServer server = event.getServer();
+        ServerPlayer bestSyncPlayer = null;
+        ActiveState bestSyncState = null;
+        byte bestSyncRealm = -1;
+        int bestSyncPriority = Integer.MIN_VALUE;
+
         Iterator<Map.Entry<UUID, ActiveState>> it = ACTIVE.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<UUID, ActiveState> e = it.next();
@@ -591,11 +624,31 @@ public final class TriRealmEngine {
                 carveTriRealmAuraAroundPlayer(sp);
             }
 
-            boolean moved = sp.position().distanceToSqr(st.lastSyncPos) > 2.25;
-            int ticksSinceSync = st.ticks - st.lastSyncTick;
-            if ((st.dirty && ticksSinceSync >= 2) || (moved && ticksSinceSync >= 4) || ticksSinceSync >= 15) {
-                syncOtherRealmsToPlayer(sp);
+            byte curRealm = realmForDimension(sp.serverLevel().dimension());
+            for (byte realm : ALL_REALMS) {
+                if (realm == curRealm) continue;
+                int ticksSinceSync = st.ticks - st.lastRealmSyncTick[realm];
+                boolean moved = sp.position().distanceToSqr(st.lastRealmSyncPos[realm]) > 2.25;
+                boolean due = st.realmInitial[realm]
+                        || (st.realmDirty[realm] && ticksSinceSync >= 2)
+                        || (moved && ticksSinceSync >= 4)
+                        || ticksSinceSync >= 15;
+                if (!due) continue;
+                int priority = (st.realmInitial[realm] ? 10_000 : 0)
+                        + (st.realmDirty[realm] ? 500 : 0)
+                        + ticksSinceSync;
+                if (priority > bestSyncPriority) {
+                    bestSyncPriority = priority;
+                    bestSyncPlayer = sp;
+                    bestSyncState = st;
+                    bestSyncRealm = realm;
+                }
             }
+        }
+
+        // 服务器全局每 tick 最多同步 1 帧单维度侧屏快照，多持刃者自动按超时权重公平轮转！
+        if (bestSyncPlayer != null && bestSyncState != null && bestSyncRealm >= 0) {
+            syncSingleRealmToPlayer(bestSyncPlayer, bestSyncState, bestSyncRealm);
         }
     }
 
@@ -638,9 +691,7 @@ public final class TriRealmEngine {
                         mPos.set(x, y, z);
                         BlockState bs = lvl.getBlockState(mPos);
                         if (bs.isAir() || isProtectedBlock(bs)) continue;
-                        CausalJournal.recordBlockBeforeChange(lvl, mPos, bs);
-                        if (bs.hasBlockEntity()) Clearable.tryClear(lvl.getBlockEntity(mPos));
-                        lvl.setBlock(mPos, Blocks.AIR.defaultBlockState(), FAST_CARVE_FLAGS);
+                        NirvanaTerrainSculptor.clearBlockWithEscrow(lvl, mPos, bs, FAST_CARVE_FLAGS);
                     }
                 }
             }
@@ -656,42 +707,59 @@ public final class TriRealmEngine {
                 || state.is(Blocks.REPEATING_COMMAND_BLOCK);
     }
 
+    private static byte realmForDimension(ResourceKey<Level> dim) {
+        if (dim.equals(Level.NETHER)) return TriRealmSyncPayload.REALM_NETHER;
+        if (dim.equals(Level.END)) return TriRealmSyncPayload.REALM_END;
+        return TriRealmSyncPayload.REALM_OVERWORLD;
+    }
+
+    private static ResourceKey<Level> dimensionForRealm(byte realm) {
+        if (realm == TriRealmSyncPayload.REALM_NETHER) return Level.NETHER;
+        if (realm == TriRealmSyncPayload.REALM_END) return Level.END;
+        return Level.OVERWORLD;
+    }
+
     public static void syncOtherRealmsToPlayer(ServerPlayer sp) {
         ActiveState st = ACTIVE.get(sp.getUUID());
-        MinecraftServer server = sp.getServer();
-        if (st == null || server == null) return;
-        ResourceKey<Level> cur = sp.serverLevel().dimension();
+        if (st == null || sp.getServer() == null) return;
+        byte curRealm = realmForDimension(sp.serverLevel().dimension());
+        for (byte realm : ALL_REALMS) {
+            if (realm != curRealm) {
+                syncSingleRealmToPlayer(sp, st, realm);
+            }
+        }
+    }
 
-        if (!cur.equals(Level.NETHER)) {
-            ServerLevel nether = server.getLevel(Level.NETHER);
-            if (nether != null) {
-                Vec3 off = st.offsetFromCurrent(sp, Level.NETHER);
-                BlockPos center = BlockPos.containing(sp.position().add(off));
-                WanYeNetworking.sendToPlayer(sp, buildRealmSnapshot(nether, TriRealmSyncPayload.REALM_NETHER, off, center));
-            }
+    private static void syncSingleRealmToPlayer(ServerPlayer sp, ActiveState st, byte realm) {
+        MinecraftServer server = sp.getServer();
+        if (server == null) return;
+        ResourceKey<Level> targetDim = dimensionForRealm(realm);
+        ServerLevel targetLevel = server.getLevel(targetDim);
+        if (targetLevel == null) {
+            st.realmInitial[realm] = false;
+            st.realmDirty[realm] = false;
+            st.lastRealmSyncTick[realm] = st.ticks;
+            return;
         }
-        if (!cur.equals(Level.OVERWORLD)) {
-            ServerLevel ow = server.getLevel(Level.OVERWORLD);
-            if (ow != null) {
-                Vec3 off = st.offsetFromCurrent(sp, Level.OVERWORLD);
-                BlockPos center = BlockPos.containing(sp.position().add(off));
-                WanYeNetworking.sendToPlayer(sp, buildRealmSnapshot(ow, TriRealmSyncPayload.REALM_OVERWORLD, off, center));
-            }
-        }
-        if (!cur.equals(Level.END)) {
-            ServerLevel end = server.getLevel(Level.END);
-            if (end != null) {
-                Vec3 off = st.offsetFromCurrent(sp, Level.END);
-                BlockPos center = BlockPos.containing(sp.position().add(off));
-                WanYeNetworking.sendToPlayer(sp, buildRealmSnapshot(end, TriRealmSyncPayload.REALM_END, off, center));
-            }
-        }
-        st.lastSyncTick = st.ticks;
-        st.lastSyncPos = sp.position();
-        st.dirty = false;
+        Vec3 off = st.offsetFromCurrent(sp, targetDim);
+        BlockPos center = BlockPos.containing(sp.position().add(off));
+        int maxChunkLoads = st.realmInitial[realm]
+                ? MAX_NEW_CHUNKS_INITIAL_SNAPSHOT
+                : MAX_NEW_CHUNKS_PERIODIC_SNAPSHOT;
+        SnapshotResult res = buildRealmSnapshotInternal(targetLevel, realm, off, center, maxChunkLoads);
+        WanYeNetworking.sendToPlayer(sp, res.payload());
+        st.lastRealmSyncTick[realm] = st.ticks;
+        st.lastRealmSyncPos[realm] = sp.position();
+        st.realmInitial[realm] = st.realmInitial[realm] && res.hasUnloadedChunks();
+        st.realmDirty[realm] = res.hasUnloadedChunks();
     }
 
     public static TriRealmSyncPayload buildRealmSnapshot(ServerLevel level, byte realm, Vec3 camOffset, BlockPos center) {
+        return buildRealmSnapshotInternal(level, realm, camOffset, center, Integer.MAX_VALUE).payload();
+    }
+
+    private static SnapshotResult buildRealmSnapshotInternal(ServerLevel level, byte realm, Vec3 camOffset,
+                                                             BlockPos center, int maxChunkLoads) {
         int radXZ = realm == TriRealmSyncPayload.REALM_END ? END_RADIUS_XZ : RADIUS_XZ;
         int radY = realm == TriRealmSyncPayload.REALM_END ? END_RADIUS_Y : RADIUS_Y;
         int ox = center.getX() - radXZ;
@@ -705,9 +773,24 @@ public final class TriRealmEngine {
         int cx1 = (ox + sx - 1) >> 4;
         int cz0 = oz >> 4;
         int cz1 = (oz + sz - 1) >> 4;
-        for (int cx = cx0; cx <= cx1; cx++) {
-            for (int cz = cz0; cz <= cz1; cz++) {
-                level.getChunk(cx, cz);
+        int cw = cx1 - cx0 + 1;
+        int ch = cz1 - cz0 + 1;
+        LevelChunk[] chunks = new LevelChunk[cw * ch];
+        int loadedNow = 0;
+        boolean hasUnloadedChunks = false;
+        for (int cz = cz0; cz <= cz1; cz++) {
+            int row = (cz - cz0) * cw;
+            for (int cx = cx0; cx <= cx1; cx++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) {
+                    if (loadedNow < maxChunkLoads) {
+                        chunk = level.getChunk(cx, cz);
+                        loadedNow++;
+                    } else {
+                        hasUnloadedChunks = true;
+                    }
+                }
+                chunks[row + (cx - cx0)] = chunk;
             }
         }
 
@@ -718,33 +801,46 @@ public final class TriRealmEngine {
         stateToIdx.put(airId, 0);
 
         List<Integer> runs = new ArrayList<>(2048);
-        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
         int curPal = -1;
         int curCount = 0;
 
         scan:
         for (int dy = 0; dy < sy; dy++) {
             int y = oy + dy;
+            int localY = y & 15;
             for (int dz = 0; dz < sz; dz++) {
                 int z = oz + dz;
+                int localZ = z & 15;
+                int chunkRow = ((z >> 4) - cz0) * cw;
                 for (int dx = 0; dx < sx; dx++) {
                     int x = ox + dx;
-                    mPos.set(x, y, z);
-                    BlockState bs = level.getBlockState(mPos);
+                    LevelChunk chunk = chunks[chunkRow + ((x >> 4) - cx0)];
                     int palIdx;
-                    if (bs.isAir()) {
+                    if (chunk == null) {
                         palIdx = 0;
                     } else {
-                        int rawId = Block.getId(bs);
-                        Integer existing = stateToIdx.get(rawId);
-                        if (existing != null) {
-                            palIdx = existing;
-                        } else if (paletteList.size() < TriRealmSyncPayload.MAX_PALETTE) {
-                            palIdx = paletteList.size();
-                            paletteList.add(rawId);
-                            stateToIdx.put(rawId, palIdx);
-                        } else {
+                        int secIdx = chunk.getSectionIndex(y);
+                        LevelChunkSection[] secs = chunk.getSections();
+                        LevelChunkSection sec = (secIdx >= 0 && secIdx < secs.length) ? secs[secIdx] : null;
+                        if (sec == null || sec.hasOnlyAir()) {
                             palIdx = 0;
+                        } else {
+                            BlockState bs = sec.getBlockState(x & 15, localY, localZ);
+                            if (bs.isAir()) {
+                                palIdx = 0;
+                            } else {
+                                int rawId = Block.getId(bs);
+                                Integer existing = stateToIdx.get(rawId);
+                                if (existing != null) {
+                                    palIdx = existing;
+                                } else if (paletteList.size() < TriRealmSyncPayload.MAX_PALETTE) {
+                                    palIdx = paletteList.size();
+                                    paletteList.add(rawId);
+                                    stateToIdx.put(rawId, palIdx);
+                                } else {
+                                    palIdx = 0;
+                                }
+                            }
                         }
                     }
                     if (palIdx == curPal) {
@@ -791,7 +887,7 @@ public final class TriRealmEngine {
             if (entities.size() >= TriRealmSyncPayload.MAX_ENTITIES) break;
         }
 
-        return new TriRealmSyncPayload(realm, camOffset.x, camOffset.y, camOffset.z,
-                ox, oy, oz, sx, sy, sz, paletteArr, rleArr, entities);
+        return new SnapshotResult(new TriRealmSyncPayload(realm, camOffset.x, camOffset.y, camOffset.z,
+                ox, oy, oz, sx, sy, sz, paletteArr, rleArr, entities), hasUnloadedChunks);
     }
 }

@@ -42,6 +42,7 @@
   "message.wanyeyouri.causal_strike_1": "因果律之罚。",
   "message.wanyeyouri.causal_strike_2": "因果律修正。",
   "message.wanyeyouri.causal_restored": "一切已归原位。",
+  "message.wanyeyouri.causal_incomplete": "因果账本已满，已完成局部修正并中止存在抹除。",
   "message.wanyeyouri.causal_erased": "此身已被因果律自本世抹除。",
   "death.attack.wanyeyouri.nirvana_causal": "%1$s 殒于因果律",
   "death.attack.wanyeyouri.nirvana_causal.player": "%1$s 殒于 %2$s 的万业有日涅槃无枝",

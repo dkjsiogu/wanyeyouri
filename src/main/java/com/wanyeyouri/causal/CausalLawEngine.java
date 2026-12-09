@@ -88,7 +88,9 @@ public final class CausalLawEngine {
         public Vec3 impactPos = Vec3.ZERO;
         public float spectatorYaw = 0.0F;
         public long journalGeneration = 0L;
+        public long startSeq = 1L;
         private boolean rewindFinished;
+        private boolean rewindIncomplete;
     }
 
     private static final Map<UUID, PlayerCausalState> STATES = new ConcurrentHashMap<>();
@@ -107,9 +109,11 @@ public final class CausalLawEngine {
 
     public static PlayerCausalState getOrStartState(ServerPlayer player) {
         return STATES.computeIfAbsent(player.getUUID(), id -> {
+            long startSeq = (CausalJournal.isRecording() && STATES.isEmpty()) ? 1L : CausalJournal.currentSeq();
             CausalJournal.beginRecording();
             PlayerCausalState state = new PlayerCausalState();
             state.journalGeneration = CausalJournal.getGeneration();
+            state.startSeq = startSeq;
             saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), id, state);
             return state;
         });
@@ -126,6 +130,8 @@ public final class CausalLawEngine {
         st.ticksRemaining = Math.max(1, seconds * 20);
         st.stageTimer = 0;
         st.dryRunNoKick = false;
+        st.rewindFinished = false;
+        st.rewindIncomplete = false;
         st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
@@ -138,6 +144,8 @@ public final class CausalLawEngine {
         st.ticksRemaining = 1;
         st.stageTimer = 0;
         st.dryRunNoKick = dryRunNoKick;
+        st.rewindFinished = false;
+        st.rewindIncomplete = false;
         st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
@@ -145,11 +153,34 @@ public final class CausalLawEngine {
 
     public static void resetPlayer(UUID uuid) {
         STATES.remove(uuid);
-        CausalJournal.stopRecordingIfIdle();
+        if (!hasActiveJournalUsers()) {
+            CausalJournal.syncRecordingState(false, false);
+        }
     }
 
     static boolean hasActiveJournalUsers() {
-        return STATES.values().stream().anyMatch(state -> usesJournal(state.phase));
+        return STATES.values().stream().anyMatch(CausalLawEngine::needsJournal);
+    }
+
+    private static void syncJournalRecording(MinecraftServer server) {
+        boolean hasAny = false;
+        boolean hasOnline = false;
+        for (Map.Entry<UUID, PlayerCausalState> entry : STATES.entrySet()) {
+            PlayerCausalState st = entry.getValue();
+            if (!needsJournal(st)) continue;
+            hasAny = true;
+            if (st.phase == Phase.WAIT_STRIKE_2 || st.phase == Phase.REWINDING
+                    || server.getPlayerList().getPlayer(entry.getKey()) != null) {
+                hasOnline = true;
+                break;
+            }
+        }
+        CausalJournal.syncRecordingState(hasOnline, hasAny);
+    }
+
+    private static boolean needsJournal(PlayerCausalState state) {
+        return state.phase == Phase.COUNTDOWN || state.phase == Phase.WAIT_STRIKE_2
+                || (state.phase == Phase.REWINDING && !state.rewindFinished);
     }
 
     private static boolean usesJournal(Phase phase) {
@@ -181,8 +212,13 @@ public final class CausalLawEngine {
             sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
             return;
         }
+        PlayerCausalState active = STATES.get(id);
+        if (active != null) {
+            if (needsJournal(active)) CausalJournal.beginRecording();
+            return;
+        }
         SavedCausalTimer timer = data.getTimer(id);
-        if (timer == null || STATES.containsKey(id)) return;
+        if (timer == null) return;
         PlayerCausalState state = new PlayerCausalState();
         try {
             state.phase = Phase.valueOf(timer.phaseName());
@@ -205,18 +241,23 @@ public final class CausalLawEngine {
         state.rewindFinished = timer.rewindFinished();
         long generation = CausalJournal.getGeneration();
         if (state.journalGeneration != generation) {
-            // Records from another session can belong to other players even if the journal is no longer empty.
-            if (state.phase == Phase.WAIT_STRIKE_2 || state.phase == Phase.REWINDING) {
-                WanYeYouRi.LOGGER.warn("Resetting interrupted causal correction for {} after losing its journal", id);
-                if (state.phase == Phase.REWINDING && sp.isSpectator()) sp.setGameMode(GameType.SURVIVAL);
-                state = new PlayerCausalState();
+            // Across a server restart the in-memory rewind journal is gone; abort any uncompleted journal-backed sentence
+            // rather than allowing eventual Strike 3 erasure without full world recovery.
+            if (usesJournal(state.phase)) {
+                WanYeYouRi.LOGGER.warn("Clearing interrupted causal sentence ({}) for {} after server restart cleared its journal",
+                        state.phase, id);
+                if (state.phase == Phase.REWINDING && sp.isSpectator()) {
+                    restoreFromSpectatorSafely(server, sp, state);
+                }
+                data.removeTimer(id);
+                return;
             }
             state.journalGeneration = generation;
             saveState(data, id, state);
         }
+        state.startSeq = CausalJournal.currentSeq();
         STATES.put(id, state);
-        if (usesJournal(state.phase)) CausalJournal.beginRecording();
-        if (state.phase == Phase.REWINDING && !state.rewindFinished) CausalJournal.startRewind();
+        if (needsJournal(state)) CausalJournal.beginRecording();
     }
 
     @SubscribeEvent
@@ -235,11 +276,8 @@ public final class CausalLawEngine {
             STATES.remove(id);
         } else if (state != null) {
             saveState(data, id, state);
-            if (state.phase == Phase.COUNTDOWN) {
-                STATES.remove(id);
-                CausalJournal.stopRecordingIfIdle();
-            }
         }
+        syncJournalRecording(server);
     }
 
     // ---- 记录玩家拿起神兵后的常规方块与爆炸、死亡事件 ----
@@ -332,9 +370,12 @@ public final class CausalLawEngine {
         CausalExistenceSavedData exileData = CausalExistenceSavedData.get(server);
         int now = server.getTickCount();
         processPendingDataDeletes(server, exileData, now);
-        if (CausalJournal.isRewinding() && CausalJournal.stepRewind(server)) {
-            for (PlayerCausalState state : STATES.values()) {
-                if (state.phase == Phase.REWINDING) state.rewindFinished = true;
+        UUID finishedRewindOwner = CausalJournal.stepRewind(server);
+        if (finishedRewindOwner != null) {
+            PlayerCausalState finishedState = STATES.get(finishedRewindOwner);
+            if (finishedState != null && finishedState.phase == Phase.REWINDING) {
+                finishedState.rewindFinished = true;
+                saveState(exileData, finishedRewindOwner, finishedState);
             }
         }
 
@@ -387,6 +428,10 @@ public final class CausalLawEngine {
                     if (sp.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
                         sp.setGameMode(GameType.SPECTATOR);
                     }
+                    if (!st.rewindFinished && !CausalJournal.hasActiveRewind()) {
+                        st.rewindIncomplete |= CausalJournal.wasTruncatedSince(st.startSeq);
+                        CausalJournal.tryStartRewind(uuid, st.startSeq);
+                    }
                     if (st.stageTimer % 25 == 1) {
                         sendCorrectionHud(sp, 36.0F);
                     }
@@ -396,6 +441,18 @@ public final class CausalLawEngine {
                     }
                     // 正常流程至少给旁观者 65 tick 观赏倒带演出。
                     if (st.rewindFinished && (st.dryRunNoKick || st.stageTimer >= 65)) {
+                        if (st.rewindIncomplete) {
+                            WanYeYouRi.LOGGER.warn("Skipping irreversible causal erasure for {} because causal journal capacity was exceeded",
+                                    uuid);
+                            restoreFromSpectatorSafely(server, sp, st);
+                            sp.displayClientMessage(
+                                    Component.translatable("message.wanyeyouri.causal_incomplete")
+                                            .withStyle(ChatFormatting.GOLD),
+                                    true);
+                            STATES.remove(uuid);
+                            exileData.removeTimer(uuid);
+                            continue;
+                        }
                         st.phase = Phase.WAIT_STRIKE_3;
                         st.stageTimer = 0;
                         sp.displayClientMessage(
@@ -421,7 +478,16 @@ public final class CausalLawEngine {
             }
             if (previousPhase != st.phase || now % 40 == 0) saveState(exileData, uuid, st);
         }
-        CausalJournal.stopRecordingIfIdle();
+        syncJournalRecording(server);
+    }
+
+    private static void restoreFromSpectatorSafely(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
+        ServerLevel impactLevel = st.spectatorDim == null ? null : server.getLevel(st.spectatorDim);
+        if (impactLevel != null && st.impactPos.lengthSqr() > 0.0) {
+            sp.teleportTo(impactLevel, st.impactPos.x, st.impactPos.y, st.impactPos.z, st.spectatorYaw, 0.0F);
+        }
+        sp.resetFallDistance();
+        sp.setGameMode(GameType.SURVIVAL);
     }
 
     /**
@@ -478,16 +544,16 @@ public final class CausalLawEngine {
                 Component.translatable("message.wanyeyouri.causal_strike_2").withStyle(ChatFormatting.AQUA),
                 true);
 
-        // 启动因果律修正：水平扫描线全屏覆盖 + 倒序恢复所有方块/区块/生灵！
-        CausalJournal.startRewind();
-        sendCorrectionHud(sp, 60.0F);
-        sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
-
+        // 启动因果律修正：水平扫描线全屏覆盖 + 为当前玩家独占开启其 startSeq 之后历史区段的倒序复原！
         st.phase = Phase.REWINDING;
         st.journalGeneration = CausalJournal.getGeneration();
         st.stageTimer = 0;
         st.rewindFinished = false;
+        st.rewindIncomplete = CausalJournal.wasTruncatedSince(st.startSeq);
+        CausalJournal.tryStartRewind(sp.getUUID(), st.startSeq);
+        sendCorrectionHud(sp, 60.0F);
+        sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
     }
 
     /**

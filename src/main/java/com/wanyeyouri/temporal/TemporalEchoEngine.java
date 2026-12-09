@@ -663,6 +663,7 @@ public final class TemporalEchoEngine {
         Map<ResourceKey<Level>, List<LiftedVictim>> liftedByDimension = new HashMap<>();
         for (KilledVictim kv : tl.killedVictims) {
             if (kv.tick < pastTick - 40L) continue;
+            if (CausalJournal.isVictimResurrected(kv.victimUuid)) continue;
             ServerLevel vLvl = server.getLevel(kv.dim);
             if (vLvl == null) continue;
             Entity oldCorpse = vLvl.getEntity(kv.victimUuid);
@@ -681,7 +682,7 @@ public final class TemporalEchoEngine {
                     }
                     if (vLvl.addFreshEntity(reborn)) {
                         rescuedCount++;
-                        CausalJournal.consumeDeadEntity(kv.victimUuid);
+                        CausalJournal.markVictimResurrected(kv.victimUuid);
                         if (oldCorpse != null) oldCorpse.discard();
                         TIMELINES.computeIfPresent(kv.victimUuid,
                                 (uuid, victimTl) -> victimTl.dim.equals(kv.dim) ? null : victimTl);

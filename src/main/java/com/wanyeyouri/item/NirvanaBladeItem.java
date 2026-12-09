@@ -273,7 +273,8 @@ public class NirvanaBladeItem extends SwordItem {
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (level.isClientSide) {
-            if (entity instanceof Player && getUseDuration(stack, entity) - timeLeft < MIN_BEAM_TICKS + 4) {
+            // Always send the Mirage target hint on local release; the server classifies once against its own tick counter.
+            if (entity instanceof Player player && player.isLocalPlayer()) {
                 WanYeNetworking.triggerClientMirageStrike();
             }
             return;

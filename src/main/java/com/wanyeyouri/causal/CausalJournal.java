@@ -10,6 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -29,10 +30,9 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -47,6 +47,7 @@ public final class CausalJournal {
     private static final int MAX_BLOCK_DELTAS = 260_000;
     private static final int MAX_CHUNK_SNAPSHOTS = 420;
     private static final int MAX_DEAD_ENTITIES = 256;
+    private static final int MAX_RESURRECTED_MEMORY = 1024;
 
     private record DimBlockKey(ResourceKey<Level> dim, long posLong) {
     }
@@ -71,15 +72,30 @@ public final class CausalJournal {
         }
     }
 
-    private static volatile boolean recordingActive = false;
-    private static volatile boolean rewinding = false;
+    private record SequencedEntry(long seq, Object payload) {
+    }
 
-    /** 按时间顺序压栈：修正时从栈顶倒序弹出，呈现“一切倒带复原”的震撼画面！ */
-    private static final Deque<Object> TIMELINE = new ArrayDeque<>();
-    private static final Set<DimBlockKey> SEEN_BLOCK_FIRST_STATE = new HashSet<>();
+    private static volatile boolean recordingActive = false;
+    private static volatile boolean applyingRewindWrite = false;
+
+    /** 按单调递增序号记录事件；当某位玩家进入修正阶段时仅摘出其 startSeq 之后的区段独占回放。 */
+    private static final Deque<SequencedEntry> TIMELINE = new ArrayDeque<>();
+    /** 当前独占回放持有者的倒序队列（队首为最新记录，保证逐帧逆向回放且不阻塞其他玩家继续记录）。 */
+    private static final Deque<SequencedEntry> ACTIVE_REWIND_QUEUE = new ArrayDeque<>();
+    private static final Map<DimBlockKey, Long> SEEN_BLOCK_FIRST_STATE = new HashMap<>();
     private static final Map<DimChunkKey, BitSet> SEEN_CHUNK_FIRST_STATE = new HashMap<>();
-    private static final Set<UUID> CONSUMED_VICTIMS = new HashSet<>();
+    /** 跨溯往与因果修正双向复生去重表（不随单次修正重置，防止 14 秒残影窗口内重复复活同一生灵）。 */
+    private static final Map<UUID, Boolean> RESURRECTED_VICTIMS = new LinkedHashMap<>(128, 0.75F, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<UUID, Boolean> eldest) {
+            return size() > MAX_RESURRECTED_MEMORY;
+        }
+    };
     private static long generation = 0L;
+    private static long nextSeq = 1L;
+    private static long lastTruncationSeq = 0L;
+    private static @Nullable UUID activeRewindOwner = null;
+    private static int activeRewindChunkEstimate = 0;
     private static int blockCount = 0;
     private static int chunkCount = 0;
     private static int entityCount = 0;
@@ -93,15 +109,36 @@ public final class CausalJournal {
     }
 
     public static boolean isRecording() {
-        return recordingActive && !rewinding;
+        return recordingActive && !applyingRewindWrite;
     }
 
     public static boolean isRewinding() {
-        return rewinding;
+        return activeRewindOwner != null || !ACTIVE_REWIND_QUEUE.isEmpty();
+    }
+
+    public static boolean hasActiveRewind() {
+        return activeRewindOwner != null;
+    }
+
+    @Nullable
+    public static UUID getActiveRewindOwner() {
+        return activeRewindOwner;
     }
 
     public static long getGeneration() {
         return generation;
+    }
+
+    public static long currentSeq() {
+        return nextSeq;
+    }
+
+    public static boolean wasTruncatedSince(long startSeq) {
+        return lastTruncationSeq >= startSeq;
+    }
+
+    private static void markTruncated() {
+        lastTruncationSeq = nextSeq++;
     }
 
     static void startSession(long savedGeneration) {
@@ -112,44 +149,83 @@ public final class CausalJournal {
     public static void clearAll() {
         generation++;
         recordingActive = false;
-        rewinding = false;
+        applyingRewindWrite = false;
+        activeRewindOwner = null;
+        activeRewindChunkEstimate = 0;
         lastRewindTick = -1;
+        nextSeq = 1L;
+        lastTruncationSeq = 0L;
         TIMELINE.clear();
+        ACTIVE_REWIND_QUEUE.clear();
+        RESURRECTED_VICTIMS.clear();
         resetCaptureTracking();
     }
 
     private static void resetCaptureTracking() {
         SEEN_BLOCK_FIRST_STATE.clear();
         SEEN_CHUNK_FIRST_STATE.clear();
-        CONSUMED_VICTIMS.clear();
         blockCount = 0;
         chunkCount = 0;
         entityCount = 0;
     }
 
     public static int pendingRecordCount() {
-        return TIMELINE.size();
+        return TIMELINE.size() + ACTIVE_REWIND_QUEUE.size();
     }
 
-    /** 在方块被武器、爆炸或玩家修改前记录其最初原始状态。 */
-    public static void recordBlockBeforeChange(ServerLevel level, BlockPos pos, BlockState oldState) {
-        if (!isRecording() || oldState == null || blockCount >= MAX_BLOCK_DELTAS) return;
+    public static boolean isChunkCellRecorded(DimChunkKey key, int index) {
+        BitSet seen = SEEN_CHUNK_FIRST_STATE.get(key);
+        return seen != null && seen.get(index);
+    }
+
+    private static boolean isChunkBlockRecorded(ServerLevel level, BlockPos pos) {
+        DimChunkKey chunkKey = new DimChunkKey(level.dimension(), ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
+        BitSet seen = SEEN_CHUNK_FIRST_STATE.get(chunkKey);
+        if (seen == null) return false;
+        int sectionIndex = level.getSectionIndex(pos.getY());
+        if (sectionIndex < 0) return false;
+        int index = (sectionIndex << 12) | ((pos.getY() & 15) << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
+        return seen.get(index);
+    }
+
+    /**
+     * 在方块被武器、爆炸或玩家修改前记录其最初原始状态。
+     *
+     * @return 当且仅当本次待破坏的原始状态（含方块实体完整 NBT）已被账本首次可靠托管时返回 {@code true}；
+     *         未记录、超上限或该格此前已记录其他状态时对容器返回 {@code false}，避免静默清空物品导致丢物。
+     */
+    public static boolean recordBlockBeforeChange(ServerLevel level, BlockPos pos, BlockState oldState) {
+        if (!isRecording() || oldState == null) return false;
         DimBlockKey key = new DimBlockKey(level.dimension(), pos.asLong());
-        if (SEEN_BLOCK_FIRST_STATE.contains(key)) return;
+        if (SEEN_BLOCK_FIRST_STATE.containsKey(key) || isChunkBlockRecorded(level, pos)) {
+            return !oldState.hasBlockEntity();
+        }
+        if (blockCount >= MAX_BLOCK_DELTAS) {
+            markTruncated();
+            return false;
+        }
         BlockEntity be = oldState.hasBlockEntity() ? level.getBlockEntity(pos) : null;
-        recordBlockBeforeChange(level, pos, oldState, be == null ? null : be.saveWithFullMetadata(level.registryAccess()));
+        return recordBlockBeforeChange(level, pos, oldState, be == null ? null : be.saveWithFullMetadata(level.registryAccess()));
     }
 
-    static void recordBlockBeforeChange(ServerLevel level, BlockPos pos, BlockState oldState,
-                                        @Nullable CompoundTag blockEntityTag) {
-        if (!isRecording() || blockCount >= MAX_BLOCK_DELTAS) return;
-        if (oldState == null) return;
+    static boolean recordBlockBeforeChange(ServerLevel level, BlockPos pos, BlockState oldState,
+                                           @Nullable CompoundTag blockEntityTag) {
+        if (!isRecording() || oldState == null) return false;
         long posLong = pos.asLong();
-        if (SEEN_BLOCK_FIRST_STATE.add(new DimBlockKey(level.dimension(), posLong))) {
-            TIMELINE.addLast(new BlockDelta(level.dimension(), posLong, oldState,
-                    blockEntityTag == null ? null : blockEntityTag.copy()));
-            blockCount++;
+        DimBlockKey key = new DimBlockKey(level.dimension(), posLong);
+        if (SEEN_BLOCK_FIRST_STATE.containsKey(key) || isChunkBlockRecorded(level, pos)) {
+            return !oldState.hasBlockEntity();
         }
+        if (blockCount >= MAX_BLOCK_DELTAS) {
+            markTruncated();
+            return false;
+        }
+        long seq = nextSeq++;
+        SEEN_BLOCK_FIRST_STATE.put(key, seq);
+        TIMELINE.addLast(new SequencedEntry(seq, new BlockDelta(level.dimension(), posLong, oldState,
+                blockEntityTag == null ? null : blockEntityTag.copy())));
+        blockCount++;
+        return !oldState.hasBlockEntity() || blockEntityTag != null;
     }
 
     /** 在超级大蓄「涤空」直写整区块前，轻量拷贝其全部非空气 LevelChunkSection。 */
@@ -168,7 +244,11 @@ public final class CausalJournal {
     @Nullable
     public static ChunkSnapshot recordChunkBeforeWipe(ServerLevel level, LevelChunk chunk,
                                                       @Nullable byte[][] mask, int minY, int maxY) {
-        if (!isRecording() || chunkCount >= MAX_CHUNK_SNAPSHOTS) return null;
+        if (!isRecording()) return null;
+        if (chunkCount >= MAX_CHUNK_SNAPSHOTS) {
+            markTruncated();
+            return null;
+        }
         LevelChunkSection[] sections = chunk.getSections();
         List<SectionCopy> copies = new ArrayList<>();
         for (int i = 0; i < sections.length; i++) {
@@ -200,15 +280,22 @@ public final class CausalJournal {
         BitSet seen = SEEN_CHUNK_FIRST_STATE.computeIfAbsent(snapshot.key(), key -> new BitSet());
         changed.andNot(seen);
         if (changed.isEmpty()) return;
+        if (chunkCount >= MAX_CHUNK_SNAPSHOTS) {
+            markTruncated();
+            return;
+        }
         seen.or(changed);
-        TIMELINE.addLast(snapshot);
+        TIMELINE.addLast(new SequencedEntry(nextSeq++, snapshot));
         chunkCount++;
     }
 
     /** 记录在拿起神兵后被斩杀的生灵，修正时复生回原位。 */
     public static void recordEntityDeath(ServerLevel level, LivingEntity entity) {
-        if (!isRecording() || entityCount >= MAX_DEAD_ENTITIES) return;
-        if (entity instanceof ServerPlayer) return;
+        if (!isRecording() || entity instanceof ServerPlayer) return;
+        if (entityCount >= MAX_DEAD_ENTITIES) {
+            markTruncated();
+            return;
+        }
         try {
             String id = entity.getEncodeId();
             if (id == null) return;
@@ -222,106 +309,166 @@ public final class CausalJournal {
             nbt.putShort("DeathTime", (short) 0);
             nbt.putShort("HurtTime", (short) 0);
             nbt.putShort("Fire", (short) 0);
-            TIMELINE.addLast(new DeadEntityRecord(level.dimension(), nbt, entity.position(), entity.getUUID()));
+            TIMELINE.addLast(new SequencedEntry(nextSeq++,
+                    new DeadEntityRecord(level.dimension(), nbt, entity.position(), entity.getUUID())));
             entityCount++;
         } catch (Throwable ignored) {
         }
     }
 
-    public static void consumeDeadEntity(UUID originalVictimUuid) {
-        if (entityCount > 0) CONSUMED_VICTIMS.add(originalVictimUuid);
+    public static boolean isVictimResurrected(@Nullable UUID originalVictimUuid) {
+        return originalVictimUuid != null && RESURRECTED_VICTIMS.containsKey(originalVictimUuid);
     }
 
-    /** 开启倒序回放模式。 */
-    public static void startRewind() {
-        rewinding = true;
+    public static void markVictimResurrected(@Nullable UUID originalVictimUuid) {
+        if (originalVictimUuid != null) {
+            RESURRECTED_VICTIMS.put(originalVictimUuid, Boolean.TRUE);
+        }
+    }
+
+    public static void consumeDeadEntity(@Nullable UUID originalVictimUuid) {
+        markVictimResurrected(originalVictimUuid);
+    }
+
+    /** 为指定玩家独占开启其 startSeq 之后历史区段的倒序回放（若已有其他玩家在回放中则返回 false 等待排班）。 */
+    public static boolean tryStartRewind(UUID owner, long startSeq) {
+        if (activeRewindOwner != null) {
+            return activeRewindOwner.equals(owner);
+        }
+        activeRewindOwner = owner;
+        int chunks = 0;
+        while (!TIMELINE.isEmpty() && TIMELINE.peekLast().seq() >= startSeq) {
+            SequencedEntry se = TIMELINE.pollLast();
+            ACTIVE_REWIND_QUEUE.addLast(se);
+            if (se.payload() instanceof ChunkSnapshot) chunks++;
+        }
+        activeRewindChunkEstimate = chunks;
+        return true;
     }
 
     /**
-     * 每 tick 推进一帧逆向修正回放（返回 {@code true} 表示全部历史已彻底修正复原！）。
+     * 每 tick 推进一帧当前持有者的逆向修正回放；
+     * 当且仅当该持有者的回放区段全部复原完毕时返回其 {@link UUID}，否则返回 {@code null}。
      */
-    public static boolean stepRewind(MinecraftServer server) {
+    @Nullable
+    public static UUID stepRewind(MinecraftServer server) {
+        if (activeRewindOwner == null) return null;
         int now = server.getTickCount();
-        if (lastRewindTick == now) return TIMELINE.isEmpty();
+        if (lastRewindTick == now) return null;
         lastRewindTick = now;
-        int pending = TIMELINE.size();
+
+        int pending = ACTIVE_REWIND_QUEUE.size();
         int blockBudget = pending <= 1200 ? Math.max(10, (pending + 34) / 35)
                 : Math.max(800, Math.min(12000, pending / 42));
-        int chunkBudget = Math.max(6, Math.min(16, chunkCount / 30 + 6));
+        int chunkBudget = Math.max(6, Math.min(16, activeRewindChunkEstimate / 30 + 6));
         int entityBudget = 4;
         int unloadedChunkBudget = 1;
         int sparkBudget = 16;
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
 
-        while (!TIMELINE.isEmpty() && blockBudget > 0 && chunkBudget > 0) {
-            Object entry = TIMELINE.pollLast();
-            if (entry instanceof BlockDelta bd) {
-                ServerLevel lvl = server.getLevel(bd.dim());
-                if (lvl != null) {
-                    mPos.set(bd.posLong());
-                    if (lvl.getChunkSource().getChunkNow(mPos.getX() >> 4, mPos.getZ() >> 4) == null) {
-                        if (unloadedChunkBudget == 0) {
-                            TIMELINE.addLast(entry);
-                            break;
-                        }
-                        lvl.getChunkAt(mPos);
-                        unloadedChunkBudget--;
-                    }
-                    lvl.setBlock(mPos, bd.originalState(), FAST_RESTORE_FLAGS);
-                    if (bd.blockEntityTag() != null) {
-                        restoreBlockEntity(lvl, mPos, bd.blockEntityTag());
-                        lvl.getChunkSource().blockChanged(mPos);
-                    }
-                    if (sparkBudget > 0 && (blockBudget & 127) == 0 && !bd.originalState().isAir()) {
-                        lvl.sendParticles(ParticleTypes.END_ROD,
-                                mPos.getX() + 0.5, mPos.getY() + 0.8, mPos.getZ() + 0.5,
-                                1, 0.2, 0.2, 0.2, 0.02);
-                        sparkBudget--;
-                    }
-                }
-                blockBudget--;
-            } else if (entry instanceof ChunkSnapshot cs) {
-                ServerLevel lvl = server.getLevel(cs.key().dim());
-                if (lvl != null) {
-                    ChunkPos pos = new ChunkPos(cs.key().chunkLong());
-                    LevelChunk chunk = lvl.getChunkSource().getChunkNow(pos.x, pos.z);
-                    if (chunk == null) {
-                        if (unloadedChunkBudget == 0) {
-                            TIMELINE.addLast(entry);
-                            break;
-                        }
-                        chunk = lvl.getChunk(pos.x, pos.z);
-                        unloadedChunkBudget--;
-                    }
-                    restoreChunkSnapshot(lvl, chunk, cs);
-                }
-                chunkBudget--;
-            } else if (entry instanceof DeadEntityRecord de) {
-                if (CONSUMED_VICTIMS.contains(de.originalUuid())) continue;
-                if (entityBudget > 0) {
-                    ServerLevel lvl = server.getLevel(de.dim());
+        applyingRewindWrite = true;
+        try {
+            while (!ACTIVE_REWIND_QUEUE.isEmpty() && blockBudget > 0 && chunkBudget > 0) {
+                SequencedEntry se = ACTIVE_REWIND_QUEUE.pollFirst();
+                Object entry = se.payload();
+                if (entry instanceof BlockDelta bd) {
+                    ServerLevel lvl = server.getLevel(bd.dim());
                     if (lvl != null) {
-                        resurrectEntity(lvl, de);
+                        mPos.set(bd.posLong());
+                        if (lvl.getChunkSource().getChunkNow(mPos.getX() >> 4, mPos.getZ() >> 4) == null) {
+                            if (unloadedChunkBudget == 0) {
+                                ACTIVE_REWIND_QUEUE.addFirst(se);
+                                break;
+                            }
+                            lvl.getChunkAt(mPos);
+                            unloadedChunkBudget--;
+                        }
+                        lvl.setBlock(mPos, bd.originalState(), FAST_RESTORE_FLAGS);
+                        if (bd.blockEntityTag() != null) {
+                            restoreBlockEntity(lvl, mPos, bd.blockEntityTag());
+                            lvl.getChunkSource().blockChanged(mPos);
+                        }
+                        if (sparkBudget > 0 && (blockBudget & 127) == 0 && !bd.originalState().isAir()) {
+                            lvl.sendParticles(ParticleTypes.END_ROD,
+                                    mPos.getX() + 0.5, mPos.getY() + 0.8, mPos.getZ() + 0.5,
+                                    1, 0.2, 0.2, 0.2, 0.02);
+                            sparkBudget--;
+                        }
                     }
-                    entityBudget--;
-                } else {
-                    TIMELINE.addLast(entry);
-                    break;
+                    SEEN_BLOCK_FIRST_STATE.remove(new DimBlockKey(bd.dim(), bd.posLong()), se.seq());
+                    blockCount = Math.max(0, blockCount - 1);
+                    blockBudget--;
+                } else if (entry instanceof ChunkSnapshot cs) {
+                    ServerLevel lvl = server.getLevel(cs.key().dim());
+                    if (lvl != null) {
+                        ChunkPos pos = new ChunkPos(cs.key().chunkLong());
+                        LevelChunk chunk = lvl.getChunkSource().getChunkNow(pos.x, pos.z);
+                        if (chunk == null) {
+                            if (unloadedChunkBudget == 0) {
+                                ACTIVE_REWIND_QUEUE.addFirst(se);
+                                break;
+                            }
+                            chunk = lvl.getChunk(pos.x, pos.z);
+                            unloadedChunkBudget--;
+                        }
+                        restoreChunkSnapshot(lvl, chunk, cs);
+                    }
+                    BitSet seen = SEEN_CHUNK_FIRST_STATE.get(cs.key());
+                    if (seen != null) {
+                        seen.andNot(cs.changedBlocks());
+                        if (seen.isEmpty()) SEEN_CHUNK_FIRST_STATE.remove(cs.key());
+                    }
+                    chunkCount = Math.max(0, chunkCount - 1);
+                    chunkBudget--;
+                } else if (entry instanceof DeadEntityRecord de) {
+                    if (isVictimResurrected(de.originalUuid())) {
+                        entityCount = Math.max(0, entityCount - 1);
+                        continue;
+                    }
+                    if (entityBudget > 0) {
+                        ServerLevel lvl = server.getLevel(de.dim());
+                        if (lvl != null) {
+                            int cx = Mth.floor(de.pos().x) >> 4;
+                            int cz = Mth.floor(de.pos().z) >> 4;
+                            if (lvl.getChunkSource().getChunkNow(cx, cz) == null) {
+                                if (unloadedChunkBudget == 0) {
+                                    ACTIVE_REWIND_QUEUE.addFirst(se);
+                                    break;
+                                }
+                                lvl.getChunk(cx, cz);
+                                unloadedChunkBudget--;
+                            }
+                            resurrectEntity(lvl, de);
+                        }
+                        entityCount = Math.max(0, entityCount - 1);
+                        entityBudget--;
+                    } else {
+                        ACTIVE_REWIND_QUEUE.addFirst(se);
+                        break;
+                    }
                 }
             }
+        } finally {
+            applyingRewindWrite = false;
         }
-        if (TIMELINE.isEmpty()) {
-            rewinding = false;
-            resetCaptureTracking();
-            stopRecordingIfIdle();
-            return true;
+
+        if (ACTIVE_REWIND_QUEUE.isEmpty()) {
+            UUID finished = activeRewindOwner;
+            activeRewindOwner = null;
+            activeRewindChunkEstimate = 0;
+            return finished;
         }
-        return false;
+        return null;
     }
 
-    static void stopRecordingIfIdle() {
-        if (!CausalLawEngine.hasActiveJournalUsers()) {
+    static void syncRecordingState(boolean hasOnlineUsers, boolean hasAnyUsers) {
+        if (!hasAnyUsers && activeRewindOwner == null && ACTIVE_REWIND_QUEUE.isEmpty()) {
             recordingActive = false;
+            TIMELINE.clear();
+            resetCaptureTracking();
+            lastTruncationSeq = 0L;
+        } else {
+            recordingActive = hasOnlineUsers;
         }
     }
 
@@ -378,6 +525,7 @@ public final class CausalJournal {
     }
 
     private static void resurrectEntity(ServerLevel level, DeadEntityRecord rec) {
+        if (isVictimResurrected(rec.originalUuid())) return;
         try {
             Entity loaded = EntityType.loadEntityRecursive(rec.nbt(), level, e -> {
                 e.moveTo(rec.pos().x, rec.pos().y, rec.pos().z, e.getYRot(), e.getXRot());
@@ -388,7 +536,9 @@ public final class CausalJournal {
                     living.setHealth(living.getMaxHealth());
                     living.clearFire();
                 }
-                level.addFreshEntity(loaded);
+                if (level.addFreshEntity(loaded)) {
+                    markVictimResurrected(rec.originalUuid());
+                }
             }
         } catch (Throwable ignored) {
         }
