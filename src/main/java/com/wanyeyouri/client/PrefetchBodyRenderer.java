@@ -309,12 +309,9 @@ public final class PrefetchBodyRenderer {
         LANCES.removeIf(v -> ++v.age > v.maxAge);
         RETREATS.removeIf(v -> ++v.age > v.maxAge);
         BURSTS.removeIf(v -> ++v.age > v.maxAge);
-        ACTIVE_BODY_ENTITIES.entrySet().removeIf(e -> {
-            int rem = e.getValue() - 1;
-            if (rem <= 0) return true;
-            e.setValue(rem);
-            return false;
-        });
+        for (Integer id : List.copyOf(ACTIVE_BODY_ENTITIES.keySet())) {
+            ACTIVE_BODY_ENTITIES.computeIfPresent(id, (k, rem) -> rem <= 1 ? null : rem - 1);
+        }
     }
 
     @SubscribeEvent
@@ -665,48 +662,56 @@ public final class PrefetchBodyRenderer {
         if (len < 0.5F) return;
         Vec3 dir = delta.scale(1.0 / len);
 
-        float width = (0.72F + 0.65F * l.power) * (1.0F - 0.35F * p);
+        float width = (0.48F + 0.34F * l.power) * (1.0F - 0.30F * p);
 
-        // Pass 1: 4 面立体赤金烈焰枪锋片（Translucent pomi_flame_blade.png）
+        // Pass 0: 发射起点浮现「破迷除信剑」实体剑柄与梯形赤红护手，将光矛无缝连接为无限伸长的借宝长锋！
+        pose.pushPose();
+        pose.translate(l.start.x - camPos.x, l.start.y - camPos.y, l.start.z - camPos.z);
+        orientUpToDir(pose, dir);
+        pose.scale(1.15F, 1.15F, 1.15F);
+        PoMiBladeMesh.renderFloatingSpiritBlade(pose, buffer, time, 2.2F, alpha);
+        pose.popPose();
+
+        // Pass 1: 4 面立体赤金烈焰枪锋片（Translucent pomi_flame_blade.png，锋锐细长！）
         pose.pushPose();
         pose.translate(l.start.x - camPos.x, l.start.y - camPos.y, l.start.z - camPos.z);
         orientUpToDir(pose, dir);
         Matrix4f m = pose.last().pose();
 
         VertexConsumer bladeVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("pomi_lance_blade", TEX_FLAME_BLADE));
-        int bladeCol = FastColor.ARGB32.color(Mth.clamp((int) (242.0F * alpha), 0, 255), 255, 244, 215);
+        int bladeCol = FastColor.ARGB32.color(Mth.clamp((int) (245.0F * alpha), 0, 255), 255, 246, 222);
         for (float deg : new float[]{0.0F, 90.0F, 45.0F, -45.0F}) {
             float rad = deg * Mth.DEG_TO_RAD;
             float cos = Mth.cos(rad) * width * 1.45F;
             float sin = Mth.sin(rad) * width * 1.45F;
             emitQuad(bladeVc, m,
-                    -cos, 0.0F, -sin, 0.0F, 1.0F,
-                    cos, 0.0F, sin, 1.0F, 1.0F,
-                    cos, len, sin, 1.0F, 0.0F,
-                    -cos, len, -sin, 0.0F, 0.0F,
+                    -cos, 0.5F, -sin, 0.0F, 1.0F,
+                    cos, 0.5F, sin, 1.0F, 1.0F,
+                    cos * 0.45F, len, sin * 0.45F, 1.0F, 0.0F,
+                    -cos * 0.45F, len, -sin * 0.45F, 0.0F, 0.0F,
                     bladeCol);
         }
 
-        // Pass 2: 刺眼白金内芯 + 4 道音爆激波环（Additive）
+        // Pass 2: 刺眼白金内芯 + 5 道锐利赤金音爆激波环（Additive）
         VertexConsumer addVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("pomi_lance_add", TEX_SOFT_GLOW));
-        int coreCol = FastColor.ARGB32.color(Mth.clamp((int) (235.0F * alpha), 0, 255), 255, 232, 148);
+        int coreCol = FastColor.ARGB32.color(Mth.clamp((int) (242.0F * alpha), 0, 255), 255, 238, 168);
         for (float deg : new float[]{0.0F, 90.0F}) {
             float rad = deg * Mth.DEG_TO_RAD;
-            float cos = Mth.cos(rad) * width * 0.68F;
-            float sin = Mth.sin(rad) * width * 0.68F;
+            float cos = Mth.cos(rad) * width * 0.62F;
+            float sin = Mth.sin(rad) * width * 0.62F;
             emitQuad(addVc, m,
-                    -cos, 0.0F, -sin, 0.0F, 1.0F,
-                    cos, 0.0F, sin, 1.0F, 1.0F,
-                    cos, len, sin, 1.0F, 0.0F,
-                    -cos, len, -sin, 0.0F, 0.0F,
+                    -cos, 0.4F, -sin, 0.0F, 1.0F,
+                    cos, 0.4F, sin, 1.0F, 1.0F,
+                    cos * 0.32F, len, sin * 0.32F, 1.0F, 0.0F,
+                    -cos * 0.32F, len, -sin * 0.32F, 0.0F, 0.0F,
                     coreCol);
         }
 
-        // 沿光矛轴线绽放的 4 道炽金音爆圆环
-        int ringCol = FastColor.ARGB32.color(Mth.clamp((int) (215.0F * alpha), 0, 240), 255, 138, 42);
-        for (int i = 0; i < 4; i++) {
-            float ringY = Math.min(len * 0.92F, (3.2F + i * 7.5F) + p * 6.0F);
-            float ringR = (1.5F + i * 0.55F + p * 2.4F) * (0.85F + 0.3F * l.power);
+        // 沿光矛轴线绽放的 5 道炽金赤红破空激波环
+        int ringCol = FastColor.ARGB32.color(Mth.clamp((int) (220.0F * alpha), 0, 240), 255, 132, 38);
+        for (int i = 0; i < 5; i++) {
+            float ringY = Math.min(len * 0.90F, (2.2F + i * (len * 0.17F)) + p * 3.5F);
+            float ringR = (1.35F + (i % 3) * 0.42F + p * 1.8F) * (0.85F + 0.3F * l.power);
             emitHorizontalQuad(addVc, m, 0.0F, ringY, 0.0F, ringR, ringCol);
         }
         pose.popPose();

@@ -77,7 +77,7 @@
   "hud.wanyeyouri.ink_enter": "假世真界预取身",
   "hud.wanyeyouri.ink_extract": "预取未来。",
   "hud.wanyeyouri.pomi_badge": "破迷除信 · 借宝万法",
-  "hud.wanyeyouri.pomi_badge_sub": "[H] 假世预取身 · [J] 现世预取 · 潜行右键「退！」",
+  "hud.wanyeyouri.pomi_badge_sub": "[H] 假世 · [J] 预取 · 潜行右键退",
   "message.wanyeyouri.false_world_enter": "假世降临——隔绝因果，预取未来。",
   "message.wanyeyouri.false_world_extract": "预取未来，因果兑现（%s 目标 · %s 刃）。",
   "message.wanyeyouri.false_world_exit_clean": "已归真界。",

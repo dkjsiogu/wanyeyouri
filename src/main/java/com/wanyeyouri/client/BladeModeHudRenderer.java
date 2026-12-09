@@ -79,7 +79,9 @@ public final class BladeModeHudRenderer {
         int boxW = Math.max(mc.font.width(title), mc.font.width(sub)) + 16;
         int x1 = w - 10;
         int x0 = x1 - boxW;
-        int y1 = h - 10;
+        // 若高 GUI 缩放下右下角会碰到快捷栏（w/2 + 95），自动上移避让快捷栏，永不重叠！
+        int hotbarRight = (w / 2) + 98;
+        int y1 = x0 < hotbarRight ? Math.max(36, h - 30) : (h - 10);
         int y0 = y1 - 26;
 
         gg.fill(x0, y0, x1, y1, 0xAC080C0A);

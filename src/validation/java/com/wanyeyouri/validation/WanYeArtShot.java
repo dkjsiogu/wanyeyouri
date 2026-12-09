@@ -1178,23 +1178,30 @@ public final class WanYeArtShot {
         var server = mc.getSingleplayerServer();
         if (server == null || mc.player == null) return;
 
-        // ---- 1) shot-28-pomi-studio: 破迷除信剑 3D 实模摄影棚特写（盔甲架 + 展示框） ----
+        // ---- 1) shot-28-pomi-studio: 破迷除信剑 3D 实模摄影棚特写（盔甲架正面+3/4侧影+展示框） ----
+        // 先等待三界跃迁后的 ReceivingLevelScreen（"Loading terrain..."）彻底关闭，再开始摄制！
+        if (stageTicks == 1 && mc.screen != null) {
+            stageTicks = 0;
+            return;
+        }
         if (stageTicks == 1) {
             NirvanaWorldEffects.clearAll();
             CausalOverlayRenderer.clearAll();
             PrefetchBodyRenderer.clearAll();
             FalseWorldOverlayRenderer.clearAll();
+            mc.getToasts().clear();
+            mc.gui.getChat().clearMessages(false);
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             clearHands(mc);
-            setFov(mc, 46);
+            setFov(mc, 44);
             ArtShotSupport.serverCommand(mc, "difficulty peaceful");
             ArtShotSupport.serverCommand(mc, "time set 14000");
             ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
             ArtShotSupport.serverCommand(mc, "fill -14 99 -14 14 99 14 minecraft:polished_deepslate");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -14 14 114 14 minecraft:air");
             ArtShotSupport.serverCommand(mc, "fill -14 100 -9 14 114 -9 minecraft:gray_concrete");
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.1 5.4 180.0 -8.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 101.2 5.8 180.0 -8.0");
             server.execute(() -> {
                 var lvl = server.overworld();
                 // 1) 正面展示盔甲架（直对 +Z 镜头，完美展现镂空双轨钢柄 + 梯形赤红三曲符护手 + 向上飞掠烈焰锋！）
@@ -1224,11 +1231,13 @@ public final class WanYeArtShot {
                         && frame.getItem().is(WanYeItems.poMiBlade());
             });
             markServerFence(mc);
-        } else if (stageTicks == 14) {
+        } else if (stageTicks == 18) {
             ArtShotSupport.grab(mc, "shot-28-pomi-studio");
 
         // ---- 2) shot-29-pomi-first-person: 第一人称持破迷除信剑 + 双新道具热键栏图标 ----
-        } else if (stageTicks == 22) {
+        } else if (stageTicks == 24) {
+            mc.getToasts().clear();
+            mc.gui.getChat().clearMessages(false);
             mc.options.hideGui = false;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             setFov(mc, 70);
@@ -1245,10 +1254,10 @@ public final class WanYeArtShot {
             });
             mc.player.getInventory().selected = 0;
             markServerFence(mc);
-        } else if (stageTicks == 36) {
+        } else if (stageTicks == 38) {
             ArtShotSupport.grab(mc, "shot-29-pomi-first-person");
 
-        // ---- 3) shot-30-pomi-skills: 万法剑阵 + 贯界长锋 +「退！」绿焰螺旋漩涡全家福 ----
+        // ---- 3) shot-30-pomi-skills: 万法剑阵 + 贯界长锋 +「退！」绿焰螺旋漩涡（3/4 侧仰电影构图，全长尽览！） ----
         } else if (stageTicks == 44) {
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
@@ -1256,26 +1265,26 @@ public final class WanYeArtShot {
             setFov(mc, 72);
             ArtShotSupport.serverCommand(mc, "time set 13500");
             ArtShotSupport.serverCommand(mc, "kill @e[type=!player]");
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 103.5 13.5 180.0 8.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 103.4 13.8 180.0 9.0");
             markServerFence(mc);
         } else if (stageTicks == 52) {
             int pid = mc.player.getId();
-            // 左侧：5 柄 3D 破迷除信剑「借宝 · 万法剑阵」扇形齐发
+            // 上方横贯：5 柄 3D 破迷除信剑「借宝 · 万法剑阵」左→右斜向齐射（全长清晰展现！）
             for (int i = 0; i < 5; i++) {
-                double lx = -5.5 + i * 0.95;
-                double ly = 102.6 + (2 - Math.abs(i - 2)) * 0.45;
+                double ly = 104.2 + (i % 3) * 0.65;
                 PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
                         NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY, pid,
-                        lx, ly, 5.0, -3.5 + i * 0.45, 101.4, -3.5, (float) i, 26.0F));
+                        -8.5 + i * 0.6, ly, 2.5 - i * 0.4,
+                        7.5, ly - 0.9, -4.5 + i * 0.5, (float) i, 26.0F));
             }
-            // 中央：「破迷 · 贯界长锋」熔金长矛光柱
+            // 中下斜贯：「破迷 · 贯界长锋」由左下向右上斜穿 20 格，剑柄/长锋/5 道赤金激波环完整呈现！
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM, pid,
-                    0.5, 102.0, 5.5, 0.5, 102.0, -16.0, 1.0F, 26.0F));
-            // 右侧：「退！」钉敌破迷长剑 + 剑柄处狂转荧光翡翠绿焰螺旋漩涡！
+                    -7.8, 101.2, 4.2, 9.2, 103.0, -3.6, 1.0F, 26.0F));
+            // 右前景 1:1 漫画图 8：「退！」横斜钉敌的加长破迷除信剑 + 剑柄处狂转荧光翡翠绿焰漩涡！
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX, pid,
-                    5.2, 102.2, 4.0, 4.6, 101.6, -2.6, 1.0F, 28.0F));
+                    1.6, 101.6, 6.4, 7.6, 102.6, 2.2, 1.0F, 28.0F));
         } else if (stageTicks == 58) {
             ArtShotSupport.grab(mc, "shot-30-pomi-skills");
 
@@ -1347,11 +1356,14 @@ public final class WanYeArtShot {
                 ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} zeroLiveLoss={} marked={}",
                         SCENARIO, blockedDamage, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
             });
-            // 切至第三人称正面/斜后方俯瞰荧光翡翠绿焰灵躯 + 左右红蓝碎裂真假视界 + 铁傀儡未来残影与环绕破迷灵剑！
+            // 切至第三人称俯瞰荧光翡翠绿焰灵躯 + 左右红蓝碎裂真假视界 + 铁傀儡未来残影与环绕破迷灵剑！
             mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
             markServerFence(mc);
-        } else if (stageTicks == 96) {
+        } else if (stageTicks == 84) {
+            // 抓拍入世瞬间「本命神通 · 假世真界预取身」横向墨片错位剪切转场！
+            ArtShotSupport.grab(mc, "shot-31b-ink-enter");
+        } else if (stageTicks == 98) {
             // 待入世横向墨片转场（16 tick）散去，清晰拍下「假世真界预取身」荧光绿焰灵躯 + 红蓝碎裂分裂视界 + 环绕预取剑刃！
             ArtShotSupport.grab(mc, "shot-31-false-world-body");
         } else if (stageTicks == 104) {

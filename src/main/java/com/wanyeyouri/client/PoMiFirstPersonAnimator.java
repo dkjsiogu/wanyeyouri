@@ -106,8 +106,8 @@ public final class PoMiFirstPersonAnimator {
         }
 
         // 右下角优雅展示双轨寒铁柄 + 梯形赤红符护手 + 向上飞掠炽炎剑锋
-        float tx = 0.56F * s;
-        float ty = -0.74F;
+        float tx = 0.54F * s;
+        float ty = -0.66F;
         float tz = -0.96F;
         float rx = -28.0F;
         float ry = -22.0F * s;
