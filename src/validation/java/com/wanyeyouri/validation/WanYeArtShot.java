@@ -1349,7 +1349,7 @@ public final class WanYeArtShot {
                 sp.hurt(lvl.damageSources().generic(), 10.0F);
                 boolean blockedDamage = sp.getHealth() >= hpBefore - 0.01F && FalseWorldEngine.isActive(sp);
 
-                // 检验投射物双向隔绝：假世中玩家发射原版箭矢必须被 EntityJoinLevelEvent 拦截！
+                // 检验投射物双向隔绝：假世中玩家发射原版箭矢必须被拦截，且火焰弹右键 TNT 不得引爆或消耗火焰弹！
                 var arrow = EntityType.ARROW.create(lvl);
                 boolean arrowBlocked = false;
                 if (arrow != null) {
@@ -1357,6 +1357,17 @@ public final class WanYeArtShot {
                     arrow.moveTo(sp.getX(), sp.getEyeY(), sp.getZ(), sp.getYRot(), sp.getXRot());
                     arrowBlocked = !lvl.addFreshEntity(arrow);
                 }
+                BlockPos tntPos = new BlockPos(4, 100, 6);
+                lvl.setBlock(tntPos, Blocks.TNT.defaultBlockState(), 3);
+                ItemStack fireCharges = new ItemStack(net.minecraft.world.item.Items.FIRE_CHARGE, 2);
+                sp.setItemInHand(InteractionHand.OFF_HAND, fireCharges);
+                sp.gameMode.useItemOn(sp, lvl, fireCharges, InteractionHand.OFF_HAND,
+                        new net.minecraft.world.phys.BlockHitResult(
+                                Vec3.atCenterOf(tntPos), net.minecraft.core.Direction.UP, tntPos, false));
+                boolean tntProtected = lvl.getBlockState(tntPos).is(Blocks.TNT) && fireCharges.getCount() == 2;
+                sp.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                lvl.setBlock(tntPos, Blocks.AIR.defaultBlockState(), 3);
+                arrowBlocked = arrowBlocked && tntProtected;
 
                 // 走真实 ACTION_POMI_SLASH 网络包路由向两只铁傀儡挥斩烙印，再追加 2 刃以达致命斩杀线
                 Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);

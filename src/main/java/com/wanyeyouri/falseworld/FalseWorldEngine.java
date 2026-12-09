@@ -784,13 +784,16 @@ public final class FalseWorldEngine {
         }
     }
 
-    /** 拦截对着方块右键的烟花火箭/火焰弹等 Item.useOn 消耗（仅禁用物品侧 useOn，保留开门/拉杆等常规方块交互！）。 */
+    /** 拦截对着方块右键的烟花火箭/火焰弹等 Item.useOn 消耗（含 TNTBlock.useItemOn 火焰弹引爆路径，同时保留开门/拉杆等常规方块交互！）。 */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlockInFalseWorld(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getEntity() instanceof ServerPlayer sp) || !SESSIONS.containsKey(sp.getUUID())) return;
         Item item = event.getItemStack().getItem();
         if (isBlockedFalseWorldProjectileItem(item)) {
             event.setUseItem(TriState.FALSE);
+            if (item instanceof FireChargeItem && event.getLevel().getBlockState(event.getPos()).is(Blocks.TNT)) {
+                event.setUseBlock(TriState.FALSE);
+            }
         }
     }
 
