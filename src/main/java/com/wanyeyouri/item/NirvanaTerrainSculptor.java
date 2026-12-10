@@ -5,6 +5,7 @@ import com.wanyeyouri.causal.CausalJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
@@ -17,6 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -470,10 +472,8 @@ public final class NirvanaTerrainSculptor {
                     chunkPos.getMinBlockZ() + ((index >> 4) & 15)));
         }
 
-        // 3) 触发原版增量光照队列并立即调度光照线程；光照引擎完成后会经由 onLightUpdate -> ChunkHolder 自动向观察者下发精确光照更新包，
-        // 严禁对已加载 LIVE FULL 区块调用创世专用的 lightEngine.lightChunk(chunk, false)（会重置 isLightCorrect 并阻塞停服 Saving worlds）。
-        lightEngine.tryScheduleUpdate();
-
+        // 3) 立即下发区块几何包；同时在已排队的增量 checkBlock 完成后（绝不调用创世专用 lightChunk(false)！）向追踪范围内所有玩家补发精确光照包，
+        // 避免玩家站立在改动区块内时因原版 ChunkHolder.broadcastChanges 的 boundaryOnly=true 遗漏光源清除更新。
         List<ServerPlayer> watchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
         if (!watchers.isEmpty()) {
             ClientboundLevelChunkWithLightPacket chunkPacket =
@@ -482,6 +482,25 @@ public final class NirvanaTerrainSculptor {
                 sp.connection.send(chunkPacket);
             }
         }
+
+        lightEngine.waitForPendingTasks(chunkPos.x, chunkPos.z).thenRun(() -> {
+            var server = level.getServer();
+            if (server == null || !server.isRunning()) return;
+            server.execute(() -> {
+                if (!server.isRunning()) return;
+                var holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(chunkPos.toLong());
+                if (holder == null || holder.getChunkIfPresent(ChunkStatus.FULL) != chunk) return;
+                List<ServerPlayer> nowWatchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
+                if (!nowWatchers.isEmpty()) {
+                    ClientboundLightUpdatePacket lightPacket =
+                            new ClientboundLightUpdatePacket(chunkPos, lightEngine, null, null);
+                    for (ServerPlayer sp : nowWatchers) {
+                        sp.connection.send(lightPacket);
+                    }
+                }
+            });
+        });
+        lightEngine.tryScheduleUpdate();
     }
 
     /** 超级大蓄永不破坏的特殊系统/传送门方块（基岩本身会被涤空蒸发，确保超平坦与主世界一眼望去彻底无物！）。 */

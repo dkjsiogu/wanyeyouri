@@ -1782,7 +1782,7 @@ public final class WanYeArtShot {
                 server.execute(() -> {
                     var lvl = server.overworld();
                     AnnihilationScarScheduler.flushAllNow(server);
-                    int total = 0, empty = 0;
+                    int total = 0, empty = 0, watermarkedChunks = 0;
                     int[] testXs = {2120, 2136, 2152};
                     int[] testZs = {1480, 1496, 1512};
                     int[] testYs = {-64, 0, 48};
@@ -1795,6 +1795,12 @@ public final class WanYeArtShot {
                                 diag.append('(').append(tx >> 4).append(',').append(tz >> 4).append("=NOT_FULL) ");
                                 continue;
                             }
+                            long cw = c.getData(att).appliedThroughSeq();
+                            if (apocNewScarSeq > 0L && cw >= apocNewScarSeq) {
+                                watermarkedChunks++;
+                            } else {
+                                diag.append('(').append(tx >> 4).append(',').append(tz >> 4).append("=WM:").append(cw).append(") ");
+                            }
                             for (int ty : testYs) {
                                 total++;
                                 if (c.getBlockState(new BlockPos(tx, ty, tz)).isAir()) empty++;
@@ -1804,17 +1810,17 @@ public final class WanYeArtShot {
                     var outsideChunk = resolveFullChunk(lvl, 2204 >> 4, 1480 >> 4);
                     boolean outsideIntact = outsideChunk != null
                             && !outsideChunk.getBlockState(new BlockPos(2204, -64, 1480)).isAir();
-                    // 依据悬崖边真实地表高度微调机位，确保 shot-33 俯瞰右侧焦岩峭壁与左侧无穷虚空深渊
+                    // 依据悬崖边真实地表高度微调机位，确保 shot-33 俯瞰完整焦岩峭壁剖面与无尽虚空深渊
                     if (outsideChunk != null) {
                         int surfaceY = outsideChunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                 2194 & 15, 1480 & 15);
-                        double camY = Math.max(96.0, surfaceY + 18.0);
+                        double camY = Math.max(82.0, surfaceY + 14.0);
                         var sp = server.getPlayerList().getPlayers().get(0);
-                        sp.teleportTo(lvl, 2194.0, camY, 1480.0, -52.0F, 24.0F);
+                        sp.teleportTo(lvl, 2194.0, camY, 1480.0, -46.0F, 22.0F);
                     }
                     var sampleChunk = resolveFullChunk(lvl, 2136 >> 4, 1496 >> 4);
                     long watermark = sampleChunk == null ? 0L : sampleChunk.getData(att).appliedThroughSeq();
-                    boolean watermarkOk = apocNewScarSeq > 0L && watermark >= apocNewScarSeq;
+                    boolean allWatermarksOk = apocNewScarSeq > 0L && watermarkedChunks == 9;
                     boolean rebuildSafe = false;
                     if (sampleChunk != null) {
                         BlockPos sentinel = new BlockPos(2136, 100, 1496);
@@ -1825,16 +1831,16 @@ public final class WanYeArtShot {
                         lvl.setBlock(sentinel, Blocks.AIR.defaultBlockState(), 3);
                     }
                     int activeBeforeClear = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
-                    infiniteScarHorizonVerified = apocBehindIntactOk && activeBeforeClear >= 1
-                            && total == 27 && empty == total && outsideIntact && watermarkOk && rebuildSafe;
-                    ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check (ready={} timedOut={}): empty={}/{} outsideIntact={} watermark={}/{} rebuildSafe={} activeScars={} diag=[{}] ok={}",
-                            SCENARIO, apocRemoteReady, timedOut, empty, total, outsideIntact, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, diag.toString().trim(), infiniteScarHorizonVerified);
+                    infiniteScarHorizonVerified = !timedOut && apocRemoteReady && apocBehindIntactOk && activeBeforeClear >= 1
+                            && total == 27 && empty == total && outsideIntact && allWatermarksOk && rebuildSafe;
+                    ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check (ready={} timedOut={}): empty={}/{} outsideIntact={} watermarks={}/9(center={}/{}) rebuildSafe={} activeScars={} diag=[{}] ok={}",
+                            SCENARIO, apocRemoteReady, timedOut, empty, total, outsideIntact, watermarkedChunks, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, diag.toString().trim(), infiniteScarHorizonVerified);
                 });
                 markServerFence(mc);
             }
-        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 24) {
+        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 28) {
             ArtShotSupport.grab(mc, "shot-33-infinite-abyss-1280");
-        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 30) {
+        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 34) {
             server.execute(() -> {
                 int cleared = AnnihilationScarScheduler.clearAllScars(server);
                 boolean cleanAfter = InfiniteAnnihilationSavedData.get(server.overworld()).activeScars().isEmpty();
@@ -1843,7 +1849,7 @@ public final class WanYeArtShot {
                         SCENARIO, cleared, cleanAfter, infiniteScarHorizonVerified);
             });
             markServerFence(mc);
-        } else if (apocRemoteVerifiedDone && stageTicks >= apocVerifyStageTick + 36 && ArtShotSupport.pendingShots() == 0) {
+        } else if (apocRemoteVerifiedDone && stageTicks >= apocVerifyStageTick + 40 && ArtShotSupport.pendingShots() == 0) {
             mc.options.keyUse.setDown(false);
             NirvanaWorldEffects.clearAll();
             NirvanaCameraShake.setSuppressed(false);

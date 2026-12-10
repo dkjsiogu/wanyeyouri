@@ -61,14 +61,19 @@ public final class AnnihilationScarScheduler {
     }
 
     public static boolean registerScarAndQueueLoaded(ServerLevel level, AnnihilationScar scar, Vec3 priorityOrigin) {
-        if (!InfiniteAnnihilationSavedData.get(level).register(scar)) {
+        var data = InfiniteAnnihilationSavedData.get(level);
+        long assignedSeq = data.register(scar);
+        if (assignedSeq <= 0L) {
             var caster = level.getServer().getPlayerList().getPlayer(scar.ownerUuid());
             if (caster != null) caster.displayClientMessage(Component.translatable("message.wanyeyouri.scars_full",
                     level.dimension().location().toString()), true);
             return false;
         }
-        // 在任何区块写入本次裂痕水印前立刻将新分配的 nextSeq 落盘，彻底杜绝突发崩溃后的裂痕编号重用！
-        level.getDataStorage().save();
+        // 在任何区块写入本次裂痕水印前同步 fsync + 原子重命名落盘；若落盘失败则回滚，彻底杜绝崩溃后裂痕编号冲突！
+        if (!data.flushDurably(level)) {
+            data.rollback(assignedSeq);
+            return false;
+        }
         var nearest = LOADED.getOrDefault(level.dimension(), Set.of()).stream().map(ChunkPos::new)
                 .filter(p -> scar.intersectsChunk(p.x, p.z))
                 .sorted(Comparator.comparingDouble(p -> {
@@ -82,8 +87,9 @@ public final class AnnihilationScarScheduler {
 
     public static void revoke(MinecraftServer server, UUID owner, long runId) {
         for (var level : server.getAllLevels()) {
-            if (InfiniteAnnihilationSavedData.get(level).revoke(owner, runId)) {
-                level.getDataStorage().save();
+            var data = InfiniteAnnihilationSavedData.get(level);
+            if (data.revoke(owner, runId)) {
+                data.flushDurably(level);
             }
         }
     }
@@ -91,9 +97,10 @@ public final class AnnihilationScarScheduler {
     public static int clearAllScars(MinecraftServer server) {
         int count = 0;
         for (var level : server.getAllLevels()) {
-            int removed = InfiniteAnnihilationSavedData.get(level).clear();
+            var data = InfiniteAnnihilationSavedData.get(level);
+            int removed = data.clear();
             if (removed > 0) {
-                level.getDataStorage().save();
+                data.flushDurably(level);
                 count += removed;
             }
         }
@@ -149,7 +156,7 @@ public final class AnnihilationScarScheduler {
             boolean deferredForOfflineJournal = false;
             for (var scar : scars) {
                 if (scar.seq() <= through || !scar.intersectsChunk(cx, cz)) continue;
-                if (scar.runId() > 0L && !com.wanyeyouri.causal.CausalJournal.isRecording()
+                if (scar.runId() > 0L
                         && isWithinNearJournalRadius(scar, cx, cz)
                         && com.wanyeyouri.causal.CausalLawEngine.isOwnerOfflineWithActiveSentence(server, scar.ownerUuid(), scar.runId())) {
                     deferredForOfflineJournal = true;
