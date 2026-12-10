@@ -644,9 +644,9 @@ public final class NirvanaWorldEffects {
         double backX = Mth.sin(bodyYawRad);
         double backZ = -Mth.cos(bodyYawRad);
 
-        double cx = px + backX * (isDomain ? 3.20 : 2.35);
-        double cy = py + (isDomain ? 4.45 : 3.35) + 0.14 * Mth.sin(time * 0.07F);
-        double cz = pz + backZ * (isDomain ? 3.20 : 2.35);
+        double cx = px + backX * (isDomain ? 5.20 : 2.55);
+        double cy = py + (isDomain ? 5.45 : 3.50) + 0.14 * Mth.sin(time * 0.07F);
+        double cz = pz + backZ * (isDomain ? 5.20 : 2.55);
 
         Vec3 toCam = camPos.subtract(cx, cy, cz);
         toCam = toCam.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : toCam.normalize();
@@ -655,7 +655,7 @@ public final class NirvanaWorldEffects {
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 up = toCam.cross(right).normalize();
 
-        float maxRadius = isDomain ? 6.40F : 3.85F;
+        float maxRadius = isDomain ? 5.80F : 3.85F;
         float radius = maxRadius * (0.35F + 0.65F * easeOutBack(Mth.clamp(intensity, 0.0F, 1.0F)))
                 * (intensity > 1.0F ? (1.0F + 0.48F * (intensity - 1.0F)) : 1.0F);
         float spinRad = (float) Math.toRadians(time * (intensity > 1.0F ? 3.4F : (isDomain ? 0.72F : 2.1F)));
