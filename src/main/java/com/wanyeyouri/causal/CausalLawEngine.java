@@ -223,9 +223,18 @@ public final class CausalLawEngine {
 
     public static boolean isOwnerOfflineWithActiveSentence(MinecraftServer server, UUID owner, long runId) {
         if (runId <= 0L) return false;
+        if (server.getPlayerList().getPlayer(owner) != null) return false;
         PlayerCausalState st = STATES.get(owner);
-        return st != null && st.runId == runId && needsJournal(st)
-                && server.getPlayerList().getPlayer(owner) == null;
+        if (st != null) {
+            return st.runId == runId && needsJournal(st);
+        }
+        SavedCausalTimer saved = CausalExistenceSavedData.get(server).getTimer(owner);
+        if (saved == null || saved.runId() != runId || saved.rewindFinished()) return false;
+        try {
+            return usesJournal(Phase.valueOf(saved.phaseName()));
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     private static boolean needsJournal(PlayerCausalState state) {

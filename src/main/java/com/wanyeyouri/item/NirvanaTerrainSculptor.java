@@ -5,7 +5,6 @@ import com.wanyeyouri.causal.CausalJournal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
-import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
@@ -471,6 +470,10 @@ public final class NirvanaTerrainSculptor {
                     chunkPos.getMinBlockZ() + ((index >> 4) & 15)));
         }
 
+        // 3) 触发原版增量光照队列并立即调度光照线程；光照引擎完成后会经由 onLightUpdate -> ChunkHolder 自动向观察者下发精确光照更新包，
+        // 严禁对已加载 LIVE FULL 区块调用创世专用的 lightEngine.lightChunk(chunk, false)（会重置 isLightCorrect 并阻塞停服 Saving worlds）。
+        lightEngine.tryScheduleUpdate();
+
         List<ServerPlayer> watchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
         if (!watchers.isEmpty()) {
             ClientboundLevelChunkWithLightPacket chunkPacket =
@@ -479,23 +482,6 @@ public final class NirvanaTerrainSculptor {
                 sp.connection.send(chunkPacket);
             }
         }
-
-        // 4) 异步重算精确天光，完成后补发单次光照更新包消除悬崖边缘暗影
-        lightEngine.lightChunk(chunk, false).thenRun(() -> {
-            var server = level.getServer();
-            if (server == null || !server.isRunning()) return;
-            server.execute(() -> {
-                if (level.getChunkSource().getChunkNow(chunkPos.x, chunkPos.z) != chunk) return;
-                List<ServerPlayer> nowWatchers = level.getChunkSource().chunkMap.getPlayers(chunkPos, false);
-                if (!nowWatchers.isEmpty()) {
-                    ClientboundLightUpdatePacket lightPacket =
-                            new ClientboundLightUpdatePacket(chunkPos, lightEngine, null, null);
-                    for (ServerPlayer sp : nowWatchers) {
-                        sp.connection.send(lightPacket);
-                    }
-                }
-            });
-        });
     }
 
     /** 超级大蓄永不破坏的特殊系统/传送门方块（基岩本身会被涤空蒸发，确保超平坦与主世界一眼望去彻底无物！）。 */

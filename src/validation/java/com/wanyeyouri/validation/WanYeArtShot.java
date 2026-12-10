@@ -123,7 +123,10 @@ public final class WanYeArtShot {
     private static volatile int apocChargeStartServerTick = -1;
     private static volatile long apocNewScarSeq = 0L;
     private static volatile boolean apocSuperFired;
+    private static volatile boolean apocRemoteReady;
+    private static boolean apocRemoteVerifiedDone;
     private static int apocRemoteStageTick;
+    private static int apocVerifyStageTick;
     private static java.util.UUID fwGolem1Uuid;
     private static java.util.UUID fwGolem2Uuid;
     private static int creeperCraterBefore;
@@ -1685,7 +1688,10 @@ public final class WanYeArtShot {
             apocChargeStartServerTick = -1;
             apocNewScarSeq = 0L;
             apocSuperFired = false;
+            apocRemoteReady = false;
+            apocRemoteVerifiedDone = false;
             apocRemoteStageTick = 0;
+            apocVerifyStageTick = 0;
             ArtShotSupport.serverCommand(mc, "time set noon");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 118.0 200.0 0.0 0.0");
             equipBlade(mc);
@@ -1748,51 +1754,87 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "tp @a 2194.0 108.0 1480.0 -52.0 24.0");
             clearHands(mc);
             markServerFence(mc);
-        } else if (apocSuperFired && stageTicks > apocRemoteStageTick + 14 && stageTicks < apocRemoteStageTick + 70 && stageTicks % 4 == 0) {
-            server.execute(() -> AnnihilationScarScheduler.flushAllNow(server));
-        } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 72) {
-            server.execute(() -> {
-                var lvl = server.overworld();
-                AnnihilationScarScheduler.flushAllNow(server);
-                int total = 0, empty = 0;
-                int[] testXs = {2120, 2136, 2152};
-                int[] testZs = {1480, 1496, 1512};
-                int[] testYs = {-64, 0, 48};
-                for (int tx : testXs) {
-                    for (int tz : testZs) {
-                        if (!lvl.hasChunk(tx >> 4, tz >> 4)) continue;
-                        for (int ty : testYs) {
-                            total++;
-                            if (lvl.getBlockState(new BlockPos(tx, ty, tz)).isAir()) empty++;
+        } else if (apocSuperFired && !apocRemoteVerifiedDone && stageTicks >= apocRemoteStageTick + 14) {
+            boolean timedOut = stageTicks >= apocRemoteStageTick + 180;
+            if (!apocRemoteReady && !timedOut && stageTicks % 2 == 0) {
+                server.execute(() -> {
+                    var lvl = server.overworld();
+                    AnnihilationScarScheduler.flushAllNow(server);
+                    int[] testXs = {2120, 2136, 2152};
+                    int[] testZs = {1480, 1496, 1512};
+                    var att = WanYeAttachments.SCAR_CHUNK_STATE.get();
+                    boolean allReady = resolveFullChunk(lvl, 2204 >> 4, 1480 >> 4) != null;
+                    for (int tx : testXs) {
+                        for (int tz : testZs) {
+                            var c = resolveFullChunk(lvl, tx >> 4, tz >> 4);
+                            if (c == null || apocNewScarSeq <= 0L || c.getData(att).appliedThroughSeq() < apocNewScarSeq) {
+                                allReady = false;
+                                break;
+                            }
+                        }
+                        if (!allReady) break;
+                    }
+                    if (allReady) apocRemoteReady = true;
+                });
+            } else if (apocRemoteReady || timedOut) {
+                apocRemoteVerifiedDone = true;
+                apocVerifyStageTick = stageTicks;
+                server.execute(() -> {
+                    var lvl = server.overworld();
+                    AnnihilationScarScheduler.flushAllNow(server);
+                    int total = 0, empty = 0;
+                    int[] testXs = {2120, 2136, 2152};
+                    int[] testZs = {1480, 1496, 1512};
+                    int[] testYs = {-64, 0, 48};
+                    var att = WanYeAttachments.SCAR_CHUNK_STATE.get();
+                    StringBuilder diag = new StringBuilder();
+                    for (int tx : testXs) {
+                        for (int tz : testZs) {
+                            var c = resolveFullChunk(lvl, tx >> 4, tz >> 4);
+                            if (c == null) {
+                                diag.append('(').append(tx >> 4).append(',').append(tz >> 4).append("=NOT_FULL) ");
+                                continue;
+                            }
+                            for (int ty : testYs) {
+                                total++;
+                                if (c.getBlockState(new BlockPos(tx, ty, tz)).isAir()) empty++;
+                            }
                         }
                     }
-                }
-                boolean outsideIntact = lvl.hasChunk(2204 >> 4, 1480 >> 4)
-                        && !lvl.getBlockState(new BlockPos(2204, -64, 1480)).isAir();
-                // 核验区块水印确由本次新裂痕写入，且在已涤空峡谷中重建的哨兵方块在模拟重载后绝不被重复摧毁！
-                var sampleChunk = lvl.getChunkSource().getChunkNow(2136 >> 4, 1496 >> 4);
-                long watermark = sampleChunk == null ? 0L
-                        : sampleChunk.getData(WanYeAttachments.SCAR_CHUNK_STATE.get()).appliedThroughSeq();
-                boolean watermarkOk = apocNewScarSeq > 0L && watermark >= apocNewScarSeq;
-                boolean rebuildSafe = false;
-                if (sampleChunk != null) {
-                    BlockPos sentinel = new BlockPos(2136, 100, 1496);
-                    lvl.setBlock(sentinel, Blocks.COBBLESTONE.defaultBlockState(), 3);
-                    AnnihilationScarScheduler.onLoad(new net.neoforged.neoforge.event.level.ChunkEvent.Load(sampleChunk, false));
-                    AnnihilationScarScheduler.flushAllNow(server);
-                    rebuildSafe = lvl.getBlockState(sentinel).is(Blocks.COBBLESTONE);
-                    lvl.setBlock(sentinel, Blocks.AIR.defaultBlockState(), 3);
-                }
-                int activeBeforeClear = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
-                infiniteScarHorizonVerified = apocBehindIntactOk && activeBeforeClear >= 1
-                        && total >= 12 && empty == total && outsideIntact && watermarkOk && rebuildSafe;
-                ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check: empty={}/{} outsideIntact={} watermark={}/{} rebuildSafe={} activeScars={} ok={}",
-                        SCENARIO, empty, total, outsideIntact, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, infiniteScarHorizonVerified);
-            });
-            markServerFence(mc);
-        } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 84) {
+                    var outsideChunk = resolveFullChunk(lvl, 2204 >> 4, 1480 >> 4);
+                    boolean outsideIntact = outsideChunk != null
+                            && !outsideChunk.getBlockState(new BlockPos(2204, -64, 1480)).isAir();
+                    // 依据悬崖边真实地表高度微调机位，确保 shot-33 俯瞰右侧焦岩峭壁与左侧无穷虚空深渊
+                    if (outsideChunk != null) {
+                        int surfaceY = outsideChunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                2194 & 15, 1480 & 15);
+                        double camY = Math.max(96.0, surfaceY + 18.0);
+                        var sp = server.getPlayerList().getPlayers().get(0);
+                        sp.teleportTo(lvl, 2194.0, camY, 1480.0, -52.0F, 24.0F);
+                    }
+                    var sampleChunk = resolveFullChunk(lvl, 2136 >> 4, 1496 >> 4);
+                    long watermark = sampleChunk == null ? 0L : sampleChunk.getData(att).appliedThroughSeq();
+                    boolean watermarkOk = apocNewScarSeq > 0L && watermark >= apocNewScarSeq;
+                    boolean rebuildSafe = false;
+                    if (sampleChunk != null) {
+                        BlockPos sentinel = new BlockPos(2136, 100, 1496);
+                        lvl.setBlock(sentinel, Blocks.COBBLESTONE.defaultBlockState(), 3);
+                        AnnihilationScarScheduler.onLoad(new net.neoforged.neoforge.event.level.ChunkEvent.Load(sampleChunk, false));
+                        AnnihilationScarScheduler.flushAllNow(server);
+                        rebuildSafe = sampleChunk.getBlockState(sentinel).is(Blocks.COBBLESTONE);
+                        lvl.setBlock(sentinel, Blocks.AIR.defaultBlockState(), 3);
+                    }
+                    int activeBeforeClear = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
+                    infiniteScarHorizonVerified = apocBehindIntactOk && activeBeforeClear >= 1
+                            && total == 27 && empty == total && outsideIntact && watermarkOk && rebuildSafe;
+                    ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check (ready={} timedOut={}): empty={}/{} outsideIntact={} watermark={}/{} rebuildSafe={} activeScars={} diag=[{}] ok={}",
+                            SCENARIO, apocRemoteReady, timedOut, empty, total, outsideIntact, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, diag.toString().trim(), infiniteScarHorizonVerified);
+                });
+                markServerFence(mc);
+            }
+        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 24) {
             ArtShotSupport.grab(mc, "shot-33-infinite-abyss-1280");
-        } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 90) {
+        } else if (apocRemoteVerifiedDone && stageTicks == apocVerifyStageTick + 30) {
             server.execute(() -> {
                 int cleared = AnnihilationScarScheduler.clearAllScars(server);
                 boolean cleanAfter = InfiniteAnnihilationSavedData.get(server.overworld()).activeScars().isEmpty();
@@ -1801,11 +1843,20 @@ public final class WanYeArtShot {
                         SCENARIO, cleared, cleanAfter, infiniteScarHorizonVerified);
             });
             markServerFence(mc);
-        } else if (apocSuperFired && stageTicks >= apocRemoteStageTick + 96 && ArtShotSupport.pendingShots() == 0) {
+        } else if (apocRemoteVerifiedDone && stageTicks >= apocVerifyStageTick + 36 && ArtShotSupport.pendingShots() == 0) {
             mc.options.keyUse.setDown(false);
             NirvanaWorldEffects.clearAll();
             NirvanaCameraShake.setSuppressed(false);
             next(Stage.VERIFY);
         }
+    }
+
+    private static net.minecraft.world.level.chunk.LevelChunk resolveFullChunk(net.minecraft.server.level.ServerLevel lvl, int cx, int cz) {
+        var holder = lvl.getChunkSource().chunkMap.getVisibleChunkIfPresent(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+        if (holder == null || holder.currentlyLoading != null
+                || !holder.getFullStatus().isOrAfter(net.minecraft.server.level.FullChunkStatus.FULL)) {
+            return null;
+        }
+        return holder.getChunkIfPresent(net.minecraft.world.level.chunk.status.ChunkStatus.FULL) instanceof net.minecraft.world.level.chunk.LevelChunk lc ? lc : null;
     }
 }

@@ -38,8 +38,10 @@ public final class InfiniteAnnihilationSavedData extends SavedData {
         return true;
     }
 
-    void revoke(UUID owner, long run) {
-        if (scars.removeIf(s -> s.ownerUuid().equals(owner) && s.runId() == run)) setDirty();
+    boolean revoke(UUID owner, long run) {
+        boolean removed = scars.removeIf(s -> s.ownerUuid().equals(owner) && s.runId() == run);
+        if (removed) setDirty();
+        return removed;
     }
 
     int clear() {

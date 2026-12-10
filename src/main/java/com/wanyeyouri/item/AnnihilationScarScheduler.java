@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -44,7 +45,7 @@ public final class AnnihilationScarScheduler {
         LOADED.computeIfAbsent(level.dimension(), k -> new HashSet<>()).add(pos.toLong());
         for (var scar : InfiniteAnnihilationSavedData.get(level).activeScars()) {
             if (scar.intersectsChunk(pos.x, pos.z)) {
-                PENDING.add(new Key(level.dimension(), pos.toLong()));
+                PENDING.addFirst(new Key(level.dimension(), pos.toLong()));
                 break;
             }
         }
@@ -66,6 +67,8 @@ public final class AnnihilationScarScheduler {
                     level.dimension().location().toString()), true);
             return false;
         }
+        // 在任何区块写入本次裂痕水印前立刻将新分配的 nextSeq 落盘，彻底杜绝突发崩溃后的裂痕编号重用！
+        level.getDataStorage().save();
         var nearest = LOADED.getOrDefault(level.dimension(), Set.of()).stream().map(ChunkPos::new)
                 .filter(p -> scar.intersectsChunk(p.x, p.z))
                 .sorted(Comparator.comparingDouble(p -> {
@@ -78,12 +81,22 @@ public final class AnnihilationScarScheduler {
     }
 
     public static void revoke(MinecraftServer server, UUID owner, long runId) {
-        for (var level : server.getAllLevels()) InfiniteAnnihilationSavedData.get(level).revoke(owner, runId);
+        for (var level : server.getAllLevels()) {
+            if (InfiniteAnnihilationSavedData.get(level).revoke(owner, runId)) {
+                level.getDataStorage().save();
+            }
+        }
     }
 
     public static int clearAllScars(MinecraftServer server) {
         int count = 0;
-        for (var level : server.getAllLevels()) count += InfiniteAnnihilationSavedData.get(level).clear();
+        for (var level : server.getAllLevels()) {
+            int removed = InfiniteAnnihilationSavedData.get(level).clear();
+            if (removed > 0) {
+                level.getDataStorage().save();
+                count += removed;
+            }
+        }
         PENDING.clear();
         return count;
     }
@@ -108,13 +121,15 @@ public final class AnnihilationScarScheduler {
             var scars = InfiniteAnnihilationSavedData.get(level).activeScars();
             if (scars.isEmpty()) continue;
             ChunkHolder holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(key.pos());
-            if (holder == null || holder.currentlyLoading != null || !holder.getFullStatus().isOrAfter(FullChunkStatus.FULL)) {
+            if (holder == null) {
+                if (LOADED.getOrDefault(key.dimension(), Set.of()).contains(key.pos())) PENDING.add(key);
+                continue;
+            }
+            if (holder.currentlyLoading != null || !holder.getFullStatus().isOrAfter(FullChunkStatus.FULL)) {
                 PENDING.add(key);
                 continue;
             }
-            LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-            var full = holder.getFullChunkFuture().getNow(null);
-            if (chunk == null || full == null || full.orElse(null) != chunk) {
+            if (!(holder.getChunkIfPresent(ChunkStatus.FULL) instanceof LevelChunk chunk)) {
                 PENDING.add(key);
                 continue;
             }
