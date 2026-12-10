@@ -1744,23 +1744,33 @@ public final class WanYeArtShot {
                 markServerFence(mc);
             }
         } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 8) {
-            // 瞬移至距施法原点 1,280 格（直线距离 > 2,500 格！）的裂痕焦岩悬崖边缘 (2194, 108, 1480)
+            // 瞬移至距施法原点 1,280 格（直线距离 > 2,500 格！）的裂痕焦岩悬崖边缘 (2194, 86, 1480)
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
                 sp.getAbilities().mayfly = true;
                 sp.getAbilities().flying = true;
                 sp.onUpdateAbilities();
+                // 临时为 9 个内测区块与 1 个外侧参照区块施加加载票，确保云端低算力环境也能稳定晋升 FULL
+                int[] testXs = {2136, 2152, 2168};
+                int[] testZs = {1480, 1496, 1512};
+                for (int tx : testXs) {
+                    for (int tz : testZs) {
+                        lvl.setChunkForced(tx >> 4, tz >> 4, true);
+                    }
+                }
+                lvl.setChunkForced(2204 >> 4, 1480 >> 4, true);
             });
-            ArtShotSupport.serverCommand(mc, "tp @a 2194.0 108.0 1480.0 -52.0 24.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 2194.0 86.0 1480.0 -46.0 22.0");
             clearHands(mc);
             markServerFence(mc);
         } else if (apocSuperFired && !apocRemoteVerifiedDone && stageTicks >= apocRemoteStageTick + 14) {
-            boolean timedOut = stageTicks >= apocRemoteStageTick + 180;
+            boolean timedOut = stageTicks >= apocRemoteStageTick + 260;
             if (!apocRemoteReady && !timedOut && stageTicks % 2 == 0) {
                 server.execute(() -> {
                     var lvl = server.overworld();
                     AnnihilationScarScheduler.flushAllNow(server);
-                    int[] testXs = {2120, 2136, 2152};
+                    int[] testXs = {2136, 2152, 2168};
                     int[] testZs = {1480, 1496, 1512};
                     var att = WanYeAttachments.SCAR_CHUNK_STATE.get();
                     boolean allReady = resolveFullChunk(lvl, 2204 >> 4, 1480 >> 4) != null;
@@ -1783,7 +1793,7 @@ public final class WanYeArtShot {
                     var lvl = server.overworld();
                     AnnihilationScarScheduler.flushAllNow(server);
                     int total = 0, empty = 0, watermarkedChunks = 0;
-                    int[] testXs = {2120, 2136, 2152};
+                    int[] testXs = {2136, 2152, 2168};
                     int[] testZs = {1480, 1496, 1512};
                     int[] testYs = {-64, 0, 48};
                     var att = WanYeAttachments.SCAR_CHUNK_STATE.get();
@@ -1810,20 +1820,21 @@ public final class WanYeArtShot {
                     var outsideChunk = resolveFullChunk(lvl, 2204 >> 4, 1480 >> 4);
                     boolean outsideIntact = outsideChunk != null
                             && !outsideChunk.getBlockState(new BlockPos(2204, -64, 1480)).isAir();
-                    // 依据悬崖边真实地表高度微调机位，确保 shot-33 俯瞰完整焦岩峭壁剖面与无尽虚空深渊
+                    // 仅当地表高于初始机位时抬升机位，避免二次瞬移打断客户端区块网格重建
                     if (outsideChunk != null) {
                         int surfaceY = outsideChunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                 2194 & 15, 1480 & 15);
-                        double camY = Math.max(82.0, surfaceY + 14.0);
-                        var sp = server.getPlayerList().getPlayers().get(0);
-                        sp.teleportTo(lvl, 2194.0, camY, 1480.0, -46.0F, 22.0F);
+                        if (surfaceY + 14 > 86) {
+                            var sp = server.getPlayerList().getPlayers().get(0);
+                            sp.teleportTo(lvl, 2194.0, surfaceY + 14.0, 1480.0, -46.0F, 22.0F);
+                        }
                     }
-                    var sampleChunk = resolveFullChunk(lvl, 2136 >> 4, 1496 >> 4);
+                    var sampleChunk = resolveFullChunk(lvl, 2152 >> 4, 1496 >> 4);
                     long watermark = sampleChunk == null ? 0L : sampleChunk.getData(att).appliedThroughSeq();
                     boolean allWatermarksOk = apocNewScarSeq > 0L && watermarkedChunks == 9;
                     boolean rebuildSafe = false;
                     if (sampleChunk != null) {
-                        BlockPos sentinel = new BlockPos(2136, 100, 1496);
+                        BlockPos sentinel = new BlockPos(2152, 100, 1496);
                         lvl.setBlock(sentinel, Blocks.COBBLESTONE.defaultBlockState(), 3);
                         AnnihilationScarScheduler.onLoad(new net.neoforged.neoforge.event.level.ChunkEvent.Load(sampleChunk, false));
                         AnnihilationScarScheduler.flushAllNow(server);
@@ -1835,6 +1846,13 @@ public final class WanYeArtShot {
                             && total == 27 && empty == total && outsideIntact && allWatermarksOk && rebuildSafe;
                     ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check (ready={} timedOut={}): empty={}/{} outsideIntact={} watermarks={}/9(center={}/{}) rebuildSafe={} activeScars={} diag=[{}] ok={}",
                             SCENARIO, apocRemoteReady, timedOut, empty, total, outsideIntact, watermarkedChunks, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, diag.toString().trim(), infiniteScarHorizonVerified);
+                    // 清理所有临时测试强加载票
+                    for (int tx : testXs) {
+                        for (int tz : testZs) {
+                            lvl.setChunkForced(tx >> 4, tz >> 4, false);
+                        }
+                    }
+                    lvl.setChunkForced(2204 >> 4, 1480 >> 4, false);
                 });
                 markServerFence(mc);
             }

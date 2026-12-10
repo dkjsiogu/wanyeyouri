@@ -495,7 +495,9 @@ public final class NirvanaTerrainSculptor {
                     ClientboundLightUpdatePacket lightPacket =
                             new ClientboundLightUpdatePacket(chunkPos, lightEngine, null, null);
                     for (ServerPlayer sp : nowWatchers) {
-                        sp.connection.send(lightPacket);
+                        if (sp.connection.isAcceptingMessages()) {
+                            sp.connection.send(lightPacket);
+                        }
                     }
                 }
             });
