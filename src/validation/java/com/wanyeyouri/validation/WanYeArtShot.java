@@ -1881,20 +1881,21 @@ public final class WanYeArtShot {
             titanShotReadyTick = 0;
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            setFov(mc, 96);
+            setFov(mc, 100);
             ArtShotSupport.serverCommand(mc, "time set 12800");
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 103.0 0.5 180.0 4.0");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 180.0 -3.0");
             equipBlade(mc);
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
                 sp.getAbilities().mayfly = true;
-                sp.getAbilities().flying = true;
+                sp.getAbilities().flying = false;
                 sp.onUpdateAbilities();
                 // 铺一块开阔深板岩高台（无顶部遮挡，供 F5 32 格史诗机位尽览 36 格通天巨剑）
-                for (int x = -22; x <= 22; x++) {
-                    for (int z = -22; z <= 22; z++) {
+                for (int x = -24; x <= 24; x++) {
+                    for (int z = -24; z <= 24; z++) {
                         lvl.setBlock(new BlockPos(x, 99, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+                        lvl.setBlock(new BlockPos(x, 100, z), Blocks.AIR.defaultBlockState(), 3);
                     }
                 }
                 // 1) 空手发包防伪拦截：空手发送循环包绝不能触发状态变更或异常
@@ -1902,7 +1903,7 @@ public final class WanYeArtShot {
                 sp.getInventory().selected = 0;
                 NirvanaBladeItem.clearRuntimeState();
                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 boolean emptyHandSafe = sp.getMainHandItem().isEmpty();
                 // 2) 重新装备并验证 0 -> 1 -> 2 -> 0 循环与防刷冷却拦截
                 ItemStack blade = new ItemStack(WanYeItems.blade());
@@ -1911,18 +1912,18 @@ public final class WanYeArtShot {
                 int s0 = NirvanaBladeItem.getPowerStage(blade);
                 NirvanaBladeItem.clearRuntimeState();
                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 int s1 = NirvanaBladeItem.getPowerStage(sp.getMainHandItem());
                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 boolean rateLimitOk = NirvanaBladeItem.getPowerStage(sp.getMainHandItem()) == 1;
                 NirvanaBladeItem.clearRuntimeState();
                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 int s2 = NirvanaBladeItem.getPowerStage(sp.getMainHandItem());
                 NirvanaBladeItem.clearRuntimeState();
                 NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 int sWrap = NirvanaBladeItem.getPowerStage(sp.getMainHandItem());
                 // 切至 1 阶并清空速率冷却，交由下方真实 C2S 网络包推进至 2 阶（全威力 36 格通天巨剑）
                 NirvanaBladeItem.setPowerStage(sp.getMainHandItem(), 1);
@@ -1934,17 +1935,23 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
         } else if (apocRemoteVerifiedDone && titanShotReadyTick == 0 && stageTicks >= apocVerifyStageTick + 54) {
-            // 等待客户端在 2,500 格回传后真正收到 (0,0) 区块并建好深板岩高台网格，绝不抢拍空天空！
+            // 必须等待 LevelRenderer 真正完成 (0,99,0) 与 (0,100,0) 所在区块节网格编译（isSectionCompiled）后才触发拍摄，
+            // 否则 MC 1.21.1 LevelRenderer 会跳过渲染尚未编译区块节内的玩家本体与 36 格巨剑！
             boolean clientChunkReady = mc.level != null
                     && mc.level.getBlockState(new BlockPos(0, 99, 0)).is(Blocks.POLISHED_DEEPSLATE)
-                    && mc.level.getBlockState(new BlockPos(12, 99, 12)).is(Blocks.POLISHED_DEEPSLATE);
-            if (clientChunkReady || stageTicks >= apocVerifyStageTick + 140) {
+                    && mc.levelRenderer.isSectionCompiled(new BlockPos(0, 99, 0))
+                    && mc.levelRenderer.isSectionCompiled(new BlockPos(0, 100, 0))
+                    && mc.levelRenderer.isSectionCompiled(new BlockPos(16, 99, 16))
+                    && mc.levelRenderer.isSectionCompiled(new BlockPos(-16, 99, -16));
+            if (clientChunkReady || stageTicks >= apocVerifyStageTick + 180) {
                 titanShotReadyTick = stageTicks;
                 NirvanaWorldEffects.clearAll();
                 ApocalypseOverlayRenderer.clearAll();
+                ArtShotSupport.LOG.info("[{}] Titan arena sections compiled: ready={} waitTicks={}",
+                        SCENARIO, clientChunkReady, stageTicks - (apocVerifyStageTick + 42));
                 // 通过真实 C2S 网络通道从 1 阶推进到 2 阶（全威力 · 天日真形）！
                 com.wanyeyouri.network.WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 103, 0, 0, 0, 1));
+                        NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE, -1, 0, 100, 0, 0, 0, 1));
                 BladeScaleController.setInstantStageForShot(2.0F);
             }
         } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 10) {
@@ -1956,8 +1963,8 @@ public final class WanYeArtShot {
                         SCENARIO, NirvanaBladeItem.getPowerStage(sp.getMainHandItem()), netPacketOk);
             });
             markServerFence(mc);
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 16) {
-            // 在开阔深板岩高台与玩家本体完全渲染后，抓拍 32 格史诗机位下的 36 格通天巨剑 + 解封激波环！
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 18) {
+            // 在开阔深板岩高台与玩家本体完全渲染且挥举动画收势回傲立斜擎巨剑后，抓拍 32 格史诗机位下的 36 格通天巨剑！
             ArtShotSupport.grab(mc, "shot-36-titan-blade-third-person");
         } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 24) {
             // 切换至第一人称（保留 HUD 徽章核验 B剑形:全威力）+ 实测全威力 2 阶左键横斩击碎 75 格外 46 格宽的超广黑曜石侧翼
