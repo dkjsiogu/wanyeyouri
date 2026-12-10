@@ -1618,24 +1618,24 @@ public final class NirvanaWorldEffects {
                     255, ring == 0 ? 185 : 96, ring == 0 ? 78 : 24, (int) (235 * a));
         }
 
-        // 冲天金红光柱（垂直贯通至 36 格巨剑冠顶）
+        // 冲天金红光柱（半透柔光，衬托 36 格通天巨剑剪影而不遮挡持剑人本体）
         Vec3 toCam = new Vec3(camPos.x - u.origin.x, 0.0, camPos.z - u.origin.z);
         Vec3 right = toCam.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : new Vec3(-toCam.z, 0.0, toCam.x).normalize();
-        float pillarH = (titan ? 42.0F : 18.0F) * (0.45F + 0.55F * spread);
-        float pillarW = (titan ? 4.4F : 2.1F) * (1.15F - 0.55F * life) * env;
+        float pillarH = (titan ? 36.0F : 16.0F) * (0.45F + 0.55F * spread);
+        float pillarW = (titan ? 2.6F : 1.5F) * (1.10F - 0.55F * life) * env;
         VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("power_unleash_pillar", TEX_SOFT_GLOW));
         emitQuadVec(glowVc, m,
                 right.scale(-pillarW), 0, 1,
                 right.scale(pillarW), 1, 1,
-                right.scale(pillarW * 1.35).add(0, pillarH, 0), 1, 0,
-                right.scale(-pillarW * 1.35).add(0, pillarH, 0), 0, 0,
-                255, 138, 42, (int) (190 * env));
+                right.scale(pillarW * 1.25).add(0, pillarH, 0), 1, 0,
+                right.scale(-pillarW * 1.25).add(0, pillarH, 0), 0, 0,
+                255, 138, 42, (int) (115 * env));
         emitQuadVec(glowVc, m,
-                right.scale(-pillarW * 0.42), 0, 1,
-                right.scale(pillarW * 0.42), 1, 1,
-                right.scale(pillarW * 0.55).add(0, pillarH * 0.92, 0), 1, 0,
-                right.scale(-pillarW * 0.55).add(0, pillarH * 0.92, 0), 0, 0,
-                255, 244, 198, (int) (220 * env));
+                right.scale(-pillarW * 0.35), 0, 1,
+                right.scale(pillarW * 0.35), 1, 1,
+                right.scale(pillarW * 0.45).add(0, pillarH * 0.88, 0), 1, 0,
+                right.scale(-pillarW * 0.45).add(0, pillarH * 0.88, 0), 0, 0,
+                255, 240, 192, (int) (125 * env));
 
         // 飞溅黑墨星屑
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("power_unleash_flecks", TEX_INK_FLECK));

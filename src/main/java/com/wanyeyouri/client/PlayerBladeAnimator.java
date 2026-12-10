@@ -130,9 +130,9 @@ public final class PlayerBladeAnimator {
         float walkWeight = Mth.clamp(limbSwingAmount, 0.0F, 1.0F);
         float walkSwing = Mth.cos(limbSwing * 0.6662F) * 0.22F * walkWeight * (powerStage >= 2 ? 0.42F : 1.0F);
 
-        float liftX = powerStage >= 2 ? -0.44F : (powerStage == 1 ? -0.24F : 0.0F);
-        float heroBody = powerStage >= 2 ? 0.44F : (powerStage == 1 ? 0.34F : 0.22F);
-        float heroZ = powerStage >= 2 ? 0.46F : (powerStage == 1 ? 0.36F : 0.28F);
+        float liftX = powerStage >= 2 ? -0.18F : (powerStage == 1 ? -0.10F : 0.0F);
+        float heroBody = powerStage >= 2 ? 0.34F : (powerStage == 1 ? 0.28F : 0.22F);
+        float heroZ = powerStage >= 2 ? 0.36F : (powerStage == 1 ? 0.32F : 0.28F);
 
         model.body.yRot = heroBody * s * (1.0F - 0.35F * walkWeight);
         mainArm.xRot = -0.34F + liftX + walkSwing + 0.03F * breath;

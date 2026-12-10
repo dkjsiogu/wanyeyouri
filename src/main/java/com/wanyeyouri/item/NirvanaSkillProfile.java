@@ -32,13 +32,13 @@ public final class NirvanaSkillProfile {
     public static final int POWER_STAGE_COUNT = 3;
 
     /** 第三人称宽度/厚度缩放（sx=sz）与修长高度缩放（sy），确保 36 格通天巨剑依然修长锋锐。 */
-    public static final float[] BLADE_WORLD_SCALE_XZ = {1.00F, 2.65F, 5.50F};
+    public static final float[] BLADE_WORLD_SCALE_XZ = {1.00F, 2.65F, 5.60F};
     public static final float[] BLADE_WORLD_SCALE_Y = {1.00F, 3.10F, 7.20F};
-    /** 第一人称透视推远后的巨剑放大倍率（既震撼满屏又不遮挡准心）。 */
-    public static final float[] BLADE_FP_SCALE_XZ = {1.00F, 1.46F, 2.15F};
-    public static final float[] BLADE_FP_SCALE_Y = {1.00F, 1.65F, 2.55F};
+    /** 第一人称巨剑放大倍率（配合微推远透视，在屏幕上真实呈现 2.3× 巨刃压迫感且不遮挡准心）。 */
+    public static final float[] BLADE_FP_SCALE_XZ = {1.00F, 1.55F, 2.35F};
+    public static final float[] BLADE_FP_SCALE_Y = {1.00F, 1.85F, 3.05F};
     /** 第三人称 F5 自动拉远机位距离（格），让玩家一眼尽览 15~36 格擎天巨剑。 */
-    public static final float[] THIRD_PERSON_CAMERA_DIST = {4.0F, 12.5F, 28.0F};
+    public static final float[] THIRD_PERSON_CAMERA_DIST = {4.0F, 13.0F, 32.0F};
     /** 全威力解封形态下技能切割宽度、范围与视觉增幅倍率。 */
     public static final double[] POWER_COMBAT_MULT = {1.00, 1.40, 1.90};
     public static final double[] POWER_SCAR_WIDTH_MULT = {1.00, 1.50, 2.10};

@@ -138,12 +138,12 @@ public final class BladeFirstPersonAnimator {
         float p1 = Mth.clamp(visStage, 0.0F, 1.0F);
         float p2 = Mth.clamp(visStage - 1.0F, 0.0F, 1.4F);
 
-        float tx = (0.66F + 0.28F * p1 + 0.38F * p2) * s;
-        float ty = -0.88F - 0.34F * p1 - 0.46F * p2;
-        float tz = -1.10F - 0.58F * p1 - 0.84F * p2;
-        float rx = -34.0F - 4.0F * p1 - 5.0F * p2;        // 全威力时更猛烈地向前探向天际！
-        float ry = (-26.0F + 3.0F * p1 + 4.0F * p2) * s;  // 3/4 转向镜头，立体枝笼与清晰【日】轮并存
-        float rz = (18.0F + 2.5F * p1 + 3.0F * p2) * s;   // 刀尖优雅向中上延伸，绝不遮挡准心
+        float tx = (0.66F + 0.20F * p1 + 0.24F * p2) * s;
+        float ty = -0.88F - 0.28F * p1 - 0.38F * p2;
+        float tz = -1.10F - 0.16F * p1 - 0.16F * p2;
+        float rx = -34.0F - 3.0F * p1 - 3.5F * p2;        // 仅微推远 29% 而缩放 3.05×，让第一人称巨剑压迫感暴涨 2.3× 却绝不遮挡准心！
+        float ry = (-26.0F + 2.0F * p1 + 2.5F * p2) * s;  // 3/4 转向镜头，立体枝笼与巨大旋转【日】轮极具冲击力
+        float rz = (18.0F + 1.5F * p1 + 1.5F * p2) * s;
 
         // 全威力巨剑自带沉重炽热嗡鸣微震
         if (visStage > 0.2F) {
