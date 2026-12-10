@@ -15,6 +15,8 @@ import java.util.UUID;
 
 public final class InfiniteAnnihilationSavedData extends SavedData {
     public static final int MAX_ACTIVE_SCARS = 32;
+    /** 崩溃恢复防重号跨度：每次重启抬升 nextSeq，杜绝区块先于 SavedData 落盘导致重启后裂痕编号冲突。 */
+    private static final long CRASH_RECOVERY_STRIDE = 1024L;
     private static final Factory<InfiniteAnnihilationSavedData> FACTORY =
             new Factory<>(InfiniteAnnihilationSavedData::new, InfiniteAnnihilationSavedData::load);
     private final List<AnnihilationScar> scars = new ArrayList<>();
@@ -51,14 +53,18 @@ public final class InfiniteAnnihilationSavedData extends SavedData {
 
     public static InfiniteAnnihilationSavedData load(CompoundTag tag, HolderLookup.Provider lookup) {
         var data = new InfiniteAnnihilationSavedData();
-        data.nextSeq = Math.max(1, tag.getLong("nextSeq"));
+        long persisted = Math.max(1L, tag.getLong("nextSeq"));
         ListTag entries = tag.getList("scars", Tag.TAG_COMPOUND);
         for (int i = 0; i < entries.size(); i++) {
             AnnihilationScar scar = AnnihilationScar.load(entries.getCompound(i));
-            data.nextSeq = Math.max(data.nextSeq, scar.seq() == Long.MAX_VALUE ? Long.MAX_VALUE : scar.seq() + 1);
+            persisted = Math.max(persisted, scar.seq() == Long.MAX_VALUE ? Long.MAX_VALUE : scar.seq() + 1L);
             if (scar.active()) data.scars.add(scar);
         }
         data.scars.sort(Comparator.comparingLong(AnnihilationScar::seq));
+        data.nextSeq = persisted > Long.MAX_VALUE - CRASH_RECOVERY_STRIDE
+                ? Long.MAX_VALUE
+                : persisted + CRASH_RECOVERY_STRIDE;
+        data.setDirty();
         return data;
     }
 

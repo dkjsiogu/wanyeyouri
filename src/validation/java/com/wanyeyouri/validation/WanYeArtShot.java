@@ -26,6 +26,7 @@ import com.wanyeyouri.item.PoMiBladeItem;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.TriRealmSyncPayload;
+import com.wanyeyouri.registry.WanYeAttachments;
 import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.temporal.TemporalEchoEngine;
 import com.wanyeyouri.trirealm.TriRealmEngine;
@@ -120,6 +121,7 @@ public final class WanYeArtShot {
     private static boolean apocSlashObsidianOk;
     private static boolean apocBehindIntactOk;
     private static volatile int apocChargeStartServerTick = -1;
+    private static volatile long apocNewScarSeq = 0L;
     private static volatile boolean apocSuperFired;
     private static int apocRemoteStageTick;
     private static java.util.UUID fwGolem1Uuid;
@@ -1626,9 +1628,9 @@ public final class WanYeArtShot {
         } else if (stageTicks == 28) {
             NirvanaWorldEffects.clearAll();
             mc.options.hideGui = true;
-            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-            setFov(mc, 82);
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 -40.0 180.0 10.0");
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            setFov(mc, 86);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 -40.0 180.0 -10.0");
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1674,13 +1676,14 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
 
-        // ---- 3) 真实长蓄释放「涤空 · 无穷尽」→ 瞬移 1,280 格悬崖边验证全新未加载区块自动穿底虚空 + shot-33 ----
+        // ---- 3) 真实长蓄释放「涤空 · 无穷尽」→ 瞬移 1,280 格悬崖边验证全新未加载区块自动穿底虚空 + 水印/重建防重放 + shot-33 ----
         } else if (stageTicks == 52) {
             NirvanaWorldEffects.clearAll();
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             setFov(mc, 80);
             apocChargeStartServerTick = -1;
+            apocNewScarSeq = 0L;
             apocSuperFired = false;
             apocRemoteStageTick = 0;
             ArtShotSupport.serverCommand(mc, "time set noon");
@@ -1688,7 +1691,9 @@ public final class WanYeArtShot {
             equipBlade(mc);
             markServerFence(mc);
         } else if (stageTicks == 58) {
-            // 待 tp 抵达 (0.5, 118, 200) 后，走真实 use() 开始服务端计时长蓄！
+            // 同步按住客户端右键 keyUse，防止原版客户端在同步 isUsingItem 后提前发包取消蓄力！
+            mc.options.keyUse.setDown(true);
+            mc.player.startUsingItem(InteractionHand.MAIN_HAND);
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1701,7 +1706,6 @@ public final class WanYeArtShot {
                 sp.setShiftKeyDown(false);
                 sp.setYRot(0.0F);
                 sp.setXRot(0.0F);
-                // 铺一块位于脚后方的参考石块，验证 startDist=6.5 绝不误切背后地形
                 lvl.setBlock(new BlockPos(0, 117, 190), Blocks.STONE.defaultBlockState(), 3);
                 WanYeItems.blade().use(lvl, sp, InteractionHand.MAIN_HAND);
                 apocChargeStartServerTick = server.getTickCount();
@@ -1709,29 +1713,32 @@ public final class WanYeArtShot {
                         SCENARIO, apocChargeStartServerTick, sp.isUsingItem());
             });
             markServerFence(mc);
-        } else if (!apocSuperFired && stageTicks > 62 && apocChargeStartServerTick >= 0) {
-            // 严格按真实服务端 tick 等待 >= SUPER_CHARGE_TICKS + 4（绝不受客户端/区块生成帧率差影响！）
+        } else if (!apocSuperFired && stageTicks > 58 && apocChargeStartServerTick >= 0) {
+            mc.options.keyUse.setDown(true);
             if (server.getTickCount() - apocChargeStartServerTick >= NirvanaBladeItem.SUPER_CHARGE_TICKS + 4) {
                 apocSuperFired = true;
                 apocRemoteStageTick = stageTicks;
+                mc.options.keyUse.setDown(false);
+                mc.player.stopUsingItem();
                 server.execute(() -> {
                     var sp = server.getPlayerList().getPlayers().get(0);
                     var lvl = server.overworld();
                     int elapsed = server.getTickCount() - apocChargeStartServerTick;
+                    boolean wasUsing = sp.isUsingItem();
                     sp.setYRot(0.0F);
                     sp.setXRot(0.0F);
                     sp.releaseUsingItem();
                     AnnihilationScarScheduler.flushAllNow(server);
-                    int scarCount = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
-                    apocBehindIntactOk = !lvl.getBlockState(new BlockPos(0, 117, 190)).isAir() && scarCount >= 1;
-                    ArtShotSupport.LOG.info("[{}] Infinite scar cast (serverElapsed={}): activeScars={} behindIntact={}",
-                            SCENARIO, elapsed, scarCount, apocBehindIntactOk);
+                    var scars = InfiniteAnnihilationSavedData.get(lvl).activeScars();
+                    apocNewScarSeq = scars.isEmpty() ? 0L : scars.getLast().seq();
+                    apocBehindIntactOk = !lvl.getBlockState(new BlockPos(0, 117, 190)).isAir() && apocNewScarSeq > 0L;
+                    ArtShotSupport.LOG.info("[{}] Infinite scar cast (serverElapsed={} wasUsing={}): activeScars={} seq={} behindIntact={}",
+                            SCENARIO, elapsed, wasUsing, scars.size(), apocNewScarSeq, apocBehindIntactOk);
                 });
                 markServerFence(mc);
             }
         } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 8) {
-            // 瞬移至距施法原点 1,280 格（直线距离 > 2,500 格！）的裂痕焦岩悬崖边缘 (2194, 108, 1480)：
-            // 右侧为完好大陆与黑石熔岩断崖，左前方为直抵天际的无底虚空深渊！
+            // 瞬移至距施法原点 1,280 格（直线距离 > 2,500 格！）的裂痕焦岩悬崖边缘 (2194, 108, 1480)
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 sp.getAbilities().mayfly = true;
@@ -1747,7 +1754,6 @@ public final class WanYeArtShot {
             server.execute(() -> {
                 var lvl = server.overworld();
                 AnnihilationScarScheduler.flushAllNow(server);
-                // 裂痕内部 (x=2120..2152, z=1480..1512) 应 100% 穿底成空气，裂痕外侧 (x=2204, z=1480, y=-64) 应保持完好基岩！
                 int total = 0, empty = 0;
                 int[] testXs = {2120, 2136, 2152};
                 int[] testZs = {1480, 1496, 1512};
@@ -1763,11 +1769,25 @@ public final class WanYeArtShot {
                 }
                 boolean outsideIntact = lvl.hasChunk(2204 >> 4, 1480 >> 4)
                         && !lvl.getBlockState(new BlockPos(2204, -64, 1480)).isAir();
+                // 核验区块水印确由本次新裂痕写入，且在已涤空峡谷中重建的哨兵方块在模拟重载后绝不被重复摧毁！
+                var sampleChunk = lvl.getChunkSource().getChunkNow(2136 >> 4, 1496 >> 4);
+                long watermark = sampleChunk == null ? 0L
+                        : sampleChunk.getData(WanYeAttachments.SCAR_CHUNK_STATE.get()).appliedThroughSeq();
+                boolean watermarkOk = apocNewScarSeq > 0L && watermark >= apocNewScarSeq;
+                boolean rebuildSafe = false;
+                if (sampleChunk != null) {
+                    BlockPos sentinel = new BlockPos(2136, 100, 1496);
+                    lvl.setBlock(sentinel, Blocks.COBBLESTONE.defaultBlockState(), 3);
+                    AnnihilationScarScheduler.onLoad(new net.neoforged.neoforge.event.level.ChunkEvent.Load(sampleChunk, false));
+                    AnnihilationScarScheduler.flushAllNow(server);
+                    rebuildSafe = lvl.getBlockState(sentinel).is(Blocks.COBBLESTONE);
+                    lvl.setBlock(sentinel, Blocks.AIR.defaultBlockState(), 3);
+                }
                 int activeBeforeClear = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
                 infiniteScarHorizonVerified = apocBehindIntactOk && activeBeforeClear >= 1
-                        && total >= 12 && empty == total && outsideIntact;
-                ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check: empty={}/{} outsideIntact={} activeScars={} behindIntact={} ok={}",
-                        SCENARIO, empty, total, outsideIntact, activeBeforeClear, apocBehindIntactOk, infiniteScarHorizonVerified);
+                        && total >= 12 && empty == total && outsideIntact && watermarkOk && rebuildSafe;
+                ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m cliff-edge check: empty={}/{} outsideIntact={} watermark={}/{} rebuildSafe={} activeScars={} ok={}",
+                        SCENARIO, empty, total, outsideIntact, watermark, apocNewScarSeq, rebuildSafe, activeBeforeClear, infiniteScarHorizonVerified);
             });
             markServerFence(mc);
         } else if (apocSuperFired && stageTicks == apocRemoteStageTick + 84) {
@@ -1782,6 +1802,7 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
         } else if (apocSuperFired && stageTicks >= apocRemoteStageTick + 96 && ArtShotSupport.pendingShots() == 0) {
+            mc.options.keyUse.setDown(false);
             NirvanaWorldEffects.clearAll();
             NirvanaCameraShake.setSuppressed(false);
             next(Stage.VERIFY);

@@ -221,6 +221,13 @@ public final class CausalLawEngine {
         CausalJournal.syncRecordingState(hasOnline, hasAny);
     }
 
+    public static boolean isOwnerOfflineWithActiveSentence(MinecraftServer server, UUID owner, long runId) {
+        if (runId <= 0L) return false;
+        PlayerCausalState st = STATES.get(owner);
+        return st != null && st.runId == runId && needsJournal(st)
+                && server.getPlayerList().getPlayer(owner) == null;
+    }
+
     private static boolean needsJournal(PlayerCausalState state) {
         return state.phase == Phase.COUNTDOWN || state.phase == Phase.WAIT_STRIKE_2
                 || (state.phase == Phase.REWINDING && !state.rewindFinished);
@@ -768,7 +775,9 @@ public final class CausalLawEngine {
                 Component.translatable("message.wanyeyouri.causal_strike_2").withStyle(ChatFormatting.AQUA),
                 true);
 
-        // 启动因果律修正：水平扫描线全屏覆盖 + 为当前玩家独占开启其 startSeq 之后历史区段的倒序复原！
+        // 启动因果律修正：立即取消施法者所有未完成的地形作业与大日领域，撤销无穷裂痕，并开启倒序复原！
+        com.wanyeyouri.item.NirvanaTerrainSculptor.cancelPending(sp.getUUID());
+        com.wanyeyouri.item.NirvanaDomainHandler.deactivateDomain(sp);
         AnnihilationScarScheduler.revoke(server, sp.getUUID(), st.runId);
         st.phase = Phase.REWINDING;
         st.journalGeneration = CausalJournal.getGeneration();

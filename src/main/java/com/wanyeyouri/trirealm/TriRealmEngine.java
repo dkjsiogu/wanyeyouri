@@ -672,6 +672,11 @@ public final class TriRealmEngine {
         ActiveState st = ACTIVE.get(sp.getUUID());
         MinecraftServer server = sp.getServer();
         if (st == null || server == null) return;
+        if (com.wanyeyouri.temporal.TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) return;
+        net.minecraft.world.item.ItemStack blade = sp.getMainHandItem().is(com.wanyeyouri.registry.WanYeItems.blade())
+                ? sp.getMainHandItem()
+                : (sp.getOffhandItem().is(com.wanyeyouri.registry.WanYeItems.blade()) ? sp.getOffhandItem() : net.minecraft.world.item.ItemStack.EMPTY);
+        if (blade.isEmpty() || !com.wanyeyouri.item.NirvanaBladeItem.isTerrainDamageEnabled(blade)) return;
         boolean flying = sp.getAbilities().flying;
         Vec3 look = sp.getLookAngle().normalize();
 

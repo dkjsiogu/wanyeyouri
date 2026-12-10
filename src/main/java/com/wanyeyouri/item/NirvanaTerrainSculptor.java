@@ -71,7 +71,7 @@ public final class NirvanaTerrainSculptor {
 
     private static boolean queueFull() { return ACTIVE_JOBS.size() >= MAX_ACTIVE_JOBS; }
 
-    static void cancelPending(UUID owner) {
+    public static void cancelPending(UUID owner) {
         ACTIVE_JOBS.removeIf(p -> owner.equals(p.owner()));
     }
 

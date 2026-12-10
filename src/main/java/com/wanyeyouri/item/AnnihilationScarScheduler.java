@@ -131,8 +131,15 @@ public final class AnnihilationScarScheduler {
                 }
             }
             if (lastMatch == through) continue;
+            boolean deferredForOfflineJournal = false;
             for (var scar : scars) {
                 if (scar.seq() <= through || !scar.intersectsChunk(cx, cz)) continue;
+                if (scar.runId() > 0L && !com.wanyeyouri.causal.CausalJournal.isRecording()
+                        && isWithinNearJournalRadius(scar, cx, cz)
+                        && com.wanyeyouri.causal.CausalLawEngine.isOwnerOfflineWithActiveSentence(server, scar.ownerUuid(), scar.runId())) {
+                    deferredForOfflineJournal = true;
+                    break;
+                }
                 NirvanaTerrainSculptor.applyHorizonScarToChunk(level, chunk, scar);
                 through = scar.seq() == lastMatch ? maxSeq : scar.seq();
                 chunk.setData(attachment, new ScarChunkState(through));
@@ -143,7 +150,16 @@ public final class AnnihilationScarScheduler {
                     break;
                 }
             }
+            if (deferredForOfflineJournal) {
+                PENDING.add(key);
+            }
         }
+    }
+
+    private static boolean isWithinNearJournalRadius(AnnihilationScar scar, int cx, int cz) {
+        double dx = (cx * 16.0 + 8.0) - scar.ox();
+        double dz = (cz * 16.0 + 8.0) - scar.oz();
+        return dx * dx + dz * dz <= 144.0 * 144.0;
     }
 
     @SubscribeEvent
