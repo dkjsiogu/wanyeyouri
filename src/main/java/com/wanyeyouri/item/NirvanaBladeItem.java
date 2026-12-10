@@ -76,12 +76,15 @@ public class NirvanaBladeItem extends SwordItem {
     /** 服务端三段连斩节奏记录（{comboStep, lastSlashTick}），退出世界自动清理且兼容新存档 gameTime 归零。 */
     private static final Map<UUID, long[]> COMBO_STATE = new ConcurrentHashMap<>();
     private static final int MIRAGE_COOLDOWN = 5;
+    private static final int SCALE_CYCLE_COOLDOWN = 6;
     private static final int MIRAGE_RELEASE_WINDOW = 5;
     private static final double MIN_CLIENT_AIM_DOT = Math.cos(Math.toRadians(35.0));
     private static final Map<UUID, Integer> MIRAGE_COOLDOWN_TICK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> SCALE_COOLDOWN_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> USE_START_TICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SHORT_RELEASE_TICK = new ConcurrentHashMap<>();
     private static final String TAG_NO_TERRAIN = "wanyeyouri_no_terrain";
+    private static final String TAG_POWER_STAGE = "wanyeyouri_power_stage";
 
     public NirvanaBladeItem(Item.Properties properties) {
         super(Tiers.NETHERITE, properties);
@@ -92,6 +95,72 @@ public class NirvanaBladeItem extends SwordItem {
         if (stack == null || stack.isEmpty()) return true;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         return data == null || !data.copyTag().getBoolean(TAG_NO_TERRAIN);
+    }
+
+    /** 查询该剑当前的巨剑解封阶位（0=常态，1=巨刃解封 15格，2=全威力·天日真形 36格）。 */
+    public static int getPowerStage(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return POWER_STAGE_NORMAL;
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null) return POWER_STAGE_NORMAL;
+        return Mth.clamp(data.copyTag().getInt(TAG_POWER_STAGE), POWER_STAGE_NORMAL, POWER_STAGE_TITAN);
+    }
+
+    /** 设置该剑的巨剑解封阶位（写入 ItemStack CustomData，原版自动向全服同步并跨存档保存）。 */
+    public static int setPowerStage(ItemStack stack, int stage) {
+        int clamped = Mth.clamp(stage, POWER_STAGE_NORMAL, POWER_STAGE_TITAN);
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+            if (clamped == POWER_STAGE_NORMAL) {
+                tag.remove(TAG_POWER_STAGE);
+            } else {
+                tag.putInt(TAG_POWER_STAGE, clamped);
+            }
+        });
+        return clamped;
+    }
+
+    /** 循环切换巨剑解封阶位：0(常态) → 1(巨刃解封) → 2(全威力·天日真形) → 0。 */
+    public static int cyclePowerStage(ItemStack stack) {
+        return setPowerStage(stack, (getPowerStage(stack) + 1) % POWER_STAGE_COUNT);
+    }
+
+    /** 服务端统一应用巨剑形态切换并下发震撼音画反馈（支持 B 键与 /wanyeyouri scale 指令）。 */
+    public static int applyPowerStage(ServerPlayer sp, ItemStack blade, int targetStage) {
+        int next = setPowerStage(blade, targetStage);
+        sp.inventoryMenu.broadcastChanges();
+        String msgKey = switch (next) {
+            case POWER_STAGE_GIANT -> "message.wanyeyouri.power_giant";
+            case POWER_STAGE_TITAN -> "message.wanyeyouri.power_titan";
+            default -> "message.wanyeyouri.power_normal";
+        };
+        ChatFormatting color = switch (next) {
+            case POWER_STAGE_GIANT -> ChatFormatting.GOLD;
+            case POWER_STAGE_TITAN -> ChatFormatting.RED;
+            default -> ChatFormatting.GRAY;
+        };
+        sp.displayClientMessage(Component.translatable(msgKey).withStyle(color), true);
+        ServerLevel level = sp.serverLevel();
+        if (next == POWER_STAGE_NORMAL) {
+            level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                    SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.55F, 0.88F);
+        } else {
+            level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                    next == POWER_STAGE_TITAN ? WanYeSounds.SOLAR_OVERCHARGE.get() : WanYeSounds.SOLAR_READY.get(),
+                    SoundSource.PLAYERS, next == POWER_STAGE_TITAN ? 1.25F : 0.92F,
+                    next == POWER_STAGE_TITAN ? 0.78F : 0.94F);
+            level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
+                    sp.getX(), sp.getY() + 1.5, sp.getZ(),
+                    next == POWER_STAGE_TITAN ? 72 : 34,
+                    next == POWER_STAGE_TITAN ? 3.2 : 1.8,
+                    next == POWER_STAGE_TITAN ? 2.6 : 1.5,
+                    next == POWER_STAGE_TITAN ? 3.2 : 1.8,
+                    next == POWER_STAGE_TITAN ? 0.24 : 0.14);
+            WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_POWER_UNLEASH, sp.getId(),
+                    sp.getX(), sp.getY(), sp.getZ(),
+                    0.0, 0.0, 0.0,
+                    (float) next, next == POWER_STAGE_TITAN ? 26.0F : 18.0F));
+        }
+        return next;
     }
 
     /** 切换该剑的地形破坏开关，返回切换后的最新状态（true=破坏地形，false=不破坏地形）。 */
@@ -117,6 +186,7 @@ public class NirvanaBladeItem extends SwordItem {
     public static void clearRuntimeState() {
         COMBO_STATE.clear();
         MIRAGE_COOLDOWN_TICK.clear();
+        SCALE_COOLDOWN_TICK.clear();
         USE_START_TICK.clear();
         SHORT_RELEASE_TICK.clear();
     }
@@ -126,6 +196,7 @@ public class NirvanaBladeItem extends SwordItem {
         UUID id = event.getEntity().getUUID();
         COMBO_STATE.remove(id);
         MIRAGE_COOLDOWN_TICK.remove(id);
+        SCALE_COOLDOWN_TICK.remove(id);
         USE_START_TICK.remove(id);
         SHORT_RELEASE_TICK.remove(id);
     }
@@ -194,10 +265,12 @@ public class NirvanaBladeItem extends SwordItem {
                         true);
                 level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                         WanYeSounds.GREAT_SUN_DOMAIN.get(), SoundSource.PLAYERS, 0.95F, 1.0F);
+                int powerStage = getPowerStage(stack);
+                float sunIntensity = powerStage == POWER_STAGE_TITAN ? 1.65F : (powerStage == POWER_STAGE_GIANT ? 1.30F : 1.0F);
                 WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                         NirvanaEffectPayload.TYPE_GREAT_SUN, sp.getId(),
                         sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0,
-                        duration, 1.0F));
+                        duration, sunIntensity));
                 if (!sp.isCreative()) {
                     sp.getCooldowns().addCooldown(this, 160);
                 }
@@ -282,12 +355,13 @@ public class NirvanaBladeItem extends SwordItem {
         if (TemporalEchoEngine.isPastModeEnabled(id)) return;
 
         boolean terrain = isTerrainDamageEnabled(stack);
+        int powerStage = getPowerStage(stack);
         if (used >= SUPER_CHARGE_TICKS) {
-            fireSuperOverchargeBeam(serverLevel, sp, terrain);
+            fireSuperOverchargeBeam(serverLevel, sp, terrain, powerStage);
             if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 85);
         } else {
             float power = Mth.clamp((float) (used - MIN_BEAM_TICKS) / (FULL_CHARGE_TICKS - MIN_BEAM_TICKS), 0.0F, 1.0F);
-            fireSolarBeam(serverLevel, sp, power, terrain);
+            fireSolarBeam(serverLevel, sp, power, terrain, powerStage);
             if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 45);
         }
     }
@@ -332,6 +406,15 @@ public class NirvanaBladeItem extends SwordItem {
             return;
         }
         ServerLevel level = sp.serverLevel();
+        if (p.actionType() == NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE) {
+            int now = level.getServer().getTickCount();
+            Integer last = SCALE_COOLDOWN_TICK.get(id);
+            if (last != null && now - last < SCALE_CYCLE_COOLDOWN) return;
+            SCALE_COOLDOWN_TICK.put(id, now);
+            int nextStage = (getPowerStage(blade) + 1) % POWER_STAGE_COUNT;
+            applyPowerStage(sp, blade, nextStage);
+            return;
+        }
         if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_TERRAIN) {
             boolean enabled = toggleTerrainDamage(blade);
             if (!enabled) {
@@ -355,10 +438,12 @@ public class NirvanaBladeItem extends SwordItem {
         if (!isUsableDirection(look) || look.dot(serverLook) < MIN_CLIENT_AIM_DOT) look = serverLook;
         if (!isFinite(eye) || !isUsableDirection(look)) return;
         boolean terrain = isTerrainDamageEnabled(blade);
+        int powerStage = getPowerStage(blade);
 
         if (p.actionType() == NirvanaActionPayload.ACTION_LEFT_SLASH) {
             if (FalseWorldEngine.isActive(sp)) return;
-            performHeavyComboSlash(level, sp, eye, look, 1.45F, terrain, p.targetEchoUuid());
+            float slashVisualScale = 1.45F * (float) POWER_COMBAT_MULT[powerStage];
+            performHeavyComboSlash(level, sp, eye, look, slashVisualScale, terrain, powerStage, p.targetEchoUuid());
         } else if (p.actionType() == NirvanaActionPayload.ACTION_MIRAGE_STRIKE) {
             if (FalseWorldEngine.isActive(sp)) return;
             int now = level.getServer().getTickCount();
@@ -367,7 +452,7 @@ public class NirvanaBladeItem extends SwordItem {
             Integer lastCast = MIRAGE_COOLDOWN_TICK.get(id);
             if (lastCast != null && now - lastCast < MIRAGE_COOLDOWN) return;
             MIRAGE_COOLDOWN_TICK.put(id, now);
-            performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain, p.targetEchoUuid());
+            performMirageStrike(level, sp, p.targetEntityId(), eye, look, terrain, powerStage, p.targetEchoUuid());
         }
     }
 
@@ -390,7 +475,7 @@ public class NirvanaBladeItem extends SwordItem {
 
     /** 「万业蜃楼」：G 斩过去模式下仅精准点杀单一锁定的过去残影（绝不误伤现世或炸地形！）；现世/三界模式下破坏一切！ */
     private static void performMirageStrike(ServerLevel level, ServerPlayer player, int hintId,
-                                            Vec3 eye, Vec3 look, boolean terrain, java.util.UUID targetEchoUuid) {
+                                            Vec3 eye, Vec3 look, boolean terrain, int powerStage, java.util.UUID targetEchoUuid) {
         if (TemporalEchoEngine.isPastModeEnabled(player.getUUID())) {
             if (!TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
                 level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -402,13 +487,13 @@ public class NirvanaBladeItem extends SwordItem {
         if (TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
             return;
         }
-        executeMirageInLevel(level, player, hintId, eye, look, terrain);
+        executeMirageInLevel(level, player, hintId, eye, look, terrain, powerStage);
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) ->
-                executeMirageInLevel(other, player, -1, eye.add(offset), look, terrain));
+                executeMirageInLevel(other, player, -1, eye.add(offset), look, terrain, powerStage));
     }
 
     private static void executeMirageInLevel(ServerLevel level, ServerPlayer player, int hintId,
-                                             Vec3 eye, Vec3 look, boolean terrain) {
+                                             Vec3 eye, Vec3 look, boolean terrain, int powerStage) {
         boolean isPrimary = level == player.serverLevel();
         Entity target = null;
         if (hintId >= 0 && isPrimary) {
@@ -450,18 +535,20 @@ public class NirvanaBladeItem extends SwordItem {
         Vec3 riftPos = targetCenter.subtract(thrustDir.scale(5.4)).add(right.scale(1.1)).add(0.0, 0.65, 0.0);
         Vec3 pierceDir = targetCenter.subtract(riftPos).normalize();
         Vec3 exitPos = riftPos.add(pierceDir.scale(MIRAGE_PIERCE_LEN));
+        double scaleMult = POWER_COMBAT_MULT[Mth.clamp(powerStage, 0, POWER_STAGE_TITAN)];
+        double corridorRadius = MIRAGE_CORRIDOR_RADIUS * scaleMult;
         Set<Entity> severed = new HashSet<>();
         if (target != null && NirvanaCausalEngine.executeMirageDecapitation(level, player, target)) severed.add(target);
-        AABB corridor = new AABB(riftPos, exitPos).inflate(MIRAGE_CORRIDOR_RADIUS);
+        AABB corridor = new AABB(riftPos, exitPos).inflate(corridorRadius);
         for (Entity raw : level.getEntities(player, corridor)) {
             Entity root = NirvanaCausalEngine.resolveRoot(raw);
             if (!(root instanceof LivingEntity) || !isMirageTarget(root, player) || severed.contains(root)) continue;
-            if (intersectsBeam(raw.getBoundingBox(), riftPos, pierceDir, MIRAGE_PIERCE_LEN, MIRAGE_CORRIDOR_RADIUS)) {
+            if (intersectsBeam(raw.getBoundingBox(), riftPos, pierceDir, MIRAGE_PIERCE_LEN, corridorRadius)) {
                 NirvanaCausalEngine.executeMirageDecapitation(level, player, root);
                 severed.add(root);
             }
         }
-        if (terrain) NirvanaTerrainSculptor.scheduleMiragePierce(level, riftPos, pierceDir, player.getUUID());
+        if (terrain) NirvanaTerrainSculptor.scheduleMiragePierce(level, riftPos, pierceDir, scaleMult, player.getUUID());
 
         if (isPrimary) {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -476,21 +563,22 @@ public class NirvanaBladeItem extends SwordItem {
         }
     }
 
-    private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain) {
+    private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain, int powerStage) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         if (!isFinite(eye) || !isUsableDirection(look)) return;
-        double length = Mth.lerp(power, SOLAR_BEAM_MIN_LEN, SOLAR_BEAM_MAX_LEN);
-        double radius = Mth.lerp(power, SOLAR_BEAM_MIN_RADIUS, SOLAR_BEAM_MAX_RADIUS);
-        float damage = Mth.lerp(power, SOLAR_BEAM_BASE_DAMAGE, SOLAR_BEAM_MAX_DAMAGE);
+        double scaleMult = POWER_COMBAT_MULT[Mth.clamp(powerStage, 0, POWER_STAGE_TITAN)];
+        double length = Mth.lerp(power, SOLAR_BEAM_MIN_LEN, SOLAR_BEAM_MAX_LEN) * Math.min(1.5, scaleMult);
+        double radius = Mth.lerp(power, SOLAR_BEAM_MIN_RADIUS, SOLAR_BEAM_MAX_RADIUS) * scaleMult;
+        float damage = Mth.lerp(power, SOLAR_BEAM_BASE_DAMAGE, SOLAR_BEAM_MAX_DAMAGE) * (float) scaleMult;
         Vec3 start = eye.add(look.scale(1.55));
         Vec3 end = start.add(look.scale(length));
-        if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power, player.getUUID());
-        sweepBeamDamage(level, player, start, end, look, length, radius, damage, 2.2);
+        if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power, scaleMult, player.getUUID());
+        sweepBeamDamage(level, player, start, end, look, length, radius, damage, 2.2 * scaleMult);
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) -> {
             Vec3 from = start.add(offset), to = end.add(offset);
-            if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(other, from, to, power, player.getUUID());
-            sweepBeamDamage(other, player, from, to, look, length, radius, damage, 2.2);
+            if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(other, from, to, power, scaleMult, player.getUUID());
+            sweepBeamDamage(other, player, from, to, look, length, radius, damage, 2.2 * scaleMult);
         });
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -500,14 +588,16 @@ public class NirvanaBladeItem extends SwordItem {
                 NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
-                Mth.lerp(power, 0.75F, 1.45F), 28.0F));
+                Mth.lerp(power, 0.75F, 1.45F) * (float) Math.min(1.6, scaleMult), 28.0F));
     }
 
-    /** 超级大蓄「涤空」：按服务器视距直扫至天际（开启地形破坏时一眼望去彻底无物；关闭时仅歼灭实体保留地形）。 */
-    private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player, boolean terrain) {
+    /** 超级大蓄「涤空 · 无穷尽」：按服务器视距并持久化延伸至世界边界；全威力巨剑形态下张口再扩张至 2.1×！ */
+    private void fireSuperOverchargeBeam(ServerLevel level, ServerPlayer player, boolean terrain, int powerStage) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         if (!isFinite(eye) || !isUsableDirection(look)) return;
+        int stage = Mth.clamp(powerStage, 0, POWER_STAGE_TITAN);
+        double scarWidthMult = POWER_SCAR_WIDTH_MULT[stage];
         var origins = new LinkedHashMap<>(TriRealmEngine.getMirroredOrigins(player));
         origins.put(level, player.position());
         // Preflight all dimensions on the server thread so a full mirror cannot leave a partial cast.
@@ -528,7 +618,7 @@ public class NirvanaBladeItem extends SwordItem {
         for (var entry : origins.entrySet()) {
             ServerLevel realm = entry.getKey();
             Vec3 feet = entry.getValue();
-            var scar = AnnihilationScar.create(realm, cast, player.getUUID(), run, feet, look);
+            var scar = AnnihilationScar.create(realm, cast, player.getUUID(), run, feet, look, scarWidthMult);
             if (createScars) AnnihilationScarScheduler.registerScarAndQueueLoaded(realm, scar, feet);
             wipeHorizonEntities(realm, player, scar, bound);
         }
@@ -538,11 +628,12 @@ public class NirvanaBladeItem extends SwordItem {
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 WanYeSounds.SOLAR_OVERCHARGE.get(), SoundSource.PLAYERS, 1.45F, 0.92F);
 
+        float beamPower = stage == POWER_STAGE_TITAN ? 4.8F : (stage == POWER_STAGE_GIANT ? 4.1F : 3.5F);
         WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
-                3.5F, 56.0F));
+                beamPower, 56.0F));
     }
 
     private static void wipeHorizonEntities(ServerLevel level, ServerPlayer caster, AnnihilationScar scar, double bound) {
@@ -600,11 +691,14 @@ public class NirvanaBladeItem extends SwordItem {
             return false;
         }
         if (attacker instanceof ServerPlayer sp && attacker.level() instanceof ServerLevel sLevel) {
-            NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 32.0F);
+            int powerStage = getPowerStage(stack);
+            float mult = (float) POWER_COMBAT_MULT[powerStage];
+            NirvanaCausalEngine.dealCausalStrike(sLevel, sp, target, 32.0F * mult);
             sLevel.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
                     target.getX(), target.getY() + target.getBbHeight() * 0.55, target.getZ(),
                     10, 0.35, 0.40, 0.35, 0.12);
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.50F, isTerrainDamageEnabled(stack), null);
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(),
+                    1.50F * mult, isTerrainDamageEnabled(stack), powerStage, null);
         }
         return super.hurtEnemy(stack, target, attacker);
     }
@@ -616,7 +710,10 @@ public class NirvanaBladeItem extends SwordItem {
                 // 斩过去或假世隔绝模式禁止触发现世 72 格大片横扫与劈山！
                 return false;
             }
-            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(), 1.45F, isTerrainDamageEnabled(stack), null);
+            int powerStage = getPowerStage(stack);
+            float mult = (float) POWER_COMBAT_MULT[powerStage];
+            performHeavyComboSlash(sLevel, sp, sp.getEyePosition(), sp.getLookAngle().normalize(),
+                    1.45F * mult, isTerrainDamageEnabled(stack), powerStage, null);
         }
         return false;
     }
@@ -629,7 +726,7 @@ public class NirvanaBladeItem extends SwordItem {
      * </ul>
      */
     private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look,
-                                               float scale, boolean terrain, java.util.UUID targetEchoUuid) {
+                                               float scale, boolean terrain, int powerStage, java.util.UUID targetEchoUuid) {
         if (!isFinite(eye) || !isUsableDirection(look)) return;
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
@@ -657,15 +754,15 @@ public class NirvanaBladeItem extends SwordItem {
             default -> -26.0F;
         };
 
-        // The terrain toggle follows the cast into every mirrored realm.
+        // The terrain toggle & power stage follow the cast into every mirrored realm.
         Vec3 slashOrigin = eye.add(0, -0.18, 0);
-        executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain);
+        executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain, powerStage);
         TriRealmEngine.forEachMirroredRealm(sp, (other, offset) ->
-                executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, terrain));
+                executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, terrain, powerStage));
 
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.82F,
-                combo == 2 ? 0.86F : (combo == 1 ? 1.05F : 0.96F));
+                WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, powerStage == POWER_STAGE_TITAN ? 1.15F : 0.82F,
+                (combo == 2 ? 0.86F : (combo == 1 ? 1.05F : 0.96F)) - powerStage * 0.08F);
 
         WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_SLASH, sp.getId(),
@@ -675,11 +772,12 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     private static void executeSlashInLevel(ServerLevel level, ServerPlayer sp, Vec3 slashOrigin,
-                                            Vec3 look, int combo, float tilt, boolean terrain) {
-        double length = SLASH_DIST[combo];
+                                            Vec3 look, int combo, float tilt, boolean terrain, int powerStage) {
+        double scaleMult = POWER_COMBAT_MULT[Mth.clamp(powerStage, 0, POWER_STAGE_TITAN)];
+        double length = SLASH_DIST[combo] * (powerStage == POWER_STAGE_TITAN ? 1.35 : (powerStage == POWER_STAGE_GIANT ? 1.18 : 1.0));
         Vec3 end = slashOrigin.add(look.scale(length));
-        sweepBeamDamage(level, sp, slashOrigin, end, look, length, 12.0, SLASH_DAMAGE[combo], 3.5 + combo);
-        if (terrain) NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt, length, sp.getUUID());
+        sweepBeamDamage(level, sp, slashOrigin, end, look, length, 12.0 * scaleMult, SLASH_DAMAGE[combo] * (float) scaleMult, (3.5 + combo) * scaleMult);
+        if (terrain) NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt, length, scaleMult, sp.getUUID());
     }
 
     private static Entity findFallbackRayTarget(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
@@ -727,6 +825,15 @@ public class NirvanaBladeItem extends SwordItem {
                         ? "item.wanyeyouri.wan_ye_you_ri.terrain_on"
                         : "item.wanyeyouri.wan_ye_you_ri.terrain_off")
                 .withStyle(terrain ? ChatFormatting.GOLD : ChatFormatting.DARK_GRAY));
+        int stage = getPowerStage(stack);
+        String powerKey = switch (stage) {
+            case POWER_STAGE_GIANT -> "item.wanyeyouri.wan_ye_you_ri.power_giant";
+            case POWER_STAGE_TITAN -> "item.wanyeyouri.wan_ye_you_ri.power_titan";
+            default -> "item.wanyeyouri.wan_ye_you_ri.power_normal";
+        };
+        tooltip.add(Component.translatable(powerKey)
+                .withStyle(stage == POWER_STAGE_TITAN ? ChatFormatting.RED
+                        : (stage == POWER_STAGE_GIANT ? ChatFormatting.GOLD : ChatFormatting.GRAY)));
     }
 
     @Override

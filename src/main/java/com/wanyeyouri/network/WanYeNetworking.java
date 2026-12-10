@@ -109,7 +109,8 @@ public final class WanYeNetworking {
         ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer sp) {
                 byte type = payload.actionType();
-                if (type >= NirvanaActionPayload.ACTION_LEFT_SLASH && type <= NirvanaActionPayload.ACTION_TRIREALM_LEAP) {
+                if ((type >= NirvanaActionPayload.ACTION_LEFT_SLASH && type <= NirvanaActionPayload.ACTION_TRIREALM_LEAP)
+                        || type == NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE) {
                     NirvanaBladeItem.handleActionPacket(sp, payload);
                 } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH && type <= NirvanaActionPayload.ACTION_POMI_RETREAT) {
                     FalseWorldEngine.handleActionPacket(sp, payload);

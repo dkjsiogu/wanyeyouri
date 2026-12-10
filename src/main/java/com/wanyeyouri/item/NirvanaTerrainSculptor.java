@@ -108,7 +108,12 @@ public final class NirvanaTerrainSculptor {
     }
 
     static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tilt, double length, UUID owner) {
-        scheduleRift(level, owner, origin, look, tilt, 2.2, length, 8.5, 22.0, 5.5, 10.5);
+        carveSlashTrench(level, origin, look, tilt, length, 1.0, owner);
+    }
+
+    static void carveSlashTrench(ServerLevel level, Vec3 origin, Vec3 look, float tilt, double length, double scaleMult, UUID owner) {
+        double m = Mth.clamp(scaleMult, 1.0, 2.2);
+        scheduleRift(level, owner, origin, look, tilt, 2.2, length, 8.5 * m, 22.0 * m, 5.5 * m, 10.5 * m);
     }
 
     public static void carveMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 impactPos, Vec3 dir) {
@@ -116,12 +121,17 @@ public final class NirvanaTerrainSculptor {
     }
 
     public static void carveMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 impactPos, Vec3 dir, boolean destroyAll) {
-        scheduleMiragePierce(level, riftPos, dir, null);
+        scheduleMiragePierce(level, riftPos, dir, 1.0, null);
     }
 
     static void scheduleMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 dir, UUID owner) {
-        scheduleRift(level, owner, riftPos, dir, 0, 0, MIRAGE_PIERCE_LEN, 4.5, MIRAGE_CORRIDOR_RADIUS,
-                4.5, MIRAGE_CORRIDOR_RADIUS);
+        scheduleMiragePierce(level, riftPos, dir, 1.0, owner);
+    }
+
+    static void scheduleMiragePierce(ServerLevel level, Vec3 riftPos, Vec3 dir, double scaleMult, UUID owner) {
+        double m = Mth.clamp(scaleMult, 1.0, 2.0);
+        scheduleRift(level, owner, riftPos, dir, 0, 0, MIRAGE_PIERCE_LEN, 4.5 * m, MIRAGE_CORRIDOR_RADIUS * m,
+                4.5 * m, MIRAGE_CORRIDOR_RADIUS * m);
     }
 
     public static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power) {
@@ -129,13 +139,18 @@ public final class NirvanaTerrainSculptor {
     }
 
     public static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power, boolean destroyAll) {
-        carveSolarCanyon(level, start, end, power, null);
+        carveSolarCanyon(level, start, end, power, 1.0, null);
     }
 
     static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power, UUID owner) {
+        carveSolarCanyon(level, start, end, power, 1.0, owner);
+    }
+
+    static void carveSolarCanyon(ServerLevel level, Vec3 start, Vec3 end, float power, double scaleMult, UUID owner) {
         Vec3 delta = end.subtract(start);
-        double radius = Mth.lerp(Mth.clamp(power, 0, 1), SOLAR_BEAM_MIN_RADIUS, SOLAR_BEAM_MAX_RADIUS);
-        scheduleRift(level, owner, start, delta, 0, 0, Math.min(SOLAR_BEAM_MAX_LEN, delta.length()),
+        double m = Mth.clamp(scaleMult, 1.0, 2.0);
+        double radius = Mth.lerp(Mth.clamp(power, 0, 1), SOLAR_BEAM_MIN_RADIUS, SOLAR_BEAM_MAX_RADIUS) * m;
+        scheduleRift(level, owner, start, delta, 0, 0, Math.min(SOLAR_BEAM_MAX_LEN * m, delta.length()),
                 radius, radius, radius, radius);
     }
 

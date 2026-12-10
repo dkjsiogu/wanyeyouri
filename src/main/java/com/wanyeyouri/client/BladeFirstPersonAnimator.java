@@ -130,13 +130,27 @@ public final class BladeFirstPersonAnimator {
         }
 
         // 3. 加大加长后的终极巨刃构图（scale=[0.42,0.50,0.42]）：握把稳锚底缘之外，
-        // 焦黑护手→修长炽红木干→庞大纯白枝笼与万业【日】向前纵深延伸，真正有 5 米神兵的压迫比例！
-        float tx = 0.66F * s;
-        float ty = -0.88F;
-        float tz = -1.10F;
-        float rx = -34.0F;        // 向前倾探 34°，展现修长巨刃纵深透视！
-        float ry = -26.0F * s;    // 3/4 转向镜头，立体枝笼与清晰【日】轮并存
-        float rz = 18.0F * s;     // 刀尖优雅向中上延伸，绝不遮挡准心
+        // 巨剑/全威力形态下按当前渲染手部独立读取平滑阶位并向前下方宏伟推远，让 36 格擎天巨剑斜刺苍穹的同时保持准心绝对通透！
+        net.minecraft.world.InteractionHand renderHand = (arm == player.getMainArm())
+                ? net.minecraft.world.InteractionHand.MAIN_HAND
+                : net.minecraft.world.InteractionHand.OFF_HAND;
+        float visStage = BladeScaleController.localHandVisualStage(renderHand, partialTick);
+        float p1 = Mth.clamp(visStage, 0.0F, 1.0F);
+        float p2 = Mth.clamp(visStage - 1.0F, 0.0F, 1.4F);
+
+        float tx = (0.66F + 0.28F * p1 + 0.38F * p2) * s;
+        float ty = -0.88F - 0.34F * p1 - 0.46F * p2;
+        float tz = -1.10F - 0.58F * p1 - 0.84F * p2;
+        float rx = -34.0F - 4.0F * p1 - 5.0F * p2;        // 全威力时更猛烈地向前探向天际！
+        float ry = (-26.0F + 3.0F * p1 + 4.0F * p2) * s;  // 3/4 转向镜头，立体枝笼与清晰【日】轮并存
+        float rz = (18.0F + 2.5F * p1 + 3.0F * p2) * s;   // 刀尖优雅向中上延伸，绝不遮挡准心
+
+        // 全威力巨剑自带沉重炽热嗡鸣微震
+        if (visStage > 0.2F) {
+            float hum = Mth.clamp((visStage - 0.2F) / 1.8F, 0.0F, 1.0F);
+            tx += 0.0045F * hum * Mth.sin(time * 2.1F) * s;
+            ty += 0.0035F * hum * Mth.cos(time * 2.4F);
+        }
 
         // 切刀取出缓入（从下方沉稳提起）
         float equipDrop = equipProcess * equipProcess;

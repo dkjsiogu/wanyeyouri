@@ -296,6 +296,7 @@ public final class NirvanaTargeter {
 
         if (!holding) {
             while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {}
+            while (WanYeClient.CYCLE_POWER_SCALE_KEY.consumeClick()) {}
             while (WanYeClient.TOGGLE_PAST_KEY.consumeClick()) {
                 if (TemporalEchoRenderer.isPastModeEnabled()) {
                     sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_PAST_MODE);
@@ -322,7 +323,7 @@ public final class NirvanaTargeter {
             return;
         }
 
-        // 三个干脆直觉快捷键：V（地形开关）/ G（斩过去视界）/ N（三界同观）
+        // 干脆直觉快捷键：V（地形开关）/ G（斩过去视界）/ N（三界同观）/ B（3 阶全威力巨剑形态）
         while (WanYeClient.TOGGLE_TERRAIN_KEY.consumeClick()) {
             sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TERRAIN);
         }
@@ -331,6 +332,9 @@ public final class NirvanaTargeter {
         }
         while (WanYeClient.TOGGLE_TRIREALM_KEY.consumeClick()) {
             sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
+        }
+        while (WanYeClient.CYCLE_POWER_SCALE_KEY.consumeClick()) {
+            sendSimpleAction(player, NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE);
         }
         updateLocks(player);
     }

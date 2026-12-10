@@ -11,6 +11,8 @@ import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.falseworld.FalseWorldSavedData;
 import com.wanyeyouri.item.AnnihilationScarScheduler;
 import com.wanyeyouri.item.InfiniteAnnihilationSavedData;
+import com.wanyeyouri.item.NirvanaBladeItem;
+import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -57,6 +59,20 @@ public final class WanYeCommands {
                             ctx.getSource().sendSuccess(() -> Component.translatable("message.wanyeyouri.scars_cleared", count), true);
                             return count;
                         })))
+                .then(Commands.literal("scale")
+                        .then(Commands.argument("stage", IntegerArgumentType.integer(0, 2))
+                                .executes(ctx -> {
+                                    ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                                    var blade = sp.getMainHandItem().is(WanYeItems.blade())
+                                            ? sp.getMainHandItem()
+                                            : (sp.getOffhandItem().is(WanYeItems.blade()) ? sp.getOffhandItem() : net.minecraft.world.item.ItemStack.EMPTY);
+                                    if (blade.isEmpty()) {
+                                        ctx.getSource().sendFailure(Component.literal("请先手持「万业有日涅槃无枝」。"));
+                                        return 0;
+                                    }
+                                    int next = NirvanaBladeItem.applyPowerStage(sp, blade, IntegerArgumentType.getInteger(ctx, "stage"));
+                                    return next + 1;
+                                })))
                 .then(Commands.literal("causal")
                         .then(Commands.literal("status").executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();

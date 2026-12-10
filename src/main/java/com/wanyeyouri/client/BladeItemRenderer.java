@@ -102,23 +102,38 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
             }
         }
 
+        float visStage = BladeScaleController.visualStageFor(stack, context, partial);
+
         // ItemRenderer 在调用 BEWLR 前 translate(-0.5,-0.5,-0.5)；把模型原点 (0,0,0) 移回方块中心 (0.5,0.5,0.5)
         // 并针对不同展示情境做精致定位，确保手握 y=0 精准落在手掌中、展示框居正中、掉落物自然立浮！
         if (context == ItemDisplayContext.FIXED) {
             pose.translate(0.5F, 0.08F, 0.50F);
             pose.scale(0.52F, 0.52F, 0.52F);
         } else if (context == ItemDisplayContext.GROUND) {
-            pose.translate(0.5F, 0.35F, 0.5F);
-            pose.scale(0.85F, 0.85F, 0.85F);
+            float gScale = 0.85F * (1.0F + 0.35F * visStage);
+            pose.translate(0.5F, 0.35F + 0.14F * visStage, 0.5F);
+            pose.scale(gScale, gScale, gScale);
         } else if (context.firstPerson()) {
-            // 第一人称精确定位与三段挥砍/蓄力身法已由 BladeFirstPersonAnimator 全权接管，这里仅还原模型中心
+            // 第一人称精确定位与三段挥砍/蓄力身法已由 BladeFirstPersonAnimator 全权接管，这里叠加透视协调的巨剑放大！
             pose.translate(0.5F, 0.5F, 0.5F);
+            if (visStage > 0.001F) {
+                float fpXZ = BladeScaleController.firstPersonScaleXZ(visStage);
+                float fpY = BladeScaleController.firstPersonScaleY(visStage);
+                pose.scale(fpXZ, fpY, fpXZ);
+            }
         } else {
             // THIRD_PERSON_RIGHT_HAND / LEFT_HAND / HEAD / NONE
             pose.translate(0.5F, 0.5F, 0.5F);
             if (charge > 0.0F && thirdPersonHand) {
-                float shake = 0.014F * charge * Mth.sin(time * 2.5F);
+                float shake = 0.014F * charge * (1.0F + 0.35F * visStage) * Mth.sin(time * 2.5F);
                 pose.translate(shake, 0.06F * charge, -0.05F * charge);
+            }
+            if (visStage > 0.001F && thirdPersonHand) {
+                float sx = BladeScaleController.worldScaleXZ(visStage);
+                float sy = BladeScaleController.worldScaleY(visStage);
+                // 将缩放支点锚定在握柄下段（-0.22 格），使手掌牢牢握在焦木握柄上，同时 36 格巨剑直冲云霄且柄尾不深扎地面！
+                pose.translate(0.0F, -0.22F * (1.0F - sy), 0.0F);
+                pose.scale(sx, sy, sx);
             }
         }
 
@@ -126,7 +141,7 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
             probeInstance(context, pose);
         }
 
-        NirvanaBladeMesh.render(pose, buffer, time, charge);
+        NirvanaBladeMesh.render(pose, buffer, time, charge, visStage * 0.5F);
         if (ART_DIAG) {
             INSTANCE_SUBMIT.put(context, new float[]{4.0F, 1.0F, 1.0F});
         }

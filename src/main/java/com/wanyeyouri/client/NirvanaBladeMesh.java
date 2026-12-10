@@ -52,10 +52,16 @@ public final class NirvanaBladeMesh {
 
     /** 渲染整把「万业有日涅槃无枝」（ticks 为连续时间，charge ∈ [0, 1] 为蓄力强度）。 */
     public static void render(PoseStack pose, MultiBufferSource buffer, float ticks, float charge) {
+        render(pose, buffer, ticks, charge, 0.0F);
+    }
+
+    /** 渲染整把「万业有日涅槃无枝」（powerBoost ∈ [0, 1.2] 为全威力巨剑解封带来的日炎沸腾增幅）。 */
+    public static void render(PoseStack pose, MultiBufferSource buffer, float ticks, float charge, float powerBoost) {
         pose.pushPose();
         try {
             pose.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
-            renderLayers(pose.last().pose(), buffer, ticks, charge);
+            float boostedCharge = Mth.clamp(charge + powerBoost * 0.72F, 0.0F, 1.38F);
+            renderLayers(pose.last().pose(), buffer, ticks * (1.0F + 0.18F * powerBoost), boostedCharge);
         } finally {
             pose.popPose();
         }

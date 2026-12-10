@@ -4,7 +4,8 @@
   "package": "com.wanyeyouri.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "HumanoidModelMixin"
+    "HumanoidModelMixin",
+    "TitanBladeCullingMixin"
   ],
   "injectors": {
     "defaultRequire": 1

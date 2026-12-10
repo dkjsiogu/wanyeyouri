@@ -79,6 +79,13 @@ public final class WanYeClient {
             GLFW.GLFW_KEY_J,
             "key.categories.wanyeyouri");
 
+    /** 切换「万业有日」3 阶全威力巨剑形态热键（默认 B：常态 → 15 格巨刃 → 36 格通天巨剑）。 */
+    public static final KeyMapping CYCLE_POWER_SCALE_KEY = new KeyMapping(
+            "key.wanyeyouri.cycle_power_scale",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_B,
+            "key.categories.wanyeyouri");
+
     private WanYeClient() {
     }
 
@@ -90,6 +97,7 @@ public final class WanYeClient {
         event.register(TRIREALM_CURSOR_KEY);
         event.register(TOGGLE_FALSE_WORLD_KEY);
         event.register(PREFETCH_EXTRACT_KEY);
+        event.register(CYCLE_POWER_SCALE_KEY);
     }
 
     @SubscribeEvent
@@ -207,6 +215,7 @@ public final class WanYeClient {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         BladeItemRenderer.clearAllErrors();
+        BladeScaleController.resetState();
         PrefetchBodyRenderer.clearAll();
         PoMiFirstPersonAnimator.resetState();
     }

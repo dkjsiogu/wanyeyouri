@@ -14,13 +14,18 @@ public record AnnihilationScar(long seq, UUID castId, UUID ownerUuid, long runId
                                double baseHalfW, double fanSlope, double vertRadius, int yCutMin, int yCutMax,
                                long edgeSeed, boolean active) {
     public static AnnihilationScar create(ServerLevel level, UUID cast, UUID owner, long run, Vec3 feet, Vec3 direction) {
+        return create(level, cast, owner, run, feet, direction, 1.0);
+    }
+
+    public static AnnihilationScar create(ServerLevel level, UUID cast, UUID owner, long run, Vec3 feet, Vec3 direction, double widthMult) {
         Vec3 look = direction.normalize();
         boolean vertical = Math.abs(look.y) >= 0.78;
         double length = Math.hypot(look.x, look.z);
         double fx = vertical ? 0 : look.x / length;
         double fz = vertical ? 1 : look.z / length;
+        double mult = Math.max(1.0, Math.min(2.5, widthMult));
         return new AnnihilationScar(0, cast, owner, run, feet.x, feet.z, fx, fz, -fz, fx, vertical,
-                HORIZON_START_DIST, HORIZON_BASE_HALF_W, HORIZON_FAN_SLOPE, HORIZON_VERTICAL_RADIUS,
+                HORIZON_START_DIST, HORIZON_BASE_HALF_W * mult, HORIZON_FAN_SLOPE, HORIZON_VERTICAL_RADIUS * mult,
                 NirvanaTerrainSculptor.horizonMinY(level, feet, look), NirvanaTerrainSculptor.horizonMaxY(level, feet, look),
                 cast.getLeastSignificantBits(), true);
     }

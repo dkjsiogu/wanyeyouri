@@ -45,6 +45,7 @@ public final class BladeModeHudRenderer {
         boolean pastOn = TemporalEchoRenderer.isPastModeEnabled();
         boolean terrainOn = NirvanaBladeItem.isTerrainDamageEnabled(held);
         boolean triOn = TriRealmViewportRenderer.isActive();
+        int powerStage = NirvanaBladeItem.getPowerStage(held);
 
         GuiGraphics gg = event.getGuiGraphics();
         int w = gg.guiWidth();
@@ -53,7 +54,8 @@ public final class BladeModeHudRenderer {
         Component title = Component.translatable(pastOn ? "hud.wanyeyouri.badge_past" : "hud.wanyeyouri.badge_present");
         Component sub = Component.translatable("hud.wanyeyouri.badge_status",
                 Component.translatable(terrainOn ? "hud.wanyeyouri.state_on" : "hud.wanyeyouri.state_off"),
-                Component.translatable(triOn ? "hud.wanyeyouri.state_on" : "hud.wanyeyouri.state_off"));
+                Component.translatable(triOn ? "hud.wanyeyouri.state_on" : "hud.wanyeyouri.state_off"),
+                Component.translatable("hud.wanyeyouri.power_" + powerStage));
 
         int boxW = Math.max(mc.font.width(title), mc.font.width(sub)) + 16;
         int x1 = w - 10;
@@ -61,14 +63,14 @@ public final class BladeModeHudRenderer {
         int y1 = h - 10;
         int y0 = y1 - 26;
 
-        // 统一炽红×熔金×漆黑水墨视觉语言（斩过去=炽绯红，现世=熔金橙！）
-        int accent = pastOn ? 0xEEE03028 : 0xEEFF9A34;
+        // 统一炽红×熔金×漆黑水墨视觉语言（全威力真形/斩过去=炽烈血红，巨刃/现世=熔金橙！）
+        int accent = (pastOn || powerStage >= 2) ? 0xFFF03424 : 0xEEFF9A34;
         gg.fill(x0, y0, x1, y1, 0xA60A0407);
         gg.fill(x0, y0, x0 + 2, y1, accent);
         gg.fill(x0, y1 - 1, x1, y1, (accent & 0x00FFFFFF) | 0x88000000);
 
-        gg.drawString(mc.font, title, x0 + 8, y0 + 4, pastOn ? 0xFFFF7A5C : 0xFFFFBE58, true);
-        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, 0xCCBEB4A8, false);
+        gg.drawString(mc.font, title, x0 + 8, y0 + 4, (pastOn || powerStage >= 2) ? 0xFFFF6E4E : 0xFFFFBE58, true);
+        gg.drawString(mc.font, sub, x0 + 8, y0 + 15, powerStage >= 2 ? 0xEEFFCA7A : 0xCCBEB4A8, false);
     }
 
     private static void renderPoMiBadge(GuiGraphics gg, Minecraft mc) {

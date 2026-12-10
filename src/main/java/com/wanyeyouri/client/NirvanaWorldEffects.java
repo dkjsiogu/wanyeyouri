@@ -102,10 +102,25 @@ public final class NirvanaWorldEffects {
     private static final class DomainVfx {
         int remainingTicks;
         final int totalTicks;
+        final float powerBoost;
 
-        DomainVfx(int duration) {
+        DomainVfx(int duration, float powerBoost) {
             this.remainingTicks = duration;
             this.totalTicks = Math.max(20, duration);
+            this.powerBoost = Math.max(1.0F, powerBoost);
+        }
+    }
+
+    private static final class PowerUnleashVfx {
+        final Vec3 origin;
+        final float stage;
+        int age;
+        final int maxAge;
+
+        PowerUnleashVfx(Vec3 origin, float stage, int maxAge) {
+            this.origin = origin;
+            this.stage = stage;
+            this.maxAge = Math.max(14, maxAge);
         }
     }
 
@@ -142,6 +157,7 @@ public final class NirvanaWorldEffects {
     private static final Map<Integer, DomainVfx> DOMAINS = new ConcurrentHashMap<>();
     private static final List<CausalLightningVfx> CAUSAL_BOLTS = new ArrayList<>();
     private static final List<TemporalSnapVfx> TEMPORAL_SNAPS = new ArrayList<>();
+    private static final List<PowerUnleashVfx> UNLEASHES = new ArrayList<>();
     /** 开启「三界同观」的玩家实体 ID 集合：周身渲染橙黑水墨「万业蜃楼」风格破障立场！ */
     private static final Map<Integer, Boolean> TRIREALM_PLAYERS = new ConcurrentHashMap<>();
     private static ClientLevel lastLevel;
@@ -179,11 +195,23 @@ public final class NirvanaWorldEffects {
                 }
             }
             case NirvanaEffectPayload.TYPE_GREAT_SUN -> {
-                DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1()));
+                DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1(), Math.max(1.0F, p.param2())));
                 PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, now, 16.0F);
                 if (localPlayer) {
                     NirvanaCameraShake.trigger(0.62F, 16);
                     ApocalypseOverlayRenderer.triggerImpact(0.58F, 16, false);
+                }
+            }
+            case NirvanaEffectPayload.TYPE_POWER_UNLEASH -> {
+                boolean titan = p.param1() >= 1.5F;
+                if (UNLEASHES.size() >= 16) UNLEASHES.removeFirst();
+                UNLEASHES.add(new PowerUnleashVfx(new Vec3(p.sx(), p.sy(), p.sz()), p.param1(), (int) p.param2()));
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, now, titan ? 15.0F : 10.0F);
+                if (localPlayer) {
+                    NirvanaCameraShake.trigger(titan ? 0.92F : 0.48F, titan ? 22 : 12);
+                    ApocalypseOverlayRenderer.triggerImpact(titan ? 0.85F : 0.42F, titan ? 20 : 12, titan);
+                } else if (mc.player != null && mc.player.distanceToSqr(p.sx(), p.sy(), p.sz()) < 128.0 * 128.0) {
+                    NirvanaCameraShake.trigger(titan ? 0.55F : 0.25F, titan ? 16 : 9);
                 }
             }
             case NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION -> {
@@ -245,6 +273,7 @@ public final class NirvanaWorldEffects {
         DOMAINS.clear();
         CAUSAL_BOLTS.clear();
         TEMPORAL_SNAPS.clear();
+        UNLEASHES.clear();
         TRIREALM_PLAYERS.clear();
         CausalOverlayRenderer.clearAll();
         NirvanaCameraShake.clearAll();
@@ -274,6 +303,7 @@ public final class NirvanaWorldEffects {
         MIRAGES.removeIf(ms -> ++ms.age > ms.maxAge);
         CAUSAL_BOLTS.removeIf(cb -> ++cb.age > cb.maxAge);
         TEMPORAL_SNAPS.removeIf(ts -> ++ts.age > ts.maxAge);
+        UNLEASHES.removeIf(u -> ++u.age > u.maxAge);
         Iterator<Map.Entry<Integer, DomainVfx>> it = DOMAINS.entrySet().iterator();
         while (it.hasNext()) {
             DomainVfx d = it.next().getValue();
@@ -317,7 +347,7 @@ public final class NirvanaWorldEffects {
                 float elapsed = dom.totalTicks - dom.remainingTicks + partial;
                 float fadeIn = Mth.clamp(elapsed / 8.0F, 0.0F, 1.0F);
                 float fadeOut = Mth.clamp((dom.remainingTicks - partial) / 14.0F, 0.0F, 1.0F);
-                domainScale = Math.min(fadeIn, fadeOut);
+                domainScale = Math.min(fadeIn, fadeOut) * dom.powerBoost;
             }
             float chargeScale = 0.0F;
             float superBoost = 0.0F;
@@ -372,6 +402,12 @@ public final class NirvanaWorldEffects {
         // 8. 「因果律之罚」悄无声息漫天惨白青蓝分形雷瀑（致敬参考图1~图2！）
         for (CausalLightningVfx bolt : CAUSAL_BOLTS) {
             renderCausalLightning(pose, buffer, camPos, bolt, partial, time);
+            drewAny = true;
+        }
+
+        // 9. 「全威力巨剑解封」冲天金红日炎爆散震波环
+        for (PowerUnleashVfx u : UNLEASHES) {
+            renderPowerUnleash(pose, buffer, camPos, u, partial, time);
             drewAny = true;
         }
 
@@ -733,7 +769,8 @@ public final class NirvanaWorldEffects {
         float reach = Mth.clamp(life / (horizonBeam ? 0.10F : (superBeam ? 0.13F : 0.15F)), 0.18F, 1.0F);
         float env = life < 0.16F ? (life / 0.16F) : (1.0F - (life - 0.16F) / 0.84F);
         env = Mth.clamp(env, 0.0F, 1.0F);
-        float widthMul = (horizonBeam ? 5.25F : (superBeam ? 3.10F : (1.42F + 0.90F * beam.power))) * (0.42F + 0.86F * Mth.sqrt(env));
+        float titanBoost = horizonBeam ? Mth.clamp(beam.power / 3.5F, 1.0F, 1.45F) : 1.0F;
+        float widthMul = (horizonBeam ? (5.25F * titanBoost) : (superBeam ? 3.10F : (1.42F + 0.90F * beam.power))) * (0.42F + 0.86F * Mth.sqrt(env));
 
         Vec3 delta = beam.end.subtract(beam.start);
         double rawLen = delta.length();
@@ -1531,6 +1568,89 @@ public final class NirvanaWorldEffects {
                 center.add(rx).add(uy), 1, 0,
                 center.subtract(rx).add(uy), 0, 0,
                 cr, cg, cb, a);
+    }
+
+    // =========================================================================
+    // 9. 「巨刃解封 / 全威力·天日真形」冲天金红激波环与立柱日炎爆发
+    // =========================================================================
+    private static void renderPowerUnleash(PoseStack pose, MultiBufferSource buffer, Vec3 camPos,
+                                           PowerUnleashVfx u, float partial, float time) {
+        float life = (u.age + partial) / (float) u.maxAge;
+        if (life >= 1.0F) return;
+        boolean titan = u.stage >= 1.5F;
+        float env = life < 0.14F ? (life / 0.14F) : (1.0F - (life - 0.14F) / 0.86F);
+        env = Mth.clamp(env, 0.0F, 1.0F);
+        float spread = easeOutQuart(life);
+
+        pose.pushPose();
+        pose.translate(u.origin.x - camPos.x, u.origin.y + 0.15 - camPos.y, u.origin.z - camPos.z);
+        Matrix4f m = pose.last().pose();
+
+        // 地面三重同心解封冲击波：先完整提交半透明外墨环，再提交加性炽红熔金内环（严禁交叉写两个 BufferSource 导致 Not building! 崩溃）
+        float maxR = titan ? 36.0F : 16.0F;
+        int ringCount = titan ? 3 : 2;
+        VertexConsumer darkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("power_unleash_ink", TEX_TEMPORAL_RING));
+        for (int ring = 0; ring < ringCount; ring++) {
+            float rl = Mth.clamp((life - ring * 0.09F) / 0.86F, 0.0F, 1.0F);
+            if (rl <= 0.0F || rl >= 1.0F) continue;
+            float r = Mth.lerp(easeOutCubic(rl), 2.5F, maxR * (1.0F - ring * 0.16F));
+            float a = (1.0F - rl) * (1.0F - rl);
+            float yOff = 0.08F + ring * 0.45F + rl * (titan ? 2.4F : 1.0F);
+            emitQuadVec(darkVc, m,
+                    new Vec3(-r * 1.08, yOff - 0.04, -r * 1.08), 0, 0,
+                    new Vec3(r * 1.08, yOff - 0.04, -r * 1.08), 1, 0,
+                    new Vec3(r * 1.08, yOff - 0.04, r * 1.08), 1, 1,
+                    new Vec3(-r * 1.08, yOff - 0.04, r * 1.08), 0, 1,
+                    14, 4, 8, (int) (185 * a));
+        }
+        VertexConsumer addVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("power_unleash_fire", TEX_TEMPORAL_RING));
+        for (int ring = 0; ring < ringCount; ring++) {
+            float rl = Mth.clamp((life - ring * 0.09F) / 0.86F, 0.0F, 1.0F);
+            if (rl <= 0.0F || rl >= 1.0F) continue;
+            float r = Mth.lerp(easeOutCubic(rl), 2.5F, maxR * (1.0F - ring * 0.16F));
+            float a = (1.0F - rl) * (1.0F - rl);
+            float yOff = 0.08F + ring * 0.45F + rl * (titan ? 2.4F : 1.0F);
+            emitQuadVec(addVc, m,
+                    new Vec3(-r, yOff, -r), 0, 0,
+                    new Vec3(r, yOff, -r), 1, 0,
+                    new Vec3(r, yOff, r), 1, 1,
+                    new Vec3(-r, yOff, r), 0, 1,
+                    255, ring == 0 ? 185 : 96, ring == 0 ? 78 : 24, (int) (235 * a));
+        }
+
+        // 冲天金红光柱（垂直贯通至 36 格巨剑冠顶）
+        Vec3 toCam = new Vec3(camPos.x - u.origin.x, 0.0, camPos.z - u.origin.z);
+        Vec3 right = toCam.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : new Vec3(-toCam.z, 0.0, toCam.x).normalize();
+        float pillarH = (titan ? 42.0F : 18.0F) * (0.45F + 0.55F * spread);
+        float pillarW = (titan ? 4.4F : 2.1F) * (1.15F - 0.55F * life) * env;
+        VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("power_unleash_pillar", TEX_SOFT_GLOW));
+        emitQuadVec(glowVc, m,
+                right.scale(-pillarW), 0, 1,
+                right.scale(pillarW), 1, 1,
+                right.scale(pillarW * 1.35).add(0, pillarH, 0), 1, 0,
+                right.scale(-pillarW * 1.35).add(0, pillarH, 0), 0, 0,
+                255, 138, 42, (int) (190 * env));
+        emitQuadVec(glowVc, m,
+                right.scale(-pillarW * 0.42), 0, 1,
+                right.scale(pillarW * 0.42), 1, 1,
+                right.scale(pillarW * 0.55).add(0, pillarH * 0.92, 0), 1, 0,
+                right.scale(-pillarW * 0.55).add(0, pillarH * 0.92, 0), 0, 0,
+                255, 244, 198, (int) (220 * env));
+
+        // 飞溅黑墨星屑
+        VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("power_unleash_flecks", TEX_INK_FLECK));
+        Vec3 up = new Vec3(0, 1, 0);
+        int flecks = titan ? 26 : 14;
+        for (int i = 0; i < flecks; i++) {
+            float ang = i * 2.39996F + time * 0.04F;
+            float dist = Mth.lerp(spread, 1.5F, (titan ? 18.0F : 8.5F) * (0.55F + 0.45F * ((i * 37) % 10) / 10.0F));
+            float h = 0.6F + spread * (titan ? 16.0F : 7.0F) * (0.35F + 0.65F * ((i * 19) % 10) / 10.0F);
+            Vec3 pos = new Vec3(Math.cos(ang) * dist, h, Math.sin(ang) * dist);
+            float sz = (titan ? 0.52F : 0.28F) * (1.0F - 0.55F * life);
+            emitBillboardAt(inkVc, m, pos, right, up, sz * 1.4F, sz * 0.72F, 12, 4, 8, (int) (215 * env));
+        }
+
+        pose.popPose();
     }
 
     private static void emitQuadVec(VertexConsumer vc, Matrix4f m,

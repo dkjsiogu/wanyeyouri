@@ -45,7 +45,7 @@ import java.util.UUID;
 public final class CausalJournal {
     private static final int FAST_RESTORE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
     private static final int MAX_BLOCK_DELTAS = 260_000;
-    private static final int MAX_CHUNK_SNAPSHOTS = 420;
+    private static final int MAX_CHUNK_SNAPSHOTS = 960;
     private static final int MAX_DEAD_ENTITIES = 256;
     private static final int MAX_RESURRECTED_MEMORY = 1024;
 

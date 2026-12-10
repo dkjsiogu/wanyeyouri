@@ -124,20 +124,30 @@ public final class PlayerBladeAnimator {
             return;
         }
 
-        // 4. 默认持剑傲立势（1:1 呼应原图万业低斜横握巨刃的霸气站姿！）
+        // 4. 默认持剑傲立势（巨刃/全威力形态下自动昂剑指天、拓宽身架，让 15~36 格擎天巨剑傲然斜指苍穹而不拖地！）
+        int powerStage = holdingNirvana ? NirvanaBladeItem.getPowerStage(entity.getMainHandItem()) : 0;
         float breath = Mth.sin(ageInTicks * 0.07F);
         float walkWeight = Mth.clamp(limbSwingAmount, 0.0F, 1.0F);
-        float walkSwing = Mth.cos(limbSwing * 0.6662F) * 0.22F * walkWeight;
+        float walkSwing = Mth.cos(limbSwing * 0.6662F) * 0.22F * walkWeight * (powerStage >= 2 ? 0.42F : 1.0F);
 
-        model.body.yRot = 0.22F * s * (1.0F - 0.4F * walkWeight);
-        mainArm.xRot = -0.34F + walkSwing + 0.03F * breath;
-        mainArm.yRot = -0.20F * s;
-        mainArm.zRot = (0.28F + 0.025F * breath) * s;
+        float liftX = powerStage >= 2 ? -0.44F : (powerStage == 1 ? -0.24F : 0.0F);
+        float heroBody = powerStage >= 2 ? 0.44F : (powerStage == 1 ? 0.34F : 0.22F);
+        float heroZ = powerStage >= 2 ? 0.46F : (powerStage == 1 ? 0.36F : 0.28F);
+
+        model.body.yRot = heroBody * s * (1.0F - 0.35F * walkWeight);
+        mainArm.xRot = -0.34F + liftX + walkSwing + 0.03F * breath;
+        mainArm.yRot = (-0.20F - 0.08F * powerStage) * s;
+        mainArm.zRot = (heroZ + 0.025F * breath) * s;
 
         if (holdingOff) {
             offArm.xRot = -0.18F - walkSwing * 1.15F;
             offArm.yRot = 0.08F * s;
             offArm.zRot = -0.24F * s;
+        } else if (powerStage >= 1) {
+            // 非双持巨剑时左手沉稳护胸/蓄势平衡，强化扛起通天神兵的压迫剪影
+            offArm.xRot = -0.52F - 0.16F * powerStage + 0.03F * breath;
+            offArm.yRot = (0.38F + 0.12F * powerStage) * s;
+            offArm.zRot = -0.32F * s;
         }
     }
 
