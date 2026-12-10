@@ -3,10 +3,12 @@ package com.wanyeyouri.validation;
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.causal.CausalJournal;
 import com.wanyeyouri.causal.CausalLawEngine;
+import com.wanyeyouri.client.ApocalypseOverlayRenderer;
 import com.wanyeyouri.client.BladeFirstPersonAnimator;
 import com.wanyeyouri.client.BladeItemRenderer;
 import com.wanyeyouri.client.CausalOverlayRenderer;
 import com.wanyeyouri.client.FalseWorldOverlayRenderer;
+import com.wanyeyouri.client.NirvanaCameraShake;
 import com.wanyeyouri.client.NirvanaTargeter;
 import com.wanyeyouri.client.NirvanaWorldEffects;
 import com.wanyeyouri.client.PlayerBladeAnimator;
@@ -15,7 +17,10 @@ import com.wanyeyouri.client.TemporalEchoRenderer;
 import com.wanyeyouri.client.TriRealmViewportRenderer;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.falseworld.FalseWorldSavedData;
+import com.wanyeyouri.item.AnnihilationScarScheduler;
+import com.wanyeyouri.item.InfiniteAnnihilationSavedData;
 import com.wanyeyouri.item.NirvanaBladeItem;
+import com.wanyeyouri.item.NirvanaDomainHandler;
 import com.wanyeyouri.item.NirvanaTerrainSculptor;
 import com.wanyeyouri.item.PoMiBladeItem;
 import com.wanyeyouri.network.NirvanaActionPayload;
@@ -79,7 +84,7 @@ public final class WanYeArtShot {
     private static final double CX = 0.5, CY = 100.0, CZ = 0.5;
     private static final int DEFAULT_FOV = 70;
 
-    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, FALSE_WORLD, VERIFY, DONE }
+    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, FALSE_WORLD, INFINITE_APOCALYPSE, VERIFY, DONE }
 
     private record Shot(String name, double x, double y, double z, float yaw, float pitch,
                         boolean hold, int fov, boolean hideGui) {
@@ -108,6 +113,12 @@ public final class WanYeArtShot {
     private static boolean fwIsolationAndExtractVerified;
     private static boolean fwCheatDeathVerified;
     private static boolean fwMutexVerified;
+    private static boolean apocalypse5SkillsPowerVerified;
+    private static boolean infiniteScarHorizonVerified;
+    private static java.util.UUID apocWitherUuid;
+    private static java.util.UUID apocArrowUuid;
+    private static boolean apocSlashObsidianOk;
+    private static boolean apocBehindIntactOk;
     private static java.util.UUID fwGolem1Uuid;
     private static java.util.UUID fwGolem2Uuid;
     private static int creeperCraterBefore;
@@ -187,6 +198,7 @@ public final class WanYeArtShot {
                 if (mc.level != null && mc.player != null && mc.getSingleplayerServer() != null) {
                     mc.options.bobView().set(false);
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    NirvanaCameraShake.setSuppressed(true);
                     next(Stage.SETUP);
                 }
             }
@@ -567,6 +579,9 @@ public final class WanYeArtShot {
             case FALSE_WORLD -> {
                 tickFalseWorldShowcase(mc);
             }
+            case INFINITE_APOCALYPSE -> {
+                tickInfiniteApocalypseShowcase(mc);
+            }
             case VERIFY -> {
                 runFinalChecks(mc);
                 ArtShotSupport.complete(mc, SCENARIO, "Redesigned Nirvana Blade multi-angle studio capture");
@@ -671,6 +686,7 @@ public final class WanYeArtShot {
                 "textures/item/blade/causal_scanlines.png",
                 "textures/item/blade/trirealm_aura.png",
                 "textures/item/blade/temporal_ring.png",
+                "textures/item/blade/apocalypse_impact_ring.png",
                 "textures/item/po_mi_chu_xin.png",
                 "textures/item/false_world_body.png",
                 "textures/item/pomi/pomi_steel_rail.png",
@@ -766,6 +782,10 @@ public final class WanYeArtShot {
                 "Fatal damage in Survival triggered 40% HP emergency False World with cooldown=" + fwCheatDeathVerified);
         ArtShotSupport.check(SCENARIO, "false_world_mutex_ok", fwMutexVerified,
                 "Bidirectional mutual exclusion between False World, Tri-Realm, and Past Mode=" + fwMutexVerified);
+        ArtShotSupport.check(SCENARIO, "apocalypse_5skills_power_ok", apocalypse5SkillsPowerVerified,
+                "Left-click slash shattered obsidian at 112 blocks & Great Sun Domain melted distant hostile mob + vaporized projectile=" + apocalypse5SkillsPowerVerified);
+        ArtShotSupport.check(SCENARIO, "infinite_scar_horizon_ok", infiniteScarHorizonVerified,
+                "Real Super Overcharge created persistent AnnihilationScar and automatically voided brand-new chunks 1,280 blocks away=" + infiniteScarHorizonVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
 
@@ -1529,6 +1549,218 @@ public final class WanYeArtShot {
             NirvanaWorldEffects.clearAll();
             PrefetchBodyRenderer.clearAll();
             FalseWorldOverlayRenderer.clearAll();
+            next(Stage.INFINITE_APOCALYPSE);
+        }
+    }
+
+    /**
+     * v6.0 「暴力与毁灭 · 无穷远」终极实机验收与末日棚拍：
+     * <ul>
+     *   <li>{@code shot-34-apocalypse-horizon-slash}：左键裂地双浪斩波（160~220 格，实测击碎 112 格处黑曜石壁）；</li>
+     *   <li>{@code shot-35-great-sun-caldera}：6.4 格血日天穹 + 48 格脉冲大日焚天阵（实测 36 格因果焚杀凋灵骷髅 + 凌空气化敌方箭矢）；</li>
+     *   <li>{@code shot-33-infinite-abyss-1280}：真实长蓄释放「涤空 · 无穷尽」，瞬移 1,280 格至全新未加载区块并验证自动涤空穿底至基岩虚空！</li>
+     * </ul>
+     */
+    private static void tickInfiniteApocalypseShowcase(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return;
+
+        // ---- 1) 左键 160~220 格裂地碎黑曜石重斩 + shot-34 ----
+        if (stageTicks == 1) {
+            NirvanaWorldEffects.clearAll();
+            NirvanaCameraShake.setSuppressed(true);
+            ApocalypseOverlayRenderer.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            setFov(mc, 76);
+            ArtShotSupport.serverCommand(mc, "difficulty normal");
+            ArtShotSupport.serverCommand(mc, "time set 13200");
+            ArtShotSupport.serverCommand(mc, "gamemode creative @a");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 102.0 0.5 0.0 4.0");
+            equipBlade(mc);
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                AnnihilationScarScheduler.clearAllScars(server);
+                sp.getAbilities().mayfly = true;
+                sp.getAbilities().flying = true;
+                sp.onUpdateAbilities();
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.blade()));
+                sp.getInventory().selected = 0;
+                sp.inventoryMenu.sendAllDataToRemote();
+                // 在前方 112 格处筑起厚重黑曜石墙（验证左键 160~220 格裂地斩真正击穿百格外黑曜石！）
+                for (int x = -3; x <= 3; x++) {
+                    for (int y = 94; y <= 106; y++) {
+                        lvl.setBlock(new BlockPos(x, y, 112), Blocks.OBSIDIAN.defaultBlockState(), 3);
+                    }
+                }
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 14) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                NirvanaBladeItem.clearRuntimeState();
+                NirvanaBladeItem.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_LEFT_SLASH, -1,
+                        sp.getX(), sp.getEyeY(), sp.getZ(), 0.0, -0.02, 1.0));
+                NirvanaTerrainSculptor.flushAllNow();
+                var lvl = server.overworld();
+                int broken = 0;
+                for (int x = -3; x <= 3; x++) {
+                    for (int y = 94; y <= 106; y++) {
+                        if (lvl.getBlockState(new BlockPos(x, y, 112)).isAir()) broken++;
+                    }
+                }
+                apocSlashObsidianOk = broken >= 24;
+                ArtShotSupport.LOG.info("[{}] Apocalypse left-slash 112m obsidian shatter: broken={}/91 ok={}",
+                        SCENARIO, broken, apocSlashObsidianOk);
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 18) {
+            ArtShotSupport.grab(mc, "shot-34-apocalypse-horizon-slash");
+
+        // ---- 2) 潜行+右键「此【日】」48 格焚天大日领域 + 敌对投射物凌空气化 + shot-35 ----
+        } else if (stageTicks == 28) {
+            NirvanaWorldEffects.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            setFov(mc, 82);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 -40.0 180.0 10.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                // 铺一块深板岩测试广场供 28 格熔岩焦岩圈灼烧展示
+                for (int x = -28; x <= 28; x++) {
+                    for (int z = -68; z <= -12; z++) {
+                        lvl.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 2);
+                    }
+                }
+                var ws = EntityType.WITHER_SKELETON.create(lvl);
+                if (ws != null) {
+                    ws.moveTo(0.5, 100.0, -76.0, 0.0F, 0.0F); // 距玩家 36 格！
+                    ws.setNoAi(true);
+                    lvl.addFreshEntity(ws);
+                    apocWitherUuid = ws.getUUID();
+                }
+                var arrow = EntityType.ARROW.create(lvl);
+                if (arrow != null) {
+                    arrow.moveTo(0.5, 102.0, -56.0, 0.0F, 0.0F); // 距玩家 16 格的无主/敌对箭矢！
+                    arrow.setNoGravity(true);
+                    lvl.addFreshEntity(arrow);
+                    apocArrowUuid = arrow.getUUID();
+                }
+                NirvanaDomainHandler.activateDomain(sp, 240, true);
+                com.wanyeyouri.network.WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
+                        NirvanaEffectPayload.TYPE_GREAT_SUN, sp.getId(),
+                        sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0, 240.0F, 1.0F));
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 44) {
+            ArtShotSupport.grab(mc, "shot-35-great-sun-caldera");
+            server.execute(() -> {
+                var lvl = server.overworld();
+                Entity ws = apocWitherUuid == null ? null : lvl.getEntity(apocWitherUuid);
+                Entity ar = apocArrowUuid == null ? null : lvl.getEntity(apocArrowUuid);
+                boolean mobMelted = ws == null || !ws.isAlive();
+                boolean projVaporized = ar == null || !ar.isAlive();
+                apocalypse5SkillsPowerVerified = apocSlashObsidianOk && mobMelted && projVaporized;
+                ArtShotSupport.LOG.info("[{}] Great Sun Domain 48m check: slashObsidian={} mobMelted36m={} projVaporized={} ok={}",
+                        SCENARIO, apocSlashObsidianOk, mobMelted, projVaporized, apocalypse5SkillsPowerVerified);
+                var sp = server.getPlayerList().getPlayers().get(0);
+                NirvanaDomainHandler.deactivateDomain(sp);
+            });
+            markServerFence(mc);
+
+        // ---- 3) 真实长蓄释放「涤空 · 无穷尽」→ 瞬移 1,280 格验证全新未加载区块自动穿底虚空 + shot-33 ----
+        } else if (stageTicks == 52) {
+            NirvanaWorldEffects.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            setFov(mc, 80);
+            ArtShotSupport.serverCommand(mc, "time set noon");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 118.0 200.0 0.0 0.0");
+            equipBlade(mc);
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                AnnihilationScarScheduler.clearAllScars(server);
+                sp.getAbilities().mayfly = true;
+                sp.getAbilities().flying = true;
+                sp.onUpdateAbilities();
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.blade()));
+                sp.getInventory().selected = 0;
+                sp.setYRot(0.0F);
+                sp.setXRot(0.0F);
+                // 铺一块位于脚后方的参考石块，验证 startDist=6.5 绝不误切背后地形
+                lvl.setBlock(new BlockPos(0, 117, 190), Blocks.STONE.defaultBlockState(), 3);
+                // 走真实 use() 开始长蓄！
+                WanYeItems.blade().use(lvl, sp, InteractionHand.MAIN_HAND);
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 110) {
+            // 长蓄 >= 55 tick (> SUPER_CHARGE_TICKS = 52) 后真实松手释放「涤空 · 无穷尽」！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                sp.setYRot(0.0F);
+                sp.setXRot(0.0F);
+                sp.releaseUsingItem();
+                AnnihilationScarScheduler.flushAllNow(server);
+                apocBehindIntactOk = !lvl.getBlockState(new BlockPos(0, 117, 190)).isAir()
+                        && !InfiniteAnnihilationSavedData.get(lvl).activeScars().isEmpty();
+                ArtShotSupport.LOG.info("[{}] Infinite scar cast: activeScars={} behindIntact={}",
+                        SCENARIO, InfiniteAnnihilationSavedData.get(lvl).activeScars().size(), apocBehindIntactOk);
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 116) {
+            // 瞬移至距施法原点 1,280 格的全新未加载区域 (0.5, 118.0, 1480.0)，检验 ChunkEvent.Load + Scheduler 自动涤空至虚空！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                sp.getAbilities().mayfly = true;
+                sp.getAbilities().flying = true;
+                sp.onUpdateAbilities();
+            });
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 118.0 1480.0 18.0 28.0");
+            clearHands(mc);
+            markServerFence(mc);
+        } else if (stageTicks >= 122 && stageTicks < 160 && stageTicks % 4 == 0) {
+            // 持续刷完远端新加载区块，让新生成的 1,280 格区块自然晋升 FULL 并自动被无穷裂痕涤空！
+            server.execute(() -> AnnihilationScarScheduler.flushAllNow(server));
+        } else if (stageTicks == 164) {
+            server.execute(() -> {
+                var lvl = server.overworld();
+                AnnihilationScarScheduler.flushAllNow(server);
+                int total = 0, empty = 0;
+                int[] testZs = {1480, 1496, 1512, 1528};
+                int[] testYs = {-64, 0, 48, 64};
+                for (int tz : testZs) {
+                    if (!lvl.hasChunk(0, tz >> 4)) continue;
+                    for (int ty : testYs) {
+                        total++;
+                        if (lvl.getBlockState(new BlockPos(0, ty, tz)).isAir()) empty++;
+                    }
+                }
+                int activeBeforeClear = InfiniteAnnihilationSavedData.get(lvl).activeScars().size();
+                infiniteScarHorizonVerified = apocBehindIntactOk && activeBeforeClear >= 1
+                        && total >= 12 && empty == total;
+                ArtShotSupport.LOG.info("[{}] Infinite scar 1,280m remote chunk void check: empty={}/{} activeScars={} behindIntact={} ok={}",
+                        SCENARIO, empty, total, activeBeforeClear, apocBehindIntactOk, infiniteScarHorizonVerified);
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 170) {
+            ArtShotSupport.grab(mc, "shot-33-infinite-abyss-1280");
+        } else if (stageTicks == 176) {
+            server.execute(() -> {
+                int cleared = AnnihilationScarScheduler.clearAllScars(server);
+                boolean cleanAfter = InfiniteAnnihilationSavedData.get(server.overworld()).activeScars().isEmpty();
+                infiniteScarHorizonVerified = infiniteScarHorizonVerified && cleared >= 1 && cleanAfter;
+                ArtShotSupport.LOG.info("[{}] Infinite scar clear check: cleared={} cleanAfter={} finalOk={}",
+                        SCENARIO, cleared, cleanAfter, infiniteScarHorizonVerified);
+            });
+            markServerFence(mc);
+        } else if (stageTicks >= 182 && ArtShotSupport.pendingShots() == 0) {
+            NirvanaWorldEffects.clearAll();
+            NirvanaCameraShake.setSuppressed(false);
             next(Stage.VERIFY);
         }
     }

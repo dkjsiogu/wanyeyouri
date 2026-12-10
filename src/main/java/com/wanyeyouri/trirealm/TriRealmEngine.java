@@ -389,6 +389,19 @@ public final class TriRealmEngine {
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), FAST_CARVE_FLAGS);
     }
 
+    /** Mapped feet in the other active realms. Reading the anchors never requests chunks. */
+    public static Map<ServerLevel, Vec3> getMirroredOrigins(ServerPlayer sp) {
+        ActiveState state = ACTIVE.get(sp.getUUID());
+        if (state == null) return Map.of();
+        Map<ServerLevel, Vec3> origins = new HashMap<>();
+        for (var key : List.of(Level.NETHER, Level.OVERWORLD, Level.END)) {
+            if (key.equals(sp.serverLevel().dimension())) continue;
+            ServerLevel level = sp.serverLevel().getServer().getLevel(key);
+            if (level != null) origins.put(level, state.mappedPosition(sp, key));
+        }
+        return origins;
+    }
+
     /**
      * 对所有非玩家当前所在的其他两界真实 {@link ServerLevel} 同步执行同一招式回调，
      * 传入 `(otherLevel, mappedEyeOffset)` 让剑气/日炎柱精确落在另两界同视觉坐标处！

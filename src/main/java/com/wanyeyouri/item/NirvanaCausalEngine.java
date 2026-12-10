@@ -66,7 +66,7 @@ public final class NirvanaCausalEngine {
         tryDealCausalStrike(level, attacker, rawTarget, damage);
     }
 
-    static boolean tryDealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
+    public static boolean tryDealCausalStrike(ServerLevel level, ServerPlayer attacker, Entity rawTarget, float damage) {
         Entity target = resolveRoot(rawTarget);
         if (target == null || !canHarmTarget(attacker, target) || target == attacker || !target.isAlive()) return false;
         if (target instanceof ServerPlayer targetSp && FalseWorldEngine.isIsolatedFrom(targetSp, attacker)) return false;
@@ -75,7 +75,15 @@ public final class NirvanaCausalEngine {
         target.igniteForSeconds(10);
         target.invulnerableTime = 0;
         if (target instanceof LivingEntity living) {
-            living.setAbsorptionAmount(Math.max(0.0F, living.getAbsorptionAmount() - damage * 0.5F));
+            living.setAbsorptionAmount(0);
+            float amount = damage >= 400 ? Math.max(damage, living.getMaxHealth() * 0.35F) : damage;
+            boolean hit = living.hurt(src, amount);
+            if (damage >= 2000 && !(living instanceof Player) && living.isAlive()) {
+                living.setHealth(0);
+                living.die(src);
+                return true;
+            }
+            return hit;
         }
         return target.hurt(src, damage);
     }

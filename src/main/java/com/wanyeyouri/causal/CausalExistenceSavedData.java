@@ -42,7 +42,14 @@ public final class CausalExistenceSavedData extends SavedData {
     public record SavedCausalTimer(String phaseName, int ticksRemaining, @Nullable ResourceKey<Level> spectatorDim,
                                    double sx, double sy, double sz, float syaw, int stageTimer,
                                    int aliveAfterStrike1Ticks, boolean rewindFinished,
-                                   double impactX, double impactY, double impactZ, long journalGeneration) {
+                                   double impactX, double impactY, double impactZ, long journalGeneration, long runId) {
+        public SavedCausalTimer(String phaseName, int ticksRemaining, @Nullable ResourceKey<Level> spectatorDim,
+                                double sx, double sy, double sz, float syaw, int stageTimer, int aliveAfterStrike1Ticks,
+                                boolean rewindFinished, double impactX, double impactY, double impactZ, long journalGeneration) {
+            this(phaseName, ticksRemaining, spectatorDim, sx, sy, sz, syaw, stageTimer, aliveAfterStrike1Ticks,
+                    rewindFinished, impactX, impactY, impactZ, journalGeneration, 0L);
+        }
+
         public SavedCausalTimer(String phaseName, int ticksRemaining, @Nullable ResourceKey<Level> spectatorDim,
                                 double sx, double sy, double sz, float syaw, int stageTimer,
                                 int aliveAfterStrike1Ticks, boolean rewindFinished) {
@@ -58,6 +65,13 @@ public final class CausalExistenceSavedData extends SavedData {
     private final Set<UUID> pendingDeleteUuids = new HashSet<>();
     private final Map<UUID, SavedCausalTimer> activeTimers = new HashMap<>();
     private long journalGeneration = 0L;
+    private long lastRunId;
+
+    long allocateRunId() {
+        lastRunId = Math.incrementExact(lastRunId);
+        setDirty();
+        return lastRunId;
+    }
 
     public CausalExistenceSavedData() {
     }
@@ -73,6 +87,7 @@ public final class CausalExistenceSavedData extends SavedData {
         readUuids(tag.getList(KEY_PENDING_DELETE, Tag.TAG_STRING), data.pendingDeleteUuids);
         data.pendingDeleteUuids.retainAll(data.erasedUuids);
         data.journalGeneration = tag.getLong(KEY_GENERATION);
+        data.lastRunId = tag.getLong("lastRunId");
         ListTag timers = tag.getList(KEY_TIMERS, Tag.TAG_COMPOUND);
         for (int i = 0; i < timers.size(); i++) {
             CompoundTag entry = timers.getCompound(i);
@@ -96,7 +111,8 @@ public final class CausalExistenceSavedData extends SavedData {
                     validAnchor ? x : 0.0, validAnchor ? y : 0.0, validAnchor ? z : 0.0,
                     validAnchor ? yaw : 0.0F, entry.getInt("stageTimer"), entry.getInt("aliveAfterStrike1Ticks"),
                     entry.getBoolean("rewindFinished"), validAnchor ? impactX : 0.0, validAnchor ? impactY : 0.0,
-                    validAnchor ? impactZ : 0.0, entry.getLong(KEY_GENERATION)));
+                    validAnchor ? impactZ : 0.0, entry.getLong(KEY_GENERATION), entry.getLong("runId")));
+            data.lastRunId = Math.max(data.lastRunId, entry.getLong("runId"));
         }
         return data;
     }
@@ -123,6 +139,7 @@ public final class CausalExistenceSavedData extends SavedData {
         tag.put(KEY_ERASED, writeUuids(erasedUuids));
         tag.put(KEY_PENDING_DELETE, writeUuids(pendingDeleteUuids));
         tag.putLong(KEY_GENERATION, journalGeneration);
+        tag.putLong("lastRunId", lastRunId);
         ListTag timers = new ListTag();
         activeTimers.forEach((id, timer) -> {
             CompoundTag entry = new CompoundTag();
@@ -141,6 +158,7 @@ public final class CausalExistenceSavedData extends SavedData {
             entry.putDouble("impactY", timer.impactY());
             entry.putDouble("impactZ", timer.impactZ());
             entry.putLong(KEY_GENERATION, timer.journalGeneration());
+            entry.putLong("runId", timer.runId());
             timers.add(entry);
         });
         tag.put(KEY_TIMERS, timers);

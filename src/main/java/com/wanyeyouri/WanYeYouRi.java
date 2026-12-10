@@ -2,6 +2,7 @@ package com.wanyeyouri;
 
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
+import com.wanyeyouri.registry.WanYeAttachments;
 import com.wanyeyouri.registry.WanYeParticles;
 import com.wanyeyouri.registry.WanYeSounds;
 import net.neoforged.bus.api.IEventBus;
@@ -23,6 +24,7 @@ public final class WanYeYouRi {
 
     public WanYeYouRi(IEventBus modEventBus, ModContainer modContainer) {
         WanYeItems.register(modEventBus);
+        WanYeAttachments.TYPES.register(modEventBus);
         WanYeParticles.register(modEventBus);
         WanYeSounds.register(modEventBus);
         WanYeNetworking.register(modEventBus);

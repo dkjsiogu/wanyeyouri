@@ -1,6 +1,8 @@
 package com.wanyeyouri.causal;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.AnnihilationScarScheduler;
+import com.wanyeyouri.item.InfiniteAnnihilationSavedData;
 import com.wanyeyouri.causal.CausalExistenceSavedData.SavedCausalTimer;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaCausalEngine;
@@ -96,6 +98,7 @@ public final class CausalLawEngine {
         public Vec3 impactPos = Vec3.ZERO;
         public float spectatorYaw = 0.0F;
         public long journalGeneration = 0L;
+        public long runId;
         public long startSeq = 1L;
         private boolean rewindFinished;
         private boolean rewindIncomplete;
@@ -125,13 +128,15 @@ public final class CausalLawEngine {
             CausalJournal.beginRecording();
             PlayerCausalState state = new PlayerCausalState();
             state.journalGeneration = CausalJournal.getGeneration();
+            var data = CausalExistenceSavedData.get(player.serverLevel().getServer());
+            state.runId = data.allocateRunId();
             state.startSeq = startSeq;
             if (!adoptPreRecorded && CausalJournal.isRewinding()) {
                 // Another player's multi-tick rewind is writing uncaptured restorations right now,
                 // so this new sentence's baseline cannot be guaranteed complete for Strike 3.
                 state.rewindIncomplete = true;
             }
-            saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), id, state);
+            saveState(data, id, state);
             return state;
         });
     }
@@ -175,6 +180,18 @@ public final class CausalLawEngine {
         st.journalGeneration = CausalJournal.getGeneration();
         CausalJournal.beginRecording();
         saveState(CausalExistenceSavedData.get(player.serverLevel().getServer()), player.getUUID(), st);
+    }
+
+    public static void resetPlayer(ServerPlayer player) {
+        MinecraftServer server = player.serverLevel().getServer();
+        UUID id = player.getUUID();
+        var data = CausalExistenceSavedData.get(server);
+        var state = STATES.get(id);
+        var timer = data.getTimer(id);
+        if (state != null) AnnihilationScarScheduler.revoke(server, id, state.runId);
+        else if (timer != null) AnnihilationScarScheduler.revoke(server, id, timer.runId());
+        resetPlayer(id);
+        data.removeTimer(id);
     }
 
     public static void resetPlayer(UUID uuid) {
@@ -223,7 +240,7 @@ public final class CausalLawEngine {
         Vec3 impact = state.impactPos;
         data.saveTimer(id, new SavedCausalTimer(state.phase.name(), state.ticksRemaining, state.spectatorDim,
                 anchor.x, anchor.y, anchor.z, state.spectatorYaw, state.stageTimer, state.aliveAfterStrike1Ticks,
-                state.rewindFinished, impact.x, impact.y, impact.z, state.journalGeneration));
+                state.rewindFinished, impact.x, impact.y, impact.z, state.journalGeneration, state.runId));
     }
 
     // ---- 存在抹除入口拦截：被抹除 UUID 永远无法再进入该存档！ ----
@@ -256,6 +273,7 @@ public final class CausalLawEngine {
             data.removeTimer(id);
             return;
         }
+        state.runId = timer.runId() == 0 ? data.allocateRunId() : timer.runId();
         state.ticksRemaining = Math.max(0, timer.ticksRemaining());
         state.stageTimer = Math.max(0, timer.stageTimer());
         state.aliveAfterStrike1Ticks = Math.max(0, timer.aliveAfterStrike1Ticks());
@@ -266,10 +284,23 @@ public final class CausalLawEngine {
         state.journalGeneration = timer.journalGeneration();
         state.rewindFinished = timer.rewindFinished();
         long generation = CausalJournal.getGeneration();
+        // Keep a live scar bound to its countdown across restarts. The lost in-memory
+        // history must still prevent Strike 3 from treating a partial rewind as complete.
+        if (state.journalGeneration != generation && state.phase == Phase.COUNTDOWN) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (InfiniteAnnihilationSavedData.get(level).activeScars().stream()
+                        .anyMatch(s -> s.ownerUuid().equals(id) && s.runId() == state.runId)) {
+                    state.rewindIncomplete = true;
+                    state.journalGeneration = generation;
+                    break;
+                }
+            }
+        }
         if (state.journalGeneration != generation) {
             // Across a server restart the in-memory rewind journal is gone; abort any uncompleted journal-backed sentence
             // rather than allowing eventual Strike 3 erasure without full world recovery.
             if (usesJournal(state.phase)) {
+                AnnihilationScarScheduler.revoke(server, id, state.runId);
                 WanYeYouRi.LOGGER.warn("Clearing interrupted causal sentence ({}) for {} after server restart cleared its journal",
                         state.phase, id);
                 if (state.phase == Phase.REWINDING && sp.isSpectator()) {
@@ -738,6 +769,7 @@ public final class CausalLawEngine {
                 true);
 
         // 启动因果律修正：水平扫描线全屏覆盖 + 为当前玩家独占开启其 startSeq 之后历史区段的倒序复原！
+        AnnihilationScarScheduler.revoke(server, sp.getUUID(), st.runId);
         st.phase = Phase.REWINDING;
         st.journalGeneration = CausalJournal.getGeneration();
         st.stageTimer = 0;

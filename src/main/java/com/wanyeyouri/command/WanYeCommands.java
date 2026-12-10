@@ -9,6 +9,8 @@ import com.wanyeyouri.causal.CausalJournal;
 import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.falseworld.FalseWorldSavedData;
+import com.wanyeyouri.item.AnnihilationScarScheduler;
+import com.wanyeyouri.item.InfiniteAnnihilationSavedData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -41,6 +43,20 @@ public final class WanYeCommands {
         CommandDispatcher<CommandSourceStack> d = event.getDispatcher();
         d.register(Commands.literal("wanyeyouri")
                 .requires(src -> src.hasPermission(2))
+                .then(Commands.literal("scars")
+                        .then(Commands.literal("status").executes(ctx -> {
+                            for (var level : ctx.getSource().getServer().getAllLevels()) {
+                                int count = InfiniteAnnihilationSavedData.get(level).activeScars().size();
+                                ctx.getSource().sendSuccess(() -> Component.translatable("message.wanyeyouri.scars_status",
+                                        level.dimension().location().toString(), count, InfiniteAnnihilationSavedData.MAX_ACTIVE_SCARS), false);
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            int count = AnnihilationScarScheduler.clearAllScars(ctx.getSource().getServer());
+                            ctx.getSource().sendSuccess(() -> Component.translatable("message.wanyeyouri.scars_cleared", count), true);
+                            return count;
+                        })))
                 .then(Commands.literal("causal")
                         .then(Commands.literal("status").executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();
@@ -73,8 +89,7 @@ public final class WanYeCommands {
                                         })))
                         .then(Commands.literal("reset").executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();
-                            CausalLawEngine.resetPlayer(sp.getUUID());
-                            CausalExistenceSavedData.get(ctx.getSource().getServer()).removeTimer(sp.getUUID());
+                            CausalLawEngine.resetPlayer(sp);
                             if (sp.isSpectator() && !sp.isCreative()) sp.setGameMode(GameType.SURVIVAL);
                             ctx.getSource().sendSuccess(() -> Component.literal("因果律计时已重置。").withStyle(ChatFormatting.GRAY), true);
                             return 1;

@@ -2,6 +2,7 @@ package com.wanyeyouri.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.NirvanaSkillProfile;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.TemporalEchoPayload.PastEchoEntry;
 import com.wanyeyouri.network.WanYeNetworking;
@@ -38,7 +39,7 @@ import java.util.UUID;
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class NirvanaTargeter {
-    public static final double LOCK_RANGE = 112.0D;
+    public static final double LOCK_RANGE = NirvanaSkillProfile.MIRAGE_LOCK_RANGE;
     private static final double MIN_DOT = Math.cos(Math.toRadians(13.5D));
     private static final double PAST_MIN_DOT = Math.cos(Math.toRadians(18.0D));
 

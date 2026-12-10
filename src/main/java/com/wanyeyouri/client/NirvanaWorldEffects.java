@@ -61,7 +61,7 @@ public final class NirvanaWorldEffects {
         final Vec3 origin, look;
         final float tiltDeg, scale;
         int age;
-        final int maxAge = 7;
+        final int maxAge = 14;
 
         SlashVfx(Vec3 origin, Vec3 look, float tiltDeg, float scale) {
             this.origin = origin;
@@ -162,18 +162,37 @@ public final class NirvanaWorldEffects {
                 int act = p.param1() > 5.0F ? PlayerBladeAnimator.ACT_SLASH_1
                         : (p.param1() < -55.0F ? PlayerBladeAnimator.ACT_SLASH_2 : PlayerBladeAnimator.ACT_SLASH_0);
                 PlayerBladeAnimator.triggerAction(p.entityId(), act, now, 10.5F);
+                if (localPlayer) {
+                    NirvanaCameraShake.trigger(0.34F, 7);
+                    ApocalypseOverlayRenderer.triggerImpact(0.36F, 8, false);
+                }
             }
             case NirvanaEffectPayload.TYPE_SOLAR_BEAM -> {
                 BEAMS.add(new BeamVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
                 PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_BEAM_FIRE, now, 13.0F);
+                boolean cataclysm = p.param1() > 2.60F;
+                if (localPlayer) {
+                    NirvanaCameraShake.trigger(cataclysm ? 1.0F : 0.68F, cataclysm ? 34 : 18);
+                    ApocalypseOverlayRenderer.triggerImpact(cataclysm ? 0.95F : 0.64F, cataclysm ? 26 : 15, cataclysm);
+                } else if (mc.player != null && mc.player.distanceToSqr(p.sx(), p.sy(), p.sz()) < 160.0 * 160.0) {
+                    NirvanaCameraShake.trigger(cataclysm ? 0.72F : 0.35F, cataclysm ? 24 : 12);
+                }
             }
             case NirvanaEffectPayload.TYPE_GREAT_SUN -> {
                 DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1()));
                 PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, now, 16.0F);
+                if (localPlayer) {
+                    NirvanaCameraShake.trigger(0.62F, 16);
+                    ApocalypseOverlayRenderer.triggerImpact(0.58F, 16, false);
+                }
             }
             case NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION -> {
                 MIRAGES.add(new MirageStrikeVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
                 PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 11.0F);
+                if (localPlayer) {
+                    NirvanaCameraShake.trigger(0.45F, 8);
+                    ApocalypseOverlayRenderer.triggerImpact(0.46F, 10, false);
+                }
             }
             case NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING -> {
                 CAUSAL_BOLTS.add(new CausalLightningVfx(new Vec3(p.sx(), p.sy(), p.sz()), p.param1(), (int) p.param2()));
@@ -228,6 +247,8 @@ public final class NirvanaWorldEffects {
         TEMPORAL_SNAPS.clear();
         TRIREALM_PLAYERS.clear();
         CausalOverlayRenderer.clearAll();
+        NirvanaCameraShake.clearAll();
+        ApocalypseOverlayRenderer.clearAll();
     }
 
     private static void updateLevel(Minecraft mc) {
@@ -623,9 +644,9 @@ public final class NirvanaWorldEffects {
         double backX = Mth.sin(bodyYawRad);
         double backZ = -Mth.cos(bodyYawRad);
 
-        double cx = px + backX * 2.25;
-        double cy = py + 3.20 + 0.12 * Mth.sin(time * 0.07F);
-        double cz = pz + backZ * 2.25;
+        double cx = px + backX * (isDomain ? 3.20 : 2.35);
+        double cy = py + (isDomain ? 4.45 : 3.35) + 0.14 * Mth.sin(time * 0.07F);
+        double cz = pz + backZ * (isDomain ? 3.20 : 2.35);
 
         Vec3 toCam = camPos.subtract(cx, cy, cz);
         toCam = toCam.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : toCam.normalize();
@@ -634,10 +655,10 @@ public final class NirvanaWorldEffects {
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 up = toCam.cross(right).normalize();
 
-        float maxRadius = isDomain ? 4.10F : 3.00F;
+        float maxRadius = isDomain ? 6.40F : 3.85F;
         float radius = maxRadius * (0.35F + 0.65F * easeOutBack(Mth.clamp(intensity, 0.0F, 1.0F)))
-                * (intensity > 1.0F ? (1.0F + 0.42F * (intensity - 1.0F)) : 1.0F);
-        float spinRad = (float) Math.toRadians(time * (intensity > 1.0F ? 3.2F : (isDomain ? 0.65F : 2.0F)));
+                * (intensity > 1.0F ? (1.0F + 0.48F * (intensity - 1.0F)) : 1.0F);
+        float spinRad = (float) Math.toRadians(time * (intensity > 1.0F ? 3.4F : (isDomain ? 0.72F : 2.1F)));
         float alphaClamp = Mth.clamp(intensity, 0.0F, 1.0F);
 
         pose.pushPose();
@@ -645,24 +666,57 @@ public final class NirvanaWorldEffects {
         Matrix4f m = pose.last().pose();
 
         VertexConsumer backVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_back", TEX_SOFT_GLOW));
-        emitBillboardQuad(backVc, m, right, up, radius * 0.92F, 0.0F, 148, 8, 16, (int) (126 * alphaClamp));
+        emitBillboardQuad(backVc, m, right, up, radius * 1.05F, 0.0F, 162, 12, 18, (int) (142 * alphaClamp));
 
         VertexConsumer sunVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_disc", TEX_GREAT_SUN));
-        emitBillboardQuad(sunVc, m, right, up, radius, spinRad, 255, 255, 255, (int) (248 * alphaClamp));
+        emitBillboardQuad(sunVc, m, right, up, radius, spinRad, 255, 255, 255, (int) (252 * alphaClamp));
 
         VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_ink", TEX_INK_FLECK));
-        final int flecks = 22;
+        final int flecks = isDomain ? 34 : 22;
         for (int i = 0; i < flecks; i++) {
-            float life = (time * (0.010F + 0.006F * (i % 3)) + i * 0.193F) % 1.0F;
+            float life = (time * (0.011F + 0.006F * (i % 3)) + i * 0.193F) % 1.0F;
             float ang = i * 2.39996F + spinRad * 0.4F + 0.3F * Mth.sin(life * 4.0F + i);
-            float rr = radius * (0.56F + 0.46F * life);
+            float rr = radius * (0.56F + 0.52F * life);
             Vec3 pos = radialDir(right, up, ang).scale(rr).add(toCam.scale(0.06));
-            float sz = radius * (0.014F + 0.013F * (0.5F + 0.5F * Mth.sin(i * 4.7F))) * (1.0F - 0.5F * life);
-            int al = (int) (210 * alphaClamp * Mth.sin(life * (float) Math.PI));
+            float sz = radius * (0.015F + 0.014F * (0.5F + 0.5F * Mth.sin(i * 4.7F))) * (1.0F - 0.5F * life);
+            int al = (int) (218 * alphaClamp * Mth.sin(life * (float) Math.PI));
             emitBillboardAt(inkVc, m, pos, right, up, sz, sz * 1.15F, 10, 4, 7, al);
         }
-
         pose.popPose();
+
+        // 「此【日】」领域专属：脚下 28 格熔岩焦岩大阵 + 每 20 tick 向外狂涌的 48 格焚天大日冲击波环！
+        if (isDomain && alphaClamp > 0.12F) {
+            pose.pushPose();
+            pose.translate(px - camPos.x, py + 0.12 - camPos.y, pz - camPos.z);
+            Matrix4f gm = pose.last().pose();
+            VertexConsumer ringVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("great_sun_ground_ring", TEX_TEMPORAL_RING));
+            float baseR = 26.5F * alphaClamp;
+            float gSpin = (float) Math.toRadians(time * 0.55F);
+            Vec3 gx = new Vec3(Mth.cos(gSpin), 0.0, Mth.sin(gSpin));
+            Vec3 gz = new Vec3(-Mth.sin(gSpin), 0.0, Mth.cos(gSpin));
+            emitQuadVec(ringVc, gm,
+                    gx.scale(-baseR).subtract(gz.scale(baseR)), 0, 0,
+                    gx.scale(baseR).subtract(gz.scale(baseR)), 1, 0,
+                    gx.scale(baseR).add(gz.scale(baseR)), 1, 1,
+                    gx.scale(-baseR).add(gz.scale(baseR)), 0, 1,
+                    255, 108, 32, (int) (145 * alphaClamp));
+
+            // 脉冲式向外奔涌的 48 格焚天日炎波纹（双环交替）
+            VertexConsumer waveVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("great_sun_pulse_wave", TEX_TEMPORAL_RING));
+            for (int w = 0; w < 2; w++) {
+                float cyc = ((time * 0.045F) + w * 0.5F) % 1.0F;
+                float wr = Mth.lerp(easeOutCubic(cyc), 5.0F, 48.0F);
+                int wa = (int) (155 * alphaClamp * (1.0F - cyc) * (1.0F - cyc));
+                if (wa <= 4) continue;
+                emitQuadVec(waveVc, gm,
+                        new Vec3(-wr, 0.18 + cyc * 0.5, -wr), 0, 0,
+                        new Vec3(wr, 0.18 + cyc * 0.5, -wr), 1, 0,
+                        new Vec3(wr, 0.18 + cyc * 0.5, wr), 1, 1,
+                        new Vec3(-wr, 0.18 + cyc * 0.5, wr), 0, 1,
+                        255, 168, 56, wa);
+            }
+            pose.popPose();
+        }
     }
 
 
@@ -676,17 +730,19 @@ public final class NirvanaWorldEffects {
 
         boolean superBeam = beam.power > 1.65F;
         boolean horizonBeam = beam.power > 2.60F;
-        float reach = Mth.clamp(life / (horizonBeam ? 0.12F : (superBeam ? 0.14F : 0.16F)), 0.18F, 1.0F);
-        float env = life < 0.18F ? (life / 0.18F) : (1.0F - (life - 0.18F) / 0.82F);
+        float reach = Mth.clamp(life / (horizonBeam ? 0.10F : (superBeam ? 0.13F : 0.15F)), 0.18F, 1.0F);
+        float env = life < 0.16F ? (life / 0.16F) : (1.0F - (life - 0.16F) / 0.84F);
         env = Mth.clamp(env, 0.0F, 1.0F);
-        float widthMul = (horizonBeam ? 3.85F : (superBeam ? 2.55F : (1.10F + 0.72F * beam.power))) * (0.40F + 0.85F * Mth.sqrt(env));
+        float widthMul = (horizonBeam ? 5.25F : (superBeam ? 3.10F : (1.42F + 0.90F * beam.power))) * (0.42F + 0.86F * Mth.sqrt(env));
 
         Vec3 delta = beam.end.subtract(beam.start);
-        double fullLen = delta.length();
-        if (fullLen < 0.25) return;
+        double rawLen = delta.length();
+        if (rawLen < 0.25) return;
+        // 超级大蓄「涤空 · 无穷尽」视觉直穿渲染远裁面（最远 480 格），肉眼直击贯穿苍穹尽头的天灾洪流！
+        double fullLen = horizonBeam ? Math.max(rawLen, 480.0) : rawLen;
         double curLen = fullLen * reach;
-        float tipStart = 1.0F - (float) Math.min(0.46, widthMul * 7.5 / curLen);
-        Vec3 fwd = delta.scale(1.0 / fullLen);
+        float tipStart = horizonBeam ? 0.86F : (1.0F - (float) Math.min(0.42, widthMul * 7.5 / curLen));
+        Vec3 fwd = delta.scale(1.0 / rawLen);
         Vec3 ref = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
         Vec3 side = ref.cross(fwd).normalize();
         Vec3 up = fwd.cross(side).normalize();
@@ -696,32 +752,32 @@ public final class NirvanaWorldEffects {
         Matrix4f m = pose.last().pose();
 
         VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_BARK));
-        final int spikes = horizonBeam ? 26 : (superBeam ? 22 : 16);
+        final int spikes = horizonBeam ? 36 : (superBeam ? 26 : 20);
         for (int i = 0; i < spikes; i++) {
             float a = (float) (2.0 * Math.PI * i / spikes + 0.21F * Mth.sin(i * 3.7F));
             Vec3 radial = side.scale(Mth.cos(a)).add(up.scale(Mth.sin(a)));
             Vec3 tan = side.scale(-Mth.sin(a)).add(up.scale(Mth.cos(a)));
-            double spikeLen = (1.20 + 0.68 * (0.5 + 0.5 * Mth.sin(i * 2.9F))) * widthMul;
-            double curl = (i % 2 == 0 ? 1.0 : -1.0) * 0.34 * spikeLen;
+            double spikeLen = (1.28 + 0.78 * (0.5 + 0.5 * Mth.sin(i * 2.9F))) * widthMul;
+            double curl = (i % 2 == 0 ? 1.0 : -1.0) * 0.36 * spikeLen;
 
-            Vec3 b0 = radial.scale(0.18).subtract(tan.scale(0.085 * env));
-            Vec3 b1 = radial.scale(0.18).add(tan.scale(0.085 * env));
-            Vec3 m0 = radial.scale(spikeLen * 0.52).add(tan.scale(curl * 0.42 - 0.048 * env)).add(fwd.scale(0.32 * spikeLen));
-            Vec3 m1 = radial.scale(spikeLen * 0.52).add(tan.scale(curl * 0.42 + 0.048 * env)).add(fwd.scale(0.32 * spikeLen));
-            Vec3 tip = radial.scale(spikeLen * 1.04).add(tan.scale(curl * 1.15)).add(fwd.scale(0.85 * spikeLen));
+            Vec3 b0 = radial.scale(0.18).subtract(tan.scale(0.095 * env));
+            Vec3 b1 = radial.scale(0.18).add(tan.scale(0.095 * env));
+            Vec3 m0 = radial.scale(spikeLen * 0.52).add(tan.scale(curl * 0.42 - 0.052 * env)).add(fwd.scale(0.32 * spikeLen));
+            Vec3 m1 = radial.scale(spikeLen * 0.52).add(tan.scale(curl * 0.42 + 0.052 * env)).add(fwd.scale(0.32 * spikeLen));
+            Vec3 tip = radial.scale(spikeLen * 1.08).add(tan.scale(curl * 1.18)).add(fwd.scale(0.88 * spikeLen));
             emitDoubleSidedQuad(barkVc, m, b0, b1, m1, m0, 12, 5, 9, 255);
             emitDoubleSidedQuad(barkVc, m, m0, m1, tip, tip, 12, 5, 9, 255);
 
             Vec3 fBase = m0.add(m1).scale(0.5);
             Vec3 fDir = radial.scale(0.65).add(tan.scale(-curl / spikeLen * 1.1)).add(fwd.scale(0.55)).normalize();
-            Vec3 fTip = fBase.add(fDir.scale(spikeLen * 0.45));
-            Vec3 fOff = tan.scale(0.028 * env);
+            Vec3 fTip = fBase.add(fDir.scale(spikeLen * 0.48));
+            Vec3 fOff = tan.scale(0.032 * env);
             emitDoubleSidedQuad(barkVc, m, fBase.subtract(fOff), fBase.add(fOff), fTip, fTip, 12, 5, 9, 255);
         }
 
         VertexConsumer sheetVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("beam_sakuga", TEX_BEAM_SHEET));
-        final int planes = horizonBeam ? 12 : (superBeam ? 10 : 8);
-        final int segs = horizonBeam ? 24 : (superBeam ? 20 : 16);
+        final int planes = horizonBeam ? 14 : (superBeam ? 12 : 10);
+        final int segs = horizonBeam ? 28 : (superBeam ? 22 : 18);
         for (int p = 0; p < planes; p++) {
             float planeAng = (float) (Math.PI * p / planes) + time * 0.035F * (p % 2 == 0 ? 1.0F : -1.0F);
             Vec3 axis = side.scale(Mth.cos(planeAng)).add(up.scale(Mth.sin(planeAng)));
@@ -753,27 +809,27 @@ public final class NirvanaWorldEffects {
 
         renderBeamVortices(buffer, m, fwd, side, up, curLen, widthMul, tipStart, life, env, time);
 
-        // 超级大蓄专属：多道沿遮天洪流奔向天际的巨型水墨×炽白马赫激波环！
-        if (superBeam) {
+        // 全等级日炎均携水墨×炽白马赫激波环；「涤空 · 无穷尽」展开 9 道高达 44 格半径的遮天音爆环直冲天际！
+        {
             VertexConsumer shockVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("super_beam_shock", TEX_SLASH_ARC));
             float[] ringTs = horizonBeam
-                    ? new float[]{0.06F, 0.16F, 0.30F, 0.48F, 0.68F}
-                    : new float[]{0.10F, 0.28F, 0.50F};
+                    ? new float[]{0.03F, 0.08F, 0.15F, 0.24F, 0.35F, 0.48F, 0.62F, 0.76F, 0.89F}
+                    : (superBeam ? new float[]{0.08F, 0.24F, 0.44F, 0.66F} : new float[]{0.12F, 0.34F, 0.58F});
             for (int k = 0; k < ringTs.length; k++) {
                 if (reach < ringTs[k]) continue;
-                float hitAge = Mth.clamp((life - ringTs[k] * 0.12F) / 0.88F, 0.0F, 1.0F);
+                float hitAge = Mth.clamp((life - ringTs[k] * 0.10F) / 0.90F, 0.0F, 1.0F);
                 float sFade = 1.0F - easeInQuad(hitAge);
                 if (sFade <= 0.02F) continue;
                 float exp = easeOutQuart(hitAge);
-                float rMul = horizonBeam ? 1.55F : 1.0F;
-                float rOut = Mth.lerp(exp, (3.2F + k * 1.4F) * rMul, (10.5F + k * 4.2F) * rMul);
-                float rIn = Math.max(1.2F, rOut - 1.55F * rMul);
-                float sweep = 2.8F * rMul * (0.6F + 0.5F * exp);
-                Vec3 center = fwd.scale(fullLen * ringTs[k] + hitAge * 4.0F);
-                int al = (int) (225 * sFade);
+                float rMul = horizonBeam ? 2.15F : (superBeam ? 1.25F : 0.85F);
+                float rOut = Mth.lerp(exp, (3.4F + k * 1.15F) * rMul, (11.5F + k * 3.8F) * rMul);
+                float rIn = Math.max(1.4F, rOut - 1.85F * rMul);
+                float sweep = 3.2F * rMul * (0.65F + 0.55F * exp);
+                Vec3 center = fwd.scale(fullLen * ringTs[k] + hitAge * (horizonBeam ? 9.0F : 4.5F));
+                int al = (int) (235 * sFade);
                 for (int half = 0; half < 2; half++) {
-                    float aStart = k * 1.2F + hitAge * 0.65F + half * (float) Math.PI;
-                    float aSpan = (float) Math.toRadians(205.0);
+                    float aStart = k * 1.1F + hitAge * 0.72F + half * (float) Math.PI;
+                    float aSpan = (float) Math.toRadians(208.0);
                     final int rSegs = 20;
                     for (int s = 0; s < rSegs; s++) {
                         float u0 = s / (float) rSegs, u1 = (s + 1) / (float) rSegs;
@@ -915,11 +971,13 @@ public final class NirvanaWorldEffects {
         float life = (slash.age + partial) / (float) slash.maxAge;
         if (life >= 1.0F) return;
 
-        float headProg = easeOutQuart(Mth.clamp(life / 0.28F, 0.0F, 1.0F));
-        float tailProg = life < 0.22F ? 0.0F : easeInQuad((life - 0.22F) / 0.78F);
-        float fade = life < 0.42F ? 1.0F : 1.0F - (life - 0.42F) / 0.58F;
-        int alpha = (int) (248 * fade);
-        if (alpha <= 4) return;
+        // 近身狂草挥刀主弧（前 55% 生命周期干脆爆发消散，保持挥砍手感极其凌厉！）
+        float nearLife = Mth.clamp(life / 0.55F, 0.0F, 1.0F);
+        float headProg = easeOutQuart(Mth.clamp(nearLife / 0.28F, 0.0F, 1.0F));
+        float tailProg = nearLife < 0.22F ? 0.0F : easeInQuad((nearLife - 0.22F) / 0.78F);
+        float nearFade = nearLife >= 1.0F ? 0.0F : (nearLife < 0.42F ? 1.0F : 1.0F - (nearLife - 0.42F) / 0.58F);
+        float waveFade = life < 0.35F ? 1.0F : 1.0F - (life - 0.35F) / 0.65F;
+        int alpha = (int) (248 * nearFade);
 
         Vec3 fwd = slash.look;
         Vec3 worldUp = Math.abs(fwd.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
@@ -937,82 +995,95 @@ public final class NirvanaWorldEffects {
         float curStartDeg = Mth.lerp(tailProg, arcFrom, arcTo);
         float curEndDeg = Mth.lerp(headProg, arcFrom, arcTo);
 
-        float rInner = 2.35F * slash.scale;
-        float rOuter = 3.75F * slash.scale;
+        float rInner = 2.45F * slash.scale;
+        float rOuter = 4.15F * slash.scale;
 
         pose.pushPose();
         pose.translate(slash.origin.x - camPos.x, slash.origin.y - camPos.y, slash.origin.z - camPos.z);
         Matrix4f m = pose.last().pose();
 
-        VertexConsumer vc = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_arc", TEX_SLASH_ARC));
-        final int segs = 24;
-        for (int i = 0; i < segs; i++) {
-            float u0 = i / (float) segs;
-            float u1 = (i + 1) / (float) segs;
-            float a0 = (float) Math.toRadians(Mth.lerp(u0, curStartDeg, curEndDeg));
-            float a1 = (float) Math.toRadians(Mth.lerp(u1, curStartDeg, curEndDeg));
+        if (alpha > 4) {
+            VertexConsumer vc = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_arc", TEX_SLASH_ARC));
+            final int segs = 24;
+            for (int i = 0; i < segs; i++) {
+                float u0 = i / (float) segs;
+                float u1 = (i + 1) / (float) segs;
+                float a0 = (float) Math.toRadians(Mth.lerp(u0, curStartDeg, curEndDeg));
+                float a1 = (float) Math.toRadians(Mth.lerp(u1, curStartDeg, curEndDeg));
 
-            float s0 = Mth.sin(u0 * (float) Math.PI);
-            float s1 = Mth.sin(u1 * (float) Math.PI);
-            float rOut0 = rOuter * (0.88F + 0.14F * s0);
-            float rOut1 = rOuter * (0.88F + 0.14F * s1);
-            float rIn0 = Mth.lerp(s0, rOuter * 0.86F, rInner);
-            float rIn1 = Mth.lerp(s1, rOuter * 0.86F, rInner);
+                float s0 = Mth.sin(u0 * (float) Math.PI);
+                float s1 = Mth.sin(u1 * (float) Math.PI);
+                float rOut0 = rOuter * (0.88F + 0.14F * s0);
+                float rOut1 = rOuter * (0.88F + 0.14F * s1);
+                float rIn0 = Mth.lerp(s0, rOuter * 0.86F, rInner);
+                float rIn1 = Mth.lerp(s1, rOuter * 0.86F, rInner);
 
-            Vec3 d0 = fwd.scale(Mth.cos(a0)).add(planeX.scale(Mth.sin(a0)));
-            Vec3 d1 = fwd.scale(Mth.cos(a1)).add(planeX.scale(Mth.sin(a1)));
+                Vec3 d0 = fwd.scale(Mth.cos(a0)).add(planeX.scale(Mth.sin(a0)));
+                Vec3 d1 = fwd.scale(Mth.cos(a1)).add(planeX.scale(Mth.sin(a1)));
 
-            float arch0 = 0.26F * s0 * slash.scale;
-            float arch1 = 0.26F * s1 * slash.scale;
-            float band0 = 0.46F * s0 * slash.scale;
-            float band1 = 0.46F * s1 * slash.scale;
+                float arch0 = 0.28F * s0 * slash.scale;
+                float arch1 = 0.28F * s1 * slash.scale;
+                float band0 = 0.50F * s0 * slash.scale;
+                float band1 = 0.50F * s1 * slash.scale;
 
-            Vec3 pOut0 = d0.scale(rOut0).add(planeNormal.scale(arch0 + band0 * 0.72F));
-            Vec3 pOut1 = d1.scale(rOut1).add(planeNormal.scale(arch1 + band1 * 0.72F));
-            Vec3 pIn0 = d0.scale(rIn0).add(planeNormal.scale(arch0 - band0 * 0.85F));
-            Vec3 pIn1 = d1.scale(rIn1).add(planeNormal.scale(arch1 - band1 * 0.85F));
+                Vec3 pOut0 = d0.scale(rOut0).add(planeNormal.scale(arch0 + band0 * 0.72F));
+                Vec3 pOut1 = d1.scale(rOut1).add(planeNormal.scale(arch1 + band1 * 0.72F));
+                Vec3 pIn0 = d0.scale(rIn0).add(planeNormal.scale(arch0 - band0 * 0.85F));
+                Vec3 pIn1 = d1.scale(rIn1).add(planeNormal.scale(arch1 - band1 * 0.85F));
 
-            emitQuadVec(vc, m,
-                    pOut0, u0, 0.0F,
-                    pOut1, u1, 0.0F,
-                    pIn1, u1, 1.0F,
-                    pIn0, u0, 1.0F,
-                    255, 255, 255, alpha);
+                emitQuadVec(vc, m,
+                        pOut0, u0, 0.0F,
+                        pOut1, u1, 0.0F,
+                        pIn1, u1, 1.0F,
+                        pIn0, u0, 1.0F,
+                        255, 255, 255, alpha);
+            }
+
+            VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_ink_flecks", TEX_INK_FLECK));
+            Vec3 toCam = camPos.subtract(slash.origin.add(fwd.scale(2.8))).normalize();
+            Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
+            ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
+            Vec3 iu = toCam.cross(ir).normalize();
+            for (int i = 0; i < 18; i++) {
+                float u = 0.14F + 0.78F * (i / 17.0F);
+                float sU = Mth.sin(u * (float) Math.PI);
+                float ang = (float) Math.toRadians(Mth.lerp(u, curStartDeg, curEndDeg));
+                Vec3 dir = fwd.scale(Mth.cos(ang)).add(planeX.scale(Mth.sin(ang)));
+                float jitterR = rOuter * (0.90F + 0.18F * (0.5F + 0.5F * Mth.sin(i * 4.3F))) + nearLife * 0.55F;
+                float jitterN = 0.24F * sU + 0.26F * Mth.sin(i * 7.1F) * (0.45F + nearLife);
+                Vec3 pos = dir.scale(jitterR).add(planeNormal.scale(jitterN));
+                float sz = (0.030F + 0.028F * (i % 3 == 0 ? 1.0F : 0.45F)) * slash.scale * (1.0F - 0.45F * nearLife);
+                emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.45F, sz * 0.72F, 10, 4, 7, (int) (235 * nearFade));
+            }
         }
 
-        VertexConsumer inkVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_ink_flecks", TEX_INK_FLECK));
-        Vec3 toCam = camPos.subtract(slash.origin.add(fwd.scale(2.8))).normalize();
-        Vec3 ir = new Vec3(0, 1, 0).cross(toCam);
-        ir = ir.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : ir.normalize();
-        Vec3 iu = toCam.cross(ir).normalize();
-        for (int i = 0; i < 14; i++) {
-            float u = 0.14F + 0.78F * (i / 13.0F);
-            float sU = Mth.sin(u * (float) Math.PI);
-            float ang = (float) Math.toRadians(Mth.lerp(u, curStartDeg, curEndDeg));
-            Vec3 dir = fwd.scale(Mth.cos(ang)).add(planeX.scale(Mth.sin(ang)));
-            float jitterR = rOuter * (0.90F + 0.18F * (0.5F + 0.5F * Mth.sin(i * 4.3F))) + life * 0.45F;
-            float jitterN = 0.24F * sU + 0.26F * Mth.sin(i * 7.1F) * (0.45F + life);
-            Vec3 pos = dir.scale(jitterR).add(planeNormal.scale(jitterN));
-            float sz = (0.026F + 0.026F * (i % 3 == 0 ? 1.0F : 0.45F)) * slash.scale * (1.0F - 0.45F * life);
-            emitBillboardAt(inkVc, m, pos, ir, iu, sz * 1.45F, sz * 0.72F, 10, 4, 7, (int) (230 * fade));
-        }
-
-        renderSlashFront(buffer, m, fwd, planeX, planeNormal, slash.scale, life, fade);
+        // 奔涌 160~220 格裂山断界巨型弯月剑气洪波（主刀浪 + 追击黑墨副浪 + 炽白熔金斩锋！）
+        renderSlashFront(buffer, m, fwd, planeX, planeNormal, slash.scale, life, waveFade);
         pose.popPose();
     }
 
     private static void renderSlashFront(MultiBufferSource buffer, Matrix4f m, Vec3 fwd, Vec3 across, Vec3 normal,
                                          float scale, float life, float fade) {
+        if (fade <= 0.02F) return;
         float travel = easeOutCubic(life);
-        float reach = Mth.lerp(travel, 6.0F, 46.0F);
-        float span = Mth.lerp(travel, 2.9F, 7.2F) * scale;
-        float intensity = Mth.clamp(life / 0.12F, 0.0F, 1.0F) * fade;
+        float maxReach = Mth.clamp(125.0F * scale, 110.0F, 220.0F);
+        float reach = Mth.lerp(travel, 6.5F, maxReach);
+        float span = Mth.lerp(travel, 4.2F, 22.0F) * scale;
+        float intensity = Mth.clamp(life / 0.10F, 0.0F, 1.0F) * fade;
+
         VertexConsumer ink = buffer.getBuffer(BladeRenderTypes.translucentLayer("slash_travel_front", TEX_SLASH_ARC));
-        emitSlashFront(ink, m, fwd, across, normal, reach, span, 1.52F * scale,
-                255, 154, 125, (int) (248 * intensity));
+        // 主裂地炽红黑墨巨弧
+        emitSlashFront(ink, m, fwd, across, normal, reach, span, 2.85F * scale,
+                255, 148, 108, (int) (250 * intensity));
+        // 紧随其后的第二道狂草黑墨余震弧，拉出毁天灭地的纵深厚度！
+        if (reach > 14.0F) {
+            emitSlashFront(ink, m, fwd, across, normal, reach * 0.74F, span * 0.84F, 1.95F * scale,
+                    48, 12, 16, (int) (210 * intensity));
+        }
+        // 锋利刺目的白金炽炎领锋
         VertexConsumer edge = buffer.getBuffer(BladeRenderTypes.additiveLayer("slash_travel_edge", TEX_SOFT_GLOW));
-        emitSlashFront(edge, m, fwd, across, normal, reach + 0.08F, span * 0.92F, 0.13F * scale,
-                255, 234, 170, (int) (210 * intensity));
+        emitSlashFront(edge, m, fwd, across, normal, reach + 0.14F, span * 0.95F, 0.34F * scale,
+                255, 236, 172, (int) (232 * intensity));
     }
 
     private static void emitSlashFront(VertexConsumer consumer, Matrix4f m, Vec3 fwd, Vec3 across, Vec3 normal,

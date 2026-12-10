@@ -1,6 +1,7 @@
 package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
@@ -26,7 +27,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -37,10 +37,12 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
-import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -49,23 +51,17 @@ import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 
+import static com.wanyeyouri.item.NirvanaSkillProfile.*;
+
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * 「万业有日涅槃无枝」（v3.2 跨存档修复 + 温润火焰音效 + 超级大蓄涤空 + 低调简约文风）：
- * <ul>
- *   <li><b>左键「斩」</b>：72 格（4.5 区块）爆山裂地三连斩（达到原右键蓄力级规模）；</li>
- *   <li><b>右键轻点「蜃楼」</b>：112 格（7 区块）静默索敌，极速火锋贯穿目标并击穿后方 40 格山体；</li>
- *   <li><b>右键蓄力「日炎」</b>：加长加粗至 112 格（7 区块）× 27 格宽烈焰巨峡；</li>
- *   <li><b>右键长蓄 ≥ 52 tick「涤空」</b>：148 格（9.25 区块）× 48 格宽遮天日炎，直接将前方彻底打空；</li>
- *   <li><b>潜行 + 右键「显日」</b>：背后显化 12 秒大日领域。</li>
- * </ul>
- */
+/** Server-authoritative casts for the Nirvana blade. */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public class NirvanaBladeItem extends SwordItem {
     public static final float ATTACK_DAMAGE = 20.0F;
@@ -187,24 +183,8 @@ public class NirvanaBladeItem extends SwordItem {
         if (player.isShiftKeyDown()) {
             if (!level.isClientSide && player instanceof ServerPlayer sp && level instanceof ServerLevel sLevel) {
                 if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) return InteractionResultHolder.fail(stack);
-                int duration = 240;
-                NirvanaDomainHandler.activateDomain(sp, duration);
-                if (isTerrainDamageEnabled(stack)) {
-                    NirvanaTerrainSculptor.scorchDomainGround(sLevel, sp.position());
-                }
-                TriRealmEngine.forEachMirroredRealm(sp, (other, offset) -> {
-                    Vec3 mappedPos = sp.position().add(offset);
-                    if (isTerrainDamageEnabled(stack)) {
-                        NirvanaTerrainSculptor.scorchDomainGround(other, mappedPos);
-                    }
-                    AABB area = new AABB(
-                            mappedPos.x - 10.0, mappedPos.y - 6.0, mappedPos.z - 10.0,
-                            mappedPos.x + 10.0, mappedPos.y + 6.0, mappedPos.z + 10.0);
-                    for (LivingEntity e : other.getEntitiesOfClass(LivingEntity.class, area,
-                            ent -> ent != sp && ent.isAlive())) {
-                        NirvanaCausalEngine.dealCausalStrike(other, sp, e, 48.0F);
-                    }
-                });
+                int duration = DOMAIN_DURATION_TICKS;
+                NirvanaDomainHandler.activateDomain(sp, duration, isTerrainDamageEnabled(stack));
                 sp.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, duration, 0, false, false));
                 sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, duration, 2, false, false));
                 sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, duration, 1, false, false));
@@ -306,7 +286,7 @@ public class NirvanaBladeItem extends SwordItem {
             fireSuperOverchargeBeam(serverLevel, sp, terrain);
             if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 85);
         } else {
-            float power = Mth.clamp((float) used / FULL_CHARGE_TICKS, 0.50F, 1.15F);
+            float power = Mth.clamp((float) (used - MIN_BEAM_TICKS) / (FULL_CHARGE_TICKS - MIN_BEAM_TICKS), 0.0F, 1.0F);
             fireSolarBeam(serverLevel, sp, power, terrain);
             if (!sp.isCreative()) sp.getCooldowns().addCooldown(this, 45);
         }
@@ -354,6 +334,10 @@ public class NirvanaBladeItem extends SwordItem {
         ServerLevel level = sp.serverLevel();
         if (p.actionType() == NirvanaActionPayload.ACTION_TOGGLE_TERRAIN) {
             boolean enabled = toggleTerrainDamage(blade);
+            if (!enabled) {
+                NirvanaTerrainSculptor.cancelPending(id);
+                NirvanaDomainHandler.stopScorch(sp);
+            }
             sp.inventoryMenu.broadcastChanges();
             sp.displayClientMessage(
                     Component.translatable(enabled ? "message.wanyeyouri.terrain_on" : "message.wanyeyouri.terrain_off")
@@ -418,28 +402,26 @@ public class NirvanaBladeItem extends SwordItem {
         if (TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
             return;
         }
-        boolean triAll = TriRealmEngine.isActive(player);
-        boolean doCarve = terrain || triAll;
-        executeMirageInLevel(level, player, hintId, eye, look, doCarve, triAll);
+        executeMirageInLevel(level, player, hintId, eye, look, terrain);
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) ->
-                executeMirageInLevel(other, player, -1, eye.add(offset), look, true, true));
+                executeMirageInLevel(other, player, -1, eye.add(offset), look, terrain));
     }
 
     private static void executeMirageInLevel(ServerLevel level, ServerPlayer player, int hintId,
-                                             Vec3 eye, Vec3 look, boolean terrain, boolean destroyAll) {
+                                             Vec3 eye, Vec3 look, boolean terrain) {
         boolean isPrimary = level == player.serverLevel();
         Entity target = null;
         if (hintId >= 0 && isPrimary) {
             Entity found = NirvanaCausalEngine.resolveRoot(level.getEntity(hintId));
             if (isMirageTarget(found, player)) {
                 Vec3 to = found.getBoundingBox().getCenter().subtract(eye);
-                if (to.lengthSqr() <= 120.0 * 120.0 && to.normalize().dot(look) >= Math.cos(Math.toRadians(20.0))) {
+                if (to.lengthSqr() <= 330.0 * 330.0 && to.normalize().dot(look) >= Math.cos(Math.toRadians(20.0))) {
                     target = found;
                 }
             }
         }
         if (target == null) {
-            target = findFallbackRayTarget(level, player, eye, look, 112.0);
+            target = findFallbackRayTarget(level, player, eye, look, MIRAGE_LOCK_RANGE);
         }
 
         Vec3 targetCenter;
@@ -451,9 +433,15 @@ public class NirvanaBladeItem extends SwordItem {
             Vec3 toTarget = targetCenter.subtract(eye);
             thrustDir = toTarget.lengthSqr() < 1e-4 ? look : toTarget.normalize();
         } else {
-            HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(48.0)),
-                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-            targetCenter = hit.getType() == HitResult.Type.MISS ? eye.add(look.scale(26.0)) : hit.getLocation();
+            Vec3 end = eye.add(look.scale(96));
+            ClipContext aim = new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player);
+            targetCenter = BlockGetter.traverseBlocks(eye, end, aim, (context, pos) -> {
+                var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+                if (chunk == null) return null;
+                var state = chunk.getBlockState(pos);
+                var hit = context.getBlockShape(state, level, pos).clip(eye, end, pos);
+                return hit == null ? null : hit.getLocation();
+            }, context -> end);
             thrustDir = look;
         }
 
@@ -461,23 +449,19 @@ public class NirvanaBladeItem extends SwordItem {
         right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
         Vec3 riftPos = targetCenter.subtract(thrustDir.scale(5.4)).add(right.scale(1.1)).add(0.0, 0.65, 0.0);
         Vec3 pierceDir = targetCenter.subtract(riftPos).normalize();
-        Vec3 exitPos = targetCenter.add(pierceDir.scale(14.5));
-
-        if (target != null) {
-            NirvanaCausalEngine.executeMirageDecapitation(level, player, target);
-        }
-        for (int s = 1; s <= 18; s++) {
-            Vec3 p = riftPos.lerp(exitPos.add(pierceDir.scale(14.0)), s / 18.0);
-            AABB box = new AABB(p.x - 2.6, p.y - 2.6, p.z - 2.6, p.x + 2.6, p.y + 2.6, p.z + 2.6);
-            for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, box,
-                    e -> isMirageTarget(e, player))) {
-                NirvanaCausalEngine.executeMirageDecapitation(level, player, other);
+        Vec3 exitPos = riftPos.add(pierceDir.scale(MIRAGE_PIERCE_LEN));
+        Set<Entity> severed = new HashSet<>();
+        if (target != null && NirvanaCausalEngine.executeMirageDecapitation(level, player, target)) severed.add(target);
+        AABB corridor = new AABB(riftPos, exitPos).inflate(MIRAGE_CORRIDOR_RADIUS);
+        for (Entity raw : level.getEntities(player, corridor)) {
+            Entity root = NirvanaCausalEngine.resolveRoot(raw);
+            if (!(root instanceof LivingEntity) || !isMirageTarget(root, player) || severed.contains(root)) continue;
+            if (intersectsBeam(raw.getBoundingBox(), riftPos, pierceDir, MIRAGE_PIERCE_LEN, MIRAGE_CORRIDOR_RADIUS)) {
+                NirvanaCausalEngine.executeMirageDecapitation(level, player, root);
+                severed.add(root);
             }
         }
-
-        if (terrain) {
-            NirvanaTerrainSculptor.carveMiragePierce(level, riftPos, targetCenter, pierceDir, destroyAll);
-        }
+        if (terrain) NirvanaTerrainSculptor.scheduleMiragePierce(level, riftPos, pierceDir, player.getUUID());
 
         if (isPrimary) {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -492,33 +476,21 @@ public class NirvanaBladeItem extends SwordItem {
         }
     }
 
-    /** 普通蓄力「日炎」（加长加粗至 112 格 / 7 区块 × 宽达 27 格！）。 */
     private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         if (!isFinite(eye) || !isUsableDirection(look)) return;
-        Vec3 right = new Vec3(-look.z, 0.0, look.x);
-        right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
-
-        double maxDist = 66.0 + 44.0 * power; // 最多 ~116 格（横跨 7 区块！）
-        Vec3 start = eye.add(look.scale(1.55)).add(right.scale(0.35)).add(0.0, -0.18, 0.0);
-        Vec3 end = eye.add(look.scale(maxDist));
-
-        boolean triAll = TriRealmEngine.isActive(player);
-        if (terrain || triAll) {
-            NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power, triAll);
-        }
-
-        double beamLen = start.distanceTo(end);
-        double radius = 8.0 + 5.5 * power;
-        float dmg = 130.0F + 170.0F * power;
-        sweepBeamDamage(level, player, start, end, look, beamLen, radius, dmg, 2.2, 4);
-
+        double length = Mth.lerp(power, SOLAR_BEAM_MIN_LEN, SOLAR_BEAM_MAX_LEN);
+        double radius = Mth.lerp(power, SOLAR_BEAM_MIN_RADIUS, SOLAR_BEAM_MAX_RADIUS);
+        float damage = Mth.lerp(power, SOLAR_BEAM_BASE_DAMAGE, SOLAR_BEAM_MAX_DAMAGE);
+        Vec3 start = eye.add(look.scale(1.55));
+        Vec3 end = start.add(look.scale(length));
+        if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(level, start, end, power, player.getUUID());
+        sweepBeamDamage(level, player, start, end, look, length, radius, damage, 2.2);
         TriRealmEngine.forEachMirroredRealm(player, (other, offset) -> {
-            Vec3 mStart = start.add(offset);
-            Vec3 mEnd = end.add(offset);
-            NirvanaTerrainSculptor.carveSolarCanyon(other, mStart, mEnd, power, true);
-            sweepBeamDamage(other, player, mStart, mEnd, look, beamLen, radius, dmg, 2.2, 8);
+            Vec3 from = start.add(offset), to = end.add(offset);
+            if (terrain) NirvanaTerrainSculptor.carveSolarCanyon(other, from, to, power, player.getUUID());
+            sweepBeamDamage(other, player, from, to, look, length, radius, damage, 2.2);
         });
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -528,7 +500,7 @@ public class NirvanaBladeItem extends SwordItem {
                 NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
-                power * 1.25F, 28.0F));
+                Mth.lerp(power, 0.75F, 1.45F), 28.0F));
     }
 
     /** 超级大蓄「涤空」：按服务器视距直扫至天际（开启地形破坏时一眼望去彻底无物；关闭时仅歼灭实体保留地形）。 */
@@ -536,93 +508,86 @@ public class NirvanaBladeItem extends SwordItem {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         if (!isFinite(eye) || !isUsableDirection(look)) return;
-        Vec3 right = new Vec3(-look.z, 0.0, look.x);
-        right = right.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : right.normalize();
-
-        boolean triAll = TriRealmEngine.isActive(player);
-        double maxDist = (terrain || triAll)
-                ? NirvanaTerrainSculptor.carveHorizonAnnihilation(level, player.position(), look)
-                : 240.0;
-        Vec3 start = eye.add(look.scale(1.95)).add(right.scale(0.20)).add(0.0, -0.12, 0.0);
-        Vec3 end = eye.add(look.scale(Math.min(maxDist, 240.0)));
-
-        // 清空整个前向视距扇面内的全部敌对/普通生物与掉落物，不留半点浮空杂物
-        wipeHorizonEntities(level, player, player.position(), look, maxDist);
-
-        TriRealmEngine.forEachMirroredRealm(player, (other, offset) -> {
-            Vec3 mappedFeet = player.position().add(offset);
-            double otherDist = NirvanaTerrainSculptor.carveHorizonAnnihilation(other, mappedFeet, look);
-            wipeHorizonEntities(other, player, mappedFeet, look, otherDist);
-        });
+        var origins = new LinkedHashMap<>(TriRealmEngine.getMirroredOrigins(player));
+        origins.put(level, player.position());
+        // Preflight all dimensions on the server thread so a full mirror cannot leave a partial cast.
+        boolean createScars = terrain;
+        if (terrain) {
+            for (var realm : origins.keySet()) {
+                if (!InfiniteAnnihilationSavedData.get(realm).hasCapacity()) {
+                    player.displayClientMessage(Component.translatable("message.wanyeyouri.scars_full",
+                            realm.dimension().location().toString()), true);
+                    createScars = false;
+                    break;
+                }
+            }
+        }
+        long run = createScars ? CausalLawEngine.getOrStartState(player).runId : 0L;
+        UUID cast = UUID.randomUUID();
+        double bound = Math.max(320.0, level.getServer().getPlayerList().getViewDistance() * 16.0 + 32.0);
+        for (var entry : origins.entrySet()) {
+            ServerLevel realm = entry.getKey();
+            Vec3 feet = entry.getValue();
+            var scar = AnnihilationScar.create(realm, cast, player.getUUID(), run, feet, look);
+            if (createScars) AnnihilationScarScheduler.registerScarAndQueueLoaded(realm, scar, feet);
+            wipeHorizonEntities(realm, player, scar, bound);
+        }
+        Vec3 start = eye.add(look.scale(1.95));
+        Vec3 end = eye.add(look.scale(HORIZON_VISUAL_BEAM_LEN));
 
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 WanYeSounds.SOLAR_OVERCHARGE.get(), SoundSource.PLAYERS, 1.45F, 0.92F);
 
-        // power = 3.2F 触发客户端「视距涤空」五环遮天洪流特效！
         WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_SOLAR_BEAM, player.getId(),
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
-                3.2F, 46.0F));
+                3.5F, 56.0F));
     }
 
-    private static void wipeHorizonEntities(ServerLevel level, ServerPlayer caster, Vec3 feet, Vec3 look, double maxDist) {
-        boolean verticalMode = Math.abs(look.y) >= 0.78;
-        double hLen = Math.hypot(look.x, look.z);
-        double fx = verticalMode ? 0.0 : look.x / Math.max(1e-5, hLen);
-        double fz = verticalMode ? 1.0 : look.z / Math.max(1e-5, hLen);
-        double rx = -fz, rz = fx;
-
-        int yCutMin = NirvanaTerrainSculptor.horizonMinY(level, feet, look);
-        int yCutMax = NirvanaTerrainSculptor.horizonMaxY(level, feet, look);
-        if (yCutMin > yCutMax) return;
-        double bound = Math.min(maxDist, 260.0);
-        AABB bigBox = new AABB(
-                feet.x - bound, yCutMin, feet.z - bound,
-                feet.x + bound, yCutMax + 1.0, feet.z + bound);
-        for (Entity e : level.getEntities(caster, bigBox, ent -> ent != caster && ent.isAlive())) {
-            if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
-            double vx = e.getX() - feet.x;
-            double vz = e.getZ() - feet.z;
-            boolean inside;
-            if (verticalMode) {
-                inside = e.getY() >= yCutMin && e.getY() < yCutMax + 1.0
-                        && Math.hypot(vx, vz) <= NirvanaTerrainSculptor.VERTICAL_HORIZON_RADIUS;
-            } else {
-                double along = vx * fx + vz * fz;
-                double lat = Math.abs(vx * rx + vz * rz);
-                inside = along >= 5.0 && along <= maxDist && lat <= (36.0 + along * 1.68);
-            }
-            if (!inside) continue;
-            if (e instanceof LivingEntity living) {
-                NirvanaCausalEngine.executeMirageDecapitation(level, caster, living);
-            } else if (e instanceof ItemEntity
-                    || e instanceof net.minecraft.world.entity.item.FallingBlockEntity) {
-                e.discard();
-            }
+    private static void wipeHorizonEntities(ServerLevel level, ServerPlayer caster, AnnihilationScar scar, double bound) {
+        if (scar.yCutMin() > scar.yCutMax()) return;
+        double width = scar.baseHalfW() + (bound - scar.startDist()) * scar.fanSlope();
+        double extent = scar.verticalMode() ? scar.vertRadius() : Math.hypot(bound, width);
+        AABB area = new AABB(scar.ox() - extent, scar.yCutMin(), scar.oz() - extent,
+                scar.ox() + extent, scar.yCutMax() + 1.0, scar.oz() + extent);
+        Set<Entity> hit = new HashSet<>();
+        for (Entity raw : level.getEntities(caster, area)) {
+            if (!scar.intersectsEntity(raw.getBoundingBox(), bound)) continue;
+            Entity root = NirvanaCausalEngine.resolveRoot(raw);
+            if (!hit.add(root)) continue;
+            if (root instanceof LivingEntity) NirvanaCausalEngine.tryDealCausalStrike(level, caster, root, Float.MAX_VALUE);
+            else if (root instanceof ItemEntity || root instanceof FallingBlockEntity || root instanceof Projectile) root.discard();
         }
     }
 
+    /** Squared distance to an AABB is convex along a segment. Clamp the closest point to the finite beam. */
+    private static boolean intersectsBeam(AABB box, Vec3 start, Vec3 dir, double length, double radius) {
+        double lo = 0, hi = length;
+        for (int i = 0; i < 24; i++) {
+            double t = (lo + hi) * 0.5;
+            double x = start.x + t * dir.x, y = start.y + t * dir.y, z = start.z + t * dir.z;
+            double dx = x - Mth.clamp(x, box.minX, box.maxX);
+            double dy = y - Mth.clamp(y, box.minY, box.maxY);
+            double dz = z - Mth.clamp(z, box.minZ, box.maxZ);
+            if (dx * dx + dy * dy + dz * dz <= radius * radius) return true;
+            if (dx * dir.x + dy * dir.y + dz * dir.z < 0) lo = t;
+            else hi = t;
+        }
+        return box.distanceToSqr(start.add(dir.scale((lo + hi) * 0.5))) <= radius * radius + 1e-8;
+    }
+
     private static void sweepBeamDamage(ServerLevel level, ServerPlayer player, Vec3 start, Vec3 end,
-                                        Vec3 look, double beamLen, double radius, float dmg,
-                                        double kbScale, int particleStride) {
-        Set<LivingEntity> hitSet = new HashSet<>();
-        int samples = Math.max(14, (int) Math.ceil(beamLen / 3.0));
-        for (int i = 1; i <= samples; i++) {
-            double t = i / (double) samples;
-            Vec3 p = start.lerp(end, t);
-            AABB box = new AABB(p.x - radius, p.y - radius, p.z - radius, p.x + radius, p.y + radius, p.z + radius);
-            for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
-                    ent -> ent != player && ent.isAlive())) {
-                if (hitSet.add(target) && NirvanaCausalEngine.tryDealCausalStrike(level, player, target, dmg)) {
-                    Vec3 kb = look.scale(kbScale).add(0.0, 0.9, 0.0);
-                    target.push(kb.x, kb.y, kb.z);
-                    target.hurtMarked = true;
-                }
-            }
-            if (i % particleStride == 0) {
-                level.sendParticles(WanYeParticles.NIRVANA_EMBER.get(),
-                        p.x, p.y, p.z, 5, 1.8, 1.8, 1.8, 0.16);
+                                        Vec3 look, double length, double radius, float damage, double knockback) {
+        Set<Entity> hit = new HashSet<>();
+        for (Entity raw : level.getEntities(player, new AABB(start, end).inflate(radius))) {
+            Entity target = NirvanaCausalEngine.resolveRoot(raw);
+            if (!(target instanceof LivingEntity) || hit.contains(target)
+                    || !intersectsBeam(raw.getBoundingBox(), start, look, length, radius)) continue;
+            hit.add(target);
+            if (NirvanaCausalEngine.tryDealCausalStrike(level, player, target, damage)) {
+                target.push(look.x * knockback, look.y * knockback + 0.9, look.z * knockback);
+                target.hurtMarked = true;
             }
         }
     }
@@ -692,12 +657,11 @@ public class NirvanaBladeItem extends SwordItem {
             default -> -26.0F;
         };
 
-        // 2) 现世模式：72 格广域剑气横扫（开启三界同观时三界同步破坏一切！）
-        boolean triAll = TriRealmEngine.isActive(sp);
+        // The terrain toggle follows the cast into every mirrored realm.
         Vec3 slashOrigin = eye.add(0, -0.18, 0);
-        executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain || triAll, triAll);
+        executeSlashInLevel(level, sp, slashOrigin, look, combo, tilt, terrain);
         TriRealmEngine.forEachMirroredRealm(sp, (other, offset) ->
-                executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, true, true));
+                executeSlashInLevel(other, sp, slashOrigin.add(offset), look, combo, tilt, terrain));
 
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                 WanYeSounds.BLADE_SLASH.get(), SoundSource.PLAYERS, 0.82F,
@@ -711,30 +675,15 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     private static void executeSlashInLevel(ServerLevel level, ServerPlayer sp, Vec3 slashOrigin,
-                                            Vec3 look, int combo, float tilt, boolean terrain, boolean destroyAll) {
-        Set<LivingEntity> hitSet = new HashSet<>();
-        for (int s = 1; s <= 18; s++) {
-            double d = 2.4 + s * 3.85;
-            Vec3 p = slashOrigin.add(look.scale(d));
-            double r = 4.2 + s * 0.42;
-            AABB box = new AABB(p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r);
-            for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
-                    ent -> ent != sp && ent.isAlive())) {
-                if (hitSet.add(e) && NirvanaCausalEngine.tryDealCausalStrike(level, sp, e, combo == 2 ? 96.0F : 68.0F)) {
-                    Vec3 kb = look.scale(1.45).add(0, combo == 1 ? 0.72 : 0.42, 0);
-                    e.push(kb.x, kb.y, kb.z);
-                    e.hurtMarked = true;
-                }
-            }
-        }
-        if (terrain) {
-            NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt, destroyAll);
-        }
+                                            Vec3 look, int combo, float tilt, boolean terrain) {
+        double length = SLASH_DIST[combo];
+        Vec3 end = slashOrigin.add(look.scale(length));
+        sweepBeamDamage(level, sp, slashOrigin, end, look, length, 12.0, SLASH_DAMAGE[combo], 3.5 + combo);
+        if (terrain) NirvanaTerrainSculptor.carveSlashTrench(level, slashOrigin, look, tilt, length, sp.getUUID());
     }
 
     private static Entity findFallbackRayTarget(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
-        AABB search = new AABB(eye.x - range, eye.y - range, eye.z - range,
-                eye.x + range, eye.y + range, eye.z + range);
+        AABB search = new AABB(eye, eye.add(look.scale(range))).inflate(range * Math.sin(Math.toRadians(13.5)));
         Entity best = null;
         double bestScore = Double.MAX_VALUE;
         double minDot = Math.cos(Math.toRadians(13.5));
@@ -755,8 +704,9 @@ public class NirvanaBladeItem extends SwordItem {
     }
 
     private static boolean isMirageTarget(Entity target, ServerPlayer player) {
-        return target != null && target != player && target.isAlive()
-                && !(target instanceof ArmorStand || target instanceof ItemFrame || target instanceof ItemEntity)
+        return target instanceof LivingEntity && target != player && target.isAlive()
+                && !(target instanceof ServerPlayer sp && (!player.canHarmPlayer(sp) || FalseWorldEngine.isIsolatedFrom(sp, player)))
+                && !(target instanceof ArmorStand)
                 && !(target instanceof Player p && (p.isCreative() || p.isSpectator()));
     }
 
