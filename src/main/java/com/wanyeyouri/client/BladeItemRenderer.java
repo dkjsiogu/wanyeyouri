@@ -3,6 +3,7 @@ package com.wanyeyouri.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.registry.WanYeItems;
@@ -124,6 +125,19 @@ public class BladeItemRenderer extends BlockEntityWithoutLevelRenderer {
         } else {
             // THIRD_PERSON_RIGHT_HAND / LEFT_HAND / HEAD / NONE
             pose.translate(0.5F, 0.5F, 0.5F);
+            if (thirdPersonHand && player != null) {
+                boolean rightContext = context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+                InteractionHand matchedHand = (rightContext == (player.getMainArm() == HumanoidArm.RIGHT))
+                        ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                if (stack == player.getItemInHand(matchedHand)) {
+                    float thrustBlend = PlayerBladeAnimator.getThrustBlend(player.getId(), time, charge);
+                    if (thrustBlend > 0.001F) {
+                        // 刺剑式：将竖立剑身绕本地 Z 轴顺时针压平 +110°（左手 -110°），使剑尖沿手臂水平直刺正前方！
+                        pose.mulPose(Axis.ZP.rotationDegrees((rightContext ? 110.0F : -110.0F) * thrustBlend));
+                        pose.translate(0.0F, 0.24F * thrustBlend, 0.0F);
+                    }
+                }
+            }
             if (charge > 0.0F && thirdPersonHand) {
                 float shake = 0.014F * charge * (1.0F + 0.35F * visStage) * Mth.sin(time * 2.5F);
                 pose.translate(shake, 0.06F * charge, -0.05F * charge);

@@ -68,6 +68,24 @@ public final class PlayerBladeAnimator {
         ACTIONS.put(entityId, new ActionState(action, poMi, gameTime, Math.max(6.0F, durationTicks)));
     }
 
+    /**
+     * 返回实体当前万业右键「刺剑式」平端/突刺融合权重（0..1），
+     * 供 {@link BladeItemRenderer} 在第三人称手部空间将剑尖水平压平直指正前方！
+     */
+    public static float getThrustBlend(int entityId, float time, float charge01) {
+        float blend = charge01 > 0.001F ? Mth.clamp(charge01 * 1.15F, 0.0F, 0.92F) : 0.0F;
+        ActionState st = ACTIONS.get(entityId);
+        if (st != null && (st.action == ACT_MIRAGE_THRUST || st.action == ACT_BEAM_FIRE)) {
+            float p = (time - st.startTick) / st.duration;
+            if (p >= 0.0F && p < 1.0F) {
+                float lunge = p < 0.16F ? (p / 0.16F)
+                        : (p < 0.62F ? 1.0F : 1.0F - (p - 0.62F) / 0.38F);
+                blend = Math.max(blend, Mth.clamp(lunge, 0.0F, 1.0F));
+            }
+        }
+        return blend;
+    }
+
     public static void applyPose(HumanoidModel<?> model, LivingEntity entity,
                                  float limbSwing, float limbSwingAmount, float ageInTicks,
                                  float netHeadYaw, float headPitch) {

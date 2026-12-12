@@ -508,8 +508,8 @@ public final class FalseWorldEngine {
             WanYeNetworking.sendToPlayer(sp, new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_INK_SLICE_REWRITE, sp.getId(),
                     sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0, 1.0F, 18.0F));
-            sp.displayClientMessage(Component.translatableWithFallback("message.wanyeyouri.false_world_condemned",
-                    "已归真界 · %s 个目标将在 2.5 秒后兑现必杀因果", targets).withStyle(ChatFormatting.GREEN), true);
+            sp.displayClientMessage(Component.translatable(
+                    "message.wanyeyouri.false_world_extract", targets).withStyle(ChatFormatting.GREEN), true);
         } else {
             session.verdicts.values().forEach(PrefetchedVerdict::releaseTicket);
             if (reason == ExitReason.COMMIT_EXTRACT) {

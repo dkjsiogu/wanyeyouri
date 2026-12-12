@@ -214,10 +214,15 @@ public final class TriRealmEngine {
         if (enable) {
             // 与假世真界预取身严格双向互斥：先干净收尾假世并复原原始飞行基线，再记录三界飞行基线！
             FalseWorldEngine.abortIfActive(sp);
-            if (!ACTIVE.containsKey(sp.getUUID())) {
+            boolean newlyActivated = !ACTIVE.containsKey(sp.getUUID());
+            if (newlyActivated) {
                 boolean hadMayFly = sp.getAbilities().mayfly;
                 boolean hadFlying = sp.getAbilities().flying;
                 GameType gameMode = sp.gameMode.getGameModeForPlayer();
+                // 在锁定三界 1:1 相对偏移前先同步当前维度锚点，确保打开瞬间正对下界开阔洞窟与末地主岛！
+                PreloadMirrorState pre = updatePreload(sp, server.getTickCount());
+                pre.setAnchor(sp.serverLevel().dimension(), sp.position());
+                pre.markAllDirty();
                 ACTIVE.put(sp.getUUID(), new ActiveState(hadMayFly, hadFlying, gameMode));
                 sp.getAbilities().mayfly = true;
                 sp.getAbilities().flying = true;
@@ -453,6 +458,30 @@ public final class TriRealmEngine {
 
     private static PreloadMirrorState updatePreload(ServerPlayer sp, int now) {
         PreloadMirrorState state = PRELOADS.computeIfAbsent(sp.getUUID(), id -> new PreloadMirrorState(sp, now));
+        if (!isActive(sp)) {
+            ResourceKey<Level> dim = sp.serverLevel().dimension();
+            Vec3 pos = sp.position();
+            state.setAnchor(dim, pos);
+            if (dim.equals(Level.OVERWORLD)) {
+                double nx = Mth.floor(pos.x / 8.0) + 0.5;
+                double nz = Mth.floor(pos.z / 8.0) + 0.5;
+                if (Math.hypot(nx - state.netherAnchor.x, nz - state.netherAnchor.z) > 24.0) {
+                    state.netherAnchor = new Vec3(nx, 56.0, nz);
+                    state.netherVistaPending = true;
+                    state.snapshots[TriRealmSyncPayload.REALM_NETHER] = null;
+                    state.realmDirty[TriRealmSyncPayload.REALM_NETHER] = true;
+                }
+            } else if (dim.equals(Level.NETHER)) {
+                double ox = Mth.floor(pos.x * 8.0) + 0.5;
+                double oz = Mth.floor(pos.z * 8.0) + 0.5;
+                if (Math.hypot(ox - state.overworldAnchor.x, oz - state.overworldAnchor.z) > 48.0) {
+                    state.overworldAnchor = new Vec3(ox, 78.0, oz);
+                    state.overworldVistaPending = true;
+                    state.snapshots[TriRealmSyncPayload.REALM_OVERWORLD] = null;
+                    state.realmDirty[TriRealmSyncPayload.REALM_OVERWORLD] = true;
+                }
+            }
+        }
         updateMirrorTickets(sp, state);
         return state;
     }
@@ -518,8 +547,8 @@ public final class TriRealmEngine {
             if (ticket != null) {
                 Vec3 mapped = state.mappedPosition(sp, Level.NETHER);
                 BlockPos pos = BlockPos.containing(mapped);
-                if (hasLoadedChunks(ticket.level(), pos.getX() - 48, pos.getZ() - 48,
-                        pos.getX() + 48, pos.getZ() + 48)) {
+                if (hasLoadedChunks(ticket.level(), pos.getX() - 32, pos.getZ() - 32,
+                        pos.getX() + 32, pos.getZ() + 32)) {
                     Vec3 facing = Vec3.directionFromRotation(0, sp.getYRot());
                     Vec3 vista = findOpenNetherVista(ticket.level(), pos.getX(), pos.getZ(), facing.x, facing.z);
                     state.netherAnchor = state.netherAnchor.add(vista.subtract(mapped));
@@ -555,6 +584,7 @@ public final class TriRealmEngine {
         for (int[] off : offsets) {
             int x = baseX + off[0];
             int z = baseZ + off[1];
+            if (nether.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
             // 从熔岩海面 y=34 向上扫至 y=88，寻找最大连续垂直开阔洞窟段
             int airRun = 0;
             int runStart = 34;
@@ -594,14 +624,19 @@ public final class TriRealmEngine {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         // Favor deep, continuous clearance from eye level in the player's viewing direction.
         for (int distance = 1; distance <= 16; distance++) {
-            p.set(Mth.floor(x + 0.5 + lookX * distance), y + 1, Mth.floor(z + 0.5 + lookZ * distance));
+            int lx = Mth.floor(x + 0.5 + lookX * distance);
+            int lz = Mth.floor(z + 0.5 + lookZ * distance);
+            if (nether.getChunkSource().getChunkNow(lx >> 4, lz >> 4) == null) break;
+            p.set(lx, y + 1, lz);
             if (!nether.getBlockState(p).isAir()) break;
             score += distance >= 6 ? 10 : 2;
         }
         for (int side : new int[]{-6, 6}) {
             for (int ahead = 0; ahead <= 12; ahead += 6) {
-                p.set(Mth.floor(x + 0.5 + lookX * ahead - lookZ * side), y + 1,
-                        Mth.floor(z + 0.5 + lookZ * ahead + lookX * side));
+                int lx = Mth.floor(x + 0.5 + lookX * ahead - lookZ * side);
+                int lz = Mth.floor(z + 0.5 + lookZ * ahead + lookX * side);
+                if (nether.getChunkSource().getChunkNow(lx >> 4, lz >> 4) == null) continue;
+                p.set(lx, y + 1, lz);
                 if (nether.getBlockState(p).isAir()) score += 4;
             }
         }

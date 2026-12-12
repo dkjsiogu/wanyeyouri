@@ -862,6 +862,35 @@ public final class WanYeArtShot {
     private static void finish(Minecraft mc) {
         stage = Stage.DONE;
         mc.options.hideGui = false;
+        var server = mc.getSingleplayerServer();
+        Thread watchdog = new Thread(() -> {
+            try {
+                Thread.sleep(20_000L);
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            ArtShotSupport.LOG.error("[{}] SHUTDOWN WATCHDOG: JVM still alive 20s after mc.stop()!", SCENARIO);
+            if (server != null) {
+                for (var lvl : server.getAllLevels()) {
+                    var cm = lvl.getChunkSource().chunkMap;
+                    var le = lvl.getChunkSource().getLightEngine();
+                    ArtShotSupport.LOG.error("[{}]   dim={} hasWork={} lightWork={} loadedChunks={} tickets={}",
+                            SCENARIO, lvl.dimension().location(), cm.hasWork(), le.hasLightWork(),
+                            cm.size(), cm.getDistanceManager().hasTickets());
+                }
+            }
+            for (var entry : Thread.getAllStackTraces().entrySet()) {
+                String n = entry.getKey().getName();
+                if (n.contains("Server") || n.contains("Render") || n.contains("Worker")) {
+                    StringBuilder sb = new StringBuilder();
+                    int lim = Math.min(10, entry.getValue().length);
+                    for (int i = 0; i < lim; i++) sb.append("\n    at ").append(entry.getValue()[i]);
+                    ArtShotSupport.LOG.error("[{}]   thread {} [{}]:{}", SCENARIO, n, entry.getKey().getState(), sb);
+                }
+            }
+        }, "wanyeyouri-shutdown-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
         mc.execute(mc::stop);
     }
 
@@ -2119,24 +2148,34 @@ public final class WanYeArtShot {
         } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 32) {
             ArtShotSupport.grab(mc, "shot-37-titan-blade-first-person");
         } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 38) {
-            // 抓拍万业右键「刺剑式」GeckoLib 全身弓步突刺姿态 (shot-38)！
+            // 抓拍万业右键「刺剑式」GeckoLib 全身弓步水平直刺姿态 + 刺剑爆裂环纹 (shot-38)！
             BladeScaleController.clearShotOverride();
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            setFov(mc, 62);
+            setFov(mc, 60);
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 if (sp.getMainHandItem().is(WanYeItems.blade())) {
                     NirvanaBladeItem.setPowerStage(sp.getMainHandItem(), 0);
+                    sp.inventoryMenu.broadcastChanges();
                 }
             });
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 148.0 2.0");
+            if (mc.player.getMainHandItem().is(WanYeItems.blade())) {
+                NirvanaBladeItem.setPowerStage(mc.player.getMainHandItem(), 0);
+            }
+            BladeScaleController.setInstantStageForShot(0.0F);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 135.0 0.0");
             PlayerBladeAnimator.triggerAction(mc.player.getId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, false,
-                    mc.level.getGameTime(), 18.0F);
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 42) {
+                    mc.level.getGameTime(), 20.0F);
+            // 朝 yaw=135°（-0.707, 0, -0.707）前方叠加真实刺剑式突刺环纹与赤金枪芒！
+            NirvanaWorldEffects.onPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_NIRVANA_THRUST, mc.player.getId(),
+                    0.5, 101.28, 0.5, -0.707, 0.0, -0.707, 1.35F, 1.0F));
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 43) {
             ArtShotSupport.grab(mc, "shot-38-nirvana-thrust-stance");
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 46) {
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 47) {
             // 抓拍破迷除信剑「右键广域挥砍」GeckoLib 全身旋斩 + 双重赤金弯月弧 (shot-39)！
+            BladeScaleController.clearShotOverride();
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 sp.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
@@ -2151,9 +2190,9 @@ public final class WanYeArtShot {
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH, mc.player.getId(),
                     0.5, 101.2, 0.5, 0.0, 0.0, -1.0, 0.0F, 1.35F));
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 50) {
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 51) {
             ArtShotSupport.grab(mc, "shot-39-pomi-right-slash");
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks >= titanShotReadyTick + 56 && ArtShotSupport.pendingShots() == 0) {
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks >= titanShotReadyTick + 57 && ArtShotSupport.pendingShots() == 0) {
             mc.options.keyUse.setDown(false);
             BladeScaleController.clearShotOverride();
             server.execute(() -> {

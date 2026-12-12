@@ -467,7 +467,10 @@ public final class NirvanaTerrainSculptor {
                                             boolean secHasLight, boolean secHasPoi, BlockPos pos) {
         int column = (z << 4) | x;
         int index = (sectionIndex << 12) | (y << 8) | column;
-        if (secHasLight && oldState.getLightEmission(level, pos) > 0) removedLights.set(index);
+        if ((secHasLight && oldState.getLightEmission(level, pos) > 0)
+                || replacement.getLightEmission(level, pos) > 0) {
+            removedLights.set(index);
+        }
         section.setBlockState(x, y, z, replacement, false);
         if (secHasPoi && PoiTypes.hasPoi(oldState)) level.onBlockStateChange(pos, oldState, replacement);
         if (journalChanges != null) journalChanges.set(index);
@@ -496,14 +499,8 @@ public final class NirvanaTerrainSculptor {
 
         int minY = chunk.getMinBuildHeight();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        // Queue new sources as a batch (including magma walls), never one check per new emitter.
-        for (LevelChunkSection section : chunk.getSections()) {
-            if (!section.hasOnlyAir() && section.maybeHas(s -> s.getLightEmission() != 0 || s.hasDynamicLightEmission())) {
-                lightEngine.propagateLightSources(chunkPos);
-                break;
-            }
-        }
-        // Empty sections already have a status update. Always cover seams, plus a sparse interior grid.
+        // 绝不调用创世专用的 lightEngine.propagateLightSources(chunkPos)（低优先级队列会在卸载 updateChunkStatus 之后重新启用光照并卡死关服！）
+        // Empty sections already have a status update. Always cover seams, plus a sparse interior grid + emitted/removed lights.
         for (int column = 0; column < changedColumnYs.length; column++) {
             int relativeY = changedColumnYs[column] - 1;
             if (relativeY < 0 || removedLights.get((relativeY << 8) | column)) continue;
