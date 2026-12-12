@@ -196,8 +196,9 @@ public final class NirvanaWorldEffects {
             }
             case NirvanaEffectPayload.TYPE_GREAT_SUN -> {
                 DOMAINS.put(p.entityId(), new DomainVfx((int) p.param1(), Math.max(1.0F, p.param2())));
-                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, now, 16.0F);
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_GREAT_SUN, false, now, 16.0F);
                 if (localPlayer) {
+                    BladeFirstPersonAnimator.triggerGreatSun(now);
                     NirvanaCameraShake.trigger(0.62F, 16);
                     ApocalypseOverlayRenderer.triggerImpact(0.58F, 16, false);
                 }
@@ -216,10 +217,17 @@ public final class NirvanaWorldEffects {
             }
             case NirvanaEffectPayload.TYPE_MIRAGE_DECAPITATION -> {
                 MIRAGES.add(new MirageStrikeVfx(new Vec3(p.sx(), p.sy(), p.sz()), new Vec3(p.ex(), p.ey(), p.ez()), p.param1(), (int) p.param2()));
-                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 11.0F);
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, false, now, 11.0F);
                 if (localPlayer) {
+                    BladeFirstPersonAnimator.triggerThrust(now, 1.05F);
                     NirvanaCameraShake.trigger(0.45F, 8);
                     ApocalypseOverlayRenderer.triggerImpact(0.46F, 10, false);
+                }
+            }
+            case NirvanaEffectPayload.TYPE_NIRVANA_THRUST -> {
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, false, now, Math.max(9.0F, p.param2()));
+                if (localPlayer) {
+                    BladeFirstPersonAnimator.triggerThrust(now, p.param1());
                 }
             }
             case NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING -> {
@@ -248,9 +256,11 @@ public final class NirvanaWorldEffects {
             case NirvanaEffectPayload.TYPE_FALSE_WORLD_STATE,
                  NirvanaEffectPayload.TYPE_INK_SLICE_REWRITE,
                  NirvanaEffectPayload.TYPE_POMI_SLASH,
+                 NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH,
                  NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY,
                  NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM,
-                 NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX,
+                 NirvanaEffectPayload.TYPE_PREFETCH_WORLD_RIPPLE,
+                 NirvanaEffectPayload.TYPE_CONDEMNED_MARK_PULSE,
                  NirvanaEffectPayload.TYPE_PREFETCH_EXTRACT_BURST -> PrefetchBodyRenderer.onEffectPayload(p);
             default -> {}
         }

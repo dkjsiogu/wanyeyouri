@@ -50,6 +50,13 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import software.bernie.geckolib.animatable.GeoItem;
+import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.util.GeckoLibUtil;
 
 import static com.wanyeyouri.item.NirvanaSkillProfile.*;
 
@@ -63,7 +70,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Server-authoritative casts for the Nirvana blade. */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
-public class NirvanaBladeItem extends SwordItem {
+public class NirvanaBladeItem extends SwordItem implements GeoItem {
+    public static final String GEO_CTRL = "combat";
+    private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     public static final float ATTACK_DAMAGE = 20.0F;
     public static final float ATTACK_SPEED = -2.75F;
 
@@ -88,6 +97,28 @@ public class NirvanaBladeItem extends SwordItem {
 
     public NirvanaBladeItem(Item.Properties properties) {
         super(Tiers.NETHERITE, properties);
+        GeoItem.registerSyncedAnimatable(this);
+    }
+
+    @Override
+    public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
+        controllers.add(new AnimationController<>(this, GEO_CTRL, 2, state -> PlayState.STOP)
+                .triggerableAnim("slash_0", RawAnimation.begin().thenPlay("nirvana_slash_0"))
+                .triggerableAnim("slash_1", RawAnimation.begin().thenPlay("nirvana_slash_1"))
+                .triggerableAnim("slash_2", RawAnimation.begin().thenPlay("nirvana_slash_2"))
+                .triggerableAnim("thrust_lunge", RawAnimation.begin().thenPlay("nirvana_thrust_lunge"))
+                .triggerableAnim("great_sun", RawAnimation.begin().thenPlay("nirvana_great_sun")));
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return geoCache;
+    }
+
+    private static void triggerGeoAnim(ServerLevel level, ServerPlayer player, ItemStack stack, String animName) {
+        if (stack.getItem() instanceof NirvanaBladeItem item) {
+            item.triggerAnim(player, GeoItem.getOrAssignId(stack, level), GEO_CTRL, animName);
+        }
     }
 
     /** 查询该剑当前是否开启地形破坏（默认开启，写入物品 CustomData 跨存档持久保存）。 */
@@ -230,7 +261,7 @@ public class NirvanaBladeItem extends SwordItem {
 
     @Override
     public UseAnim getUseAnimation(ItemStack stack) {
-        return UseAnim.SPEAR;
+        return UseAnim.NONE;
     }
 
     /** 平时持刃仅偶尔响起微弱温暖的木心炭火燃烧声，绝无嘈杂叮当。 */
@@ -271,6 +302,7 @@ public class NirvanaBladeItem extends SwordItem {
                         NirvanaEffectPayload.TYPE_GREAT_SUN, sp.getId(),
                         sp.getX(), sp.getY(), sp.getZ(), 0, 0, 0,
                         duration, sunIntensity));
+                triggerGeoAnim(sLevel, sp, stack, "great_sun");
                 if (!sp.isCreative()) {
                     sp.getCooldowns().addCooldown(this, 160);
                 }
@@ -476,6 +508,7 @@ public class NirvanaBladeItem extends SwordItem {
     /** 「万业蜃楼」：G 斩过去模式下仅精准点杀单一锁定的过去残影（绝不误伤现世或炸地形！）；现世/三界模式下破坏一切！ */
     private static void performMirageStrike(ServerLevel level, ServerPlayer player, int hintId,
                                             Vec3 eye, Vec3 look, boolean terrain, int powerStage, java.util.UUID targetEchoUuid) {
+        CausalLawEngine.ensureRecordingFor(player);
         if (TemporalEchoEngine.isPastModeEnabled(player.getUUID())) {
             if (!TemporalEchoEngine.tryStrikePastEcho(level, player, targetEchoUuid, eye, look, 72.0, true)) {
                 level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -560,10 +593,16 @@ public class NirvanaBladeItem extends SwordItem {
                     riftPos.x, riftPos.y, riftPos.z,
                     exitPos.x, exitPos.y, exitPos.z,
                     targetHeight, 22.0F));
+            WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_NIRVANA_THRUST, player.getId(),
+                    eye.x, eye.y, eye.z, look.x, look.y, look.z,
+                    1.0F, 10.5F));
+            triggerGeoAnim(level, player, heldBlade(player), "thrust_lunge");
         }
     }
 
     private void fireSolarBeam(ServerLevel level, ServerPlayer player, float power, boolean terrain, int powerStage) {
+        CausalLawEngine.ensureRecordingFor(player);
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         if (!isFinite(eye) || !isUsableDirection(look)) return;
@@ -589,6 +628,11 @@ public class NirvanaBladeItem extends SwordItem {
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
                 Mth.lerp(power, 0.75F, 1.45F) * (float) Math.min(1.6, scaleMult), 28.0F));
+        WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
+                NirvanaEffectPayload.TYPE_NIRVANA_THRUST, player.getId(),
+                start.x, start.y, start.z, look.x, look.y, look.z,
+                1.25F, 12.0F));
+        triggerGeoAnim(level, player, heldBlade(player), "thrust_lunge");
     }
 
     /** 超级大蓄「涤空 · 无穷尽」：按服务器视距并持久化延伸至世界边界；全威力巨剑形态下张口再扩张至 2.1×！ */
@@ -634,6 +678,11 @@ public class NirvanaBladeItem extends SwordItem {
                 start.x, start.y, start.z,
                 end.x, end.y, end.z,
                 beamPower, 56.0F));
+        WanYeNetworking.broadcast(player, new NirvanaEffectPayload(
+                NirvanaEffectPayload.TYPE_NIRVANA_THRUST, player.getId(),
+                start.x, start.y, start.z, look.x, look.y, look.z,
+                1.65F, 14.0F));
+        triggerGeoAnim(level, player, heldBlade(player), "thrust_lunge");
     }
 
     private static void wipeHorizonEntities(ServerLevel level, ServerPlayer caster, AnnihilationScar scar, double bound) {
@@ -728,6 +777,7 @@ public class NirvanaBladeItem extends SwordItem {
     private static void performHeavyComboSlash(ServerLevel level, ServerPlayer sp, Vec3 eye, Vec3 look,
                                                float scale, boolean terrain, int powerStage, java.util.UUID targetEchoUuid) {
         if (!isFinite(eye) || !isUsableDirection(look)) return;
+        CausalLawEngine.ensureRecordingFor(sp);
         long now = level.getGameTime();
         long[] st = COMBO_STATE.computeIfAbsent(sp.getUUID(), k -> new long[]{-1L, -1000L});
         long delta = now - st[1];
@@ -769,6 +819,7 @@ public class NirvanaBladeItem extends SwordItem {
                 slashOrigin.x, slashOrigin.y, slashOrigin.z,
                 look.x, look.y, look.z,
                 tilt, scale));
+        triggerGeoAnim(level, sp, heldBlade(sp), "slash_" + combo);
     }
 
     private static void executeSlashInLevel(ServerLevel level, ServerPlayer sp, Vec3 slashOrigin,

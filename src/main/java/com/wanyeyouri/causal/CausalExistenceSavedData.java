@@ -28,7 +28,7 @@ import java.util.UUID;
 /**
  * 存档级持久「因果律存在抹除」名册。
  *
- * <p>当玩家在 8 分 20 秒后的第三击「因果律之罚」中彻底灰飞烟灭后，
+ * <p>当玩家在 8 分 20 秒后的末击「因果律之罚」中彻底灰飞烟灭后，
  * 其 UUID 会被永久写入当前存档的 {@code data/wanyeyouri_causal_exile.dat}，
  * 再次尝试进入本存档时会被因果律直接拦截拒绝进入。</p>
  */
@@ -36,6 +36,7 @@ public final class CausalExistenceSavedData extends SavedData {
     private static final String DATA_NAME = "wanyeyouri_causal_exile";
     private static final String KEY_ERASED = "erased_uuids";
     private static final String KEY_PENDING_DELETE = "pending_delete_uuids";
+    private static final String KEY_PENDING_ARTIFACTS = "pending_artifact_uuids";
     private static final String KEY_TIMERS = "active_timers";
     private static final String KEY_GENERATION = "journal_generation";
 
@@ -63,6 +64,8 @@ public final class CausalExistenceSavedData extends SavedData {
 
     private final Set<UUID> erasedUuids = new HashSet<>();
     private final Set<UUID> pendingDeleteUuids = new HashSet<>();
+    // An unloaded artifact must still be rejected when its entity region is read, even after a restart.
+    private final Set<UUID> pendingArtifacts = new HashSet<>();
     private final Map<UUID, SavedCausalTimer> activeTimers = new HashMap<>();
     private long journalGeneration = 0L;
     private long lastRunId;
@@ -85,6 +88,7 @@ public final class CausalExistenceSavedData extends SavedData {
         CausalExistenceSavedData data = new CausalExistenceSavedData();
         readUuids(tag.getList(KEY_ERASED, Tag.TAG_STRING), data.erasedUuids);
         readUuids(tag.getList(KEY_PENDING_DELETE, Tag.TAG_STRING), data.pendingDeleteUuids);
+        readUuids(tag.getList(KEY_PENDING_ARTIFACTS, Tag.TAG_STRING), data.pendingArtifacts);
         data.pendingDeleteUuids.retainAll(data.erasedUuids);
         data.journalGeneration = tag.getLong(KEY_GENERATION);
         data.lastRunId = tag.getLong("lastRunId");
@@ -138,6 +142,7 @@ public final class CausalExistenceSavedData extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider lookup) {
         tag.put(KEY_ERASED, writeUuids(erasedUuids));
         tag.put(KEY_PENDING_DELETE, writeUuids(pendingDeleteUuids));
+        tag.put(KEY_PENDING_ARTIFACTS, writeUuids(pendingArtifacts));
         tag.putLong(KEY_GENERATION, journalGeneration);
         tag.putLong("lastRunId", lastRunId);
         ListTag timers = new ListTag();
@@ -189,6 +194,16 @@ public final class CausalExistenceSavedData extends SavedData {
         }
     }
 
+    void deferArtifactRemoval(UUID id) {
+        if (pendingArtifacts.add(id)) setDirty();
+    }
+
+    boolean consumeArtifactRemoval(UUID id) {
+        if (!pendingArtifacts.remove(id)) return false;
+        setDirty();
+        return true;
+    }
+
     public void markPendingDelete(UUID uuid) {
         if (erasedUuids.contains(uuid) && pendingDeleteUuids.add(uuid)) setDirty();
     }
@@ -214,17 +229,18 @@ public final class CausalExistenceSavedData extends SavedData {
 
     boolean flushPendingDelete(MinecraftServer server, UUID uuid) {
         var storage = server.overworld().getDataStorage();
-        storage.save();
-        IOUtilities.waitUntilIOWorkerComplete();
-        // NeoForge logs write failures without propagating them to the caller.
+        if (!isErased(uuid) || !pendingDeleteUuids.contains(uuid)) return false;
         try {
+            storage.save();
+            IOUtilities.waitUntilIOWorkerComplete();
+            // NeoForge logs asynchronous write failures. Verify both markers before deleting files.
             CompoundTag written = storage.readTagFromDisk(DATA_NAME, null,
                     SharedConstants.getCurrentVersion().getDataVersion().getVersion()).getCompound("data");
             StringTag id = StringTag.valueOf(uuid.toString());
             if (written.getList(KEY_ERASED, Tag.TAG_STRING).contains(id)
                     && written.getList(KEY_PENDING_DELETE, Tag.TAG_STRING).contains(id)) return true;
             WanYeYouRi.LOGGER.warn("Could not verify the saved causal exile for {}", uuid);
-        } catch (IOException | SecurityException e) {
+        } catch (IOException | RuntimeException e) {
             WanYeYouRi.LOGGER.warn("Could not read the saved causal exile for {}", uuid, e);
         }
         setDirty();

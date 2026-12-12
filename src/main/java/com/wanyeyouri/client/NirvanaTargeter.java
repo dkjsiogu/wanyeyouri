@@ -3,6 +3,7 @@ package com.wanyeyouri.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.item.NirvanaSkillProfile;
+import com.wanyeyouri.item.PoMiBladeItem;
 import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.TemporalEchoPayload.PastEchoEntry;
 import com.wanyeyouri.network.WanYeNetworking;
@@ -56,6 +57,8 @@ public final class NirvanaTargeter {
 
     private static long lastLeftPacketTick = -100L;
     private static long lastPoMiLeftTick = -100L;
+    private static long lastPoMiRightTick = -100L;
+    private static int localPoMiRightStep = 0;
     private static boolean awaitCursorKeyRelease;
 
     private NirvanaTargeter() {
@@ -114,25 +117,20 @@ public final class NirvanaTargeter {
                 eye.x, eye.y, eye.z, look.x, look.y, look.z, echoId));
     }
 
-    /** 客户端短按「破迷除信剑」右键松手时触发「借宝 · 万法剑阵」！ */
-    public static void dispatchPoMiVolley(LocalPlayer player) {
-        if (player == null) return;
-        updatePresentEntityLock(player);
-        int tid = getLockedTargetId();
+    /** 客户端右键「破迷除信剑」触发独立「右键挥砍动作」（双段广域挥砍，零蓄力延迟！）。 */
+    public static void dispatchPoMiRightSlash(LocalPlayer player) {
+        if (player == null || player.level() == null) return;
+        long now = player.level().getGameTime();
+        long delta = now - lastPoMiRightTick;
+        if (delta >= 0L && delta < PoMiBladeItem.RIGHT_SLASH_COOLDOWN_TICKS) return;
+        lastPoMiRightTick = now;
+        int step = (delta < 0L || delta > 34L) ? 0 : (localPoMiRightStep ^ 1);
+        localPoMiRightStep = step;
+        PoMiFirstPersonAnimator.triggerRightSlash(step, now);
         Vec3 eye = player.getEyePosition(1.0F);
         Vec3 look = player.getLookAngle().normalize();
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                NirvanaActionPayload.ACTION_POMI_VOLLEY, tid,
-                eye.x, eye.y, eye.z, look.x, look.y, look.z));
-    }
-
-    /** 客户端潜行右键「破迷除信剑」时携带当前观测 sessionId 提交「退！」撤离包。 */
-    public static void dispatchPoMiRetreat(LocalPlayer player) {
-        if (player == null) return;
-        Vec3 eye = player.getEyePosition(1.0F);
-        Vec3 look = player.getLookAngle().normalize();
-        WanYeNetworking.sendToServer(new NirvanaActionPayload(
-                NirvanaActionPayload.ACTION_POMI_RETREAT, PrefetchBodyRenderer.getLocalSessionId(),
+                NirvanaActionPayload.ACTION_POMI_RIGHT_SLASH, PrefetchBodyRenderer.getLocalSessionId(),
                 eye.x, eye.y, eye.z, look.x, look.y, look.z));
     }
 

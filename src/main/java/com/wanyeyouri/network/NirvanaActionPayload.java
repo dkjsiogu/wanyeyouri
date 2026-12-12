@@ -30,10 +30,10 @@ public record NirvanaActionPayload(
     public static final byte ACTION_TOGGLE_TRIREALM = 4;
     public static final byte ACTION_TRIREALM_LEAP = 5;
     public static final byte ACTION_POMI_SLASH = 6;
-    public static final byte ACTION_POMI_VOLLEY = 7;
+    /** 破迷除信剑右键独立挥砍式（彻底告别照抄蓄力）。 */
+    public static final byte ACTION_POMI_RIGHT_SLASH = 7;
     public static final byte ACTION_TOGGLE_FALSE_WORLD = 8;
     public static final byte ACTION_PREFETCH_EXTRACT = 9;
-    public static final byte ACTION_POMI_RETREAT = 10;
     public static final byte ACTION_CYCLE_POWER_SCALE = 11;
 
     /** 兼容无过去虚影 UUID 的便捷构造器。 */

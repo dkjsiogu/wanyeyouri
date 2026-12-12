@@ -20,8 +20,7 @@ public final class WanYeNetworking {
     private static volatile Consumer<TriRealmSyncPayload> triRealmHandler = p -> {};
     private static volatile Consumer<FalseWorldSyncPayload> falseWorldHandler = p -> {};
     private static volatile Runnable mirageStrikeDispatcher = () -> {};
-    private static volatile Runnable poMiVolleyDispatcher = () -> {};
-    private static volatile Runnable poMiRetreatDispatcher = () -> {};
+    private static volatile Runnable poMiRightSlashDispatcher = () -> {};
     private static volatile Consumer<Boolean> sealUseDispatcher = s -> {};
 
     private WanYeNetworking() {
@@ -51,20 +50,12 @@ public final class WanYeNetworking {
         mirageStrikeDispatcher.run();
     }
 
-    public static void setPoMiVolleyDispatcher(Runnable dispatcher) {
-        poMiVolleyDispatcher = dispatcher;
+    public static void setPoMiRightSlashDispatcher(Runnable dispatcher) {
+        poMiRightSlashDispatcher = dispatcher;
     }
 
-    public static void triggerClientPoMiVolley() {
-        poMiVolleyDispatcher.run();
-    }
-
-    public static void setPoMiRetreatDispatcher(Runnable dispatcher) {
-        poMiRetreatDispatcher = dispatcher;
-    }
-
-    public static void triggerClientPoMiRetreat() {
-        poMiRetreatDispatcher.run();
+    public static void triggerClientPoMiRightSlash() {
+        poMiRightSlashDispatcher.run();
     }
 
     public static void setSealUseDispatcher(Consumer<Boolean> dispatcher) {
@@ -81,7 +72,7 @@ public final class WanYeNetworking {
 
     private static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
         event.registrar(WanYeYouRi.MOD_ID)
-                .versioned("7")
+                .versioned("8")
                 .playToClient(NirvanaEffectPayload.TYPE, NirvanaEffectPayload.STREAM_CODEC, WanYeNetworking::handleClient)
                 .playToClient(TemporalEchoPayload.TYPE, TemporalEchoPayload.STREAM_CODEC, WanYeNetworking::handleTemporal)
                 .playToClient(TriRealmSyncPayload.TYPE, TriRealmSyncPayload.STREAM_CODEC, WanYeNetworking::handleTriRealm)
@@ -112,7 +103,8 @@ public final class WanYeNetworking {
                 if ((type >= NirvanaActionPayload.ACTION_LEFT_SLASH && type <= NirvanaActionPayload.ACTION_TRIREALM_LEAP)
                         || type == NirvanaActionPayload.ACTION_CYCLE_POWER_SCALE) {
                     NirvanaBladeItem.handleActionPacket(sp, payload);
-                } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH && type <= NirvanaActionPayload.ACTION_POMI_RETREAT) {
+                } else if (type >= NirvanaActionPayload.ACTION_POMI_SLASH
+                        && type <= NirvanaActionPayload.ACTION_PREFETCH_EXTRACT) {
                     FalseWorldEngine.handleActionPacket(sp, payload);
                 }
             }

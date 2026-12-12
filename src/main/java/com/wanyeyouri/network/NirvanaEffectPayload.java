@@ -34,6 +34,10 @@ public record NirvanaEffectPayload(
     public static final byte TYPE_POMI_RETREAT_VORTEX = 13;
     public static final byte TYPE_PREFETCH_EXTRACT_BURST = 14;
     public static final byte TYPE_POWER_UNLEASH = 15;
+    public static final byte TYPE_POMI_RIGHT_SLASH = 16;
+    public static final byte TYPE_PREFETCH_WORLD_RIPPLE = 17;
+    public static final byte TYPE_CONDEMNED_MARK_PULSE = 18;
+    public static final byte TYPE_NIRVANA_THRUST = 19;
 
     public static final Type<NirvanaEffectPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_effect"));

@@ -4,17 +4,11 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import com.wanyeyouri.WanYeYouRi;
-import com.wanyeyouri.item.PoMiBladeItem;
-import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
@@ -60,20 +54,8 @@ public class PoMiBladeRenderer extends BlockEntityWithoutLevelRenderer {
         float time = ticks + partial;
 
         float charge = 0.0F;
-        LocalPlayer player = mc.player;
         boolean thirdPersonHand = context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
                 || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
-        if (player != null && (context.firstPerson() || thirdPersonHand) && player.isUsingItem()) {
-            InteractionHand usedHand = player.getUsedItemHand();
-            HumanoidArm usedArm = usedHand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
-            boolean rightContext = context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
-                    || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
-            if (rightContext == (usedArm == HumanoidArm.RIGHT)
-                    && (context.firstPerson() || stack == player.getItemInHand(usedHand))
-                    && player.getUseItem().is(WanYeItems.poMiBlade())) {
-                charge = Mth.clamp((player.getTicksUsingItem() + partial) / (float) PoMiBladeItem.FULL_LANCE_TICKS, 0.0F, 1.0F);
-            }
-        }
 
         if (context == ItemDisplayContext.FIXED) {
             pose.translate(0.5F, 0.14F, 0.50F);
@@ -87,10 +69,6 @@ public class PoMiBladeRenderer extends BlockEntityWithoutLevelRenderer {
             pose.translate(0.5F, 0.5F, 0.5F);
             if (thirdPersonHand) {
                 pose.scale(0.92F, 0.96F, 0.92F);
-                if (charge > 0.0F) {
-                    float shake = 0.012F * charge * Mth.sin(time * 2.9F);
-                    pose.translate(shake, 0.05F * charge, -0.04F * charge);
-                }
             } else if (context == ItemDisplayContext.HEAD) {
                 pose.mulPose(Axis.ZP.rotationDegrees(45.0F));
             }

@@ -112,16 +112,10 @@ public final class WanYeClient {
                 NirvanaTargeter.dispatchMirageStrike(mc.player);
             }
         });
-        WanYeNetworking.setPoMiVolleyDispatcher(() -> {
+        WanYeNetworking.setPoMiRightSlashDispatcher(() -> {
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             if (mc.player != null) {
-                NirvanaTargeter.dispatchPoMiVolley(mc.player);
-            }
-        });
-        WanYeNetworking.setPoMiRetreatDispatcher(() -> {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.player != null) {
-                NirvanaTargeter.dispatchPoMiRetreat(mc.player);
+                NirvanaTargeter.dispatchPoMiRightSlash(mc.player);
             }
         });
         WanYeNetworking.setSealUseDispatcher(sneaking -> {
@@ -148,12 +142,9 @@ public final class WanYeClient {
                 return BladeFirstPersonAnimator.apply(pose, player, arm, stack, partialTick, equipProcess, swingProcess);
             }
 
-            /** 第三人称蓄力释放「涅槃日炎柱」时高举重刃前指。 */
+            /** 第三人称由 GeckoLib 关键帧 + PlayerBladeAnimator 全接管（刺剑式/连斩/唤日），屏蔽原版僵硬三叉戟举手。 */
             @Override
             public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
-                if (entity.isUsingItem() && entity.getUsedItemHand() == hand) {
-                    return HumanoidModel.ArmPose.THROW_SPEAR;
-                }
                 return HumanoidModel.ArmPose.ITEM;
             }
         }, WanYeItems.WAN_YE_YOU_RI);
@@ -173,9 +164,6 @@ public final class WanYeClient {
 
             @Override
             public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
-                if (entity.isUsingItem() && entity.getUsedItemHand() == hand) {
-                    return HumanoidModel.ArmPose.THROW_SPEAR;
-                }
                 return HumanoidModel.ArmPose.ITEM;
             }
         }, WanYeItems.PO_MI_CHU_XIN);

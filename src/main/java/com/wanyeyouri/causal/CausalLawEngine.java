@@ -2,44 +2,51 @@ package com.wanyeyouri.causal;
 
 import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.item.AnnihilationScarScheduler;
-import com.wanyeyouri.item.InfiniteAnnihilationSavedData;
 import com.wanyeyouri.causal.CausalExistenceSavedData.SavedCausalTimer;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.item.NirvanaCausalEngine;
+import com.wanyeyouri.item.NirvanaDomainHandler;
+import com.wanyeyouri.item.NirvanaTerrainSculptor;
+import com.wanyeyouri.trirealm.TriRealmEngine;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
 import com.wanyeyouri.registry.WanYeSounds;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.PrimaryLevelData;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -52,39 +59,33 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * 「因果律之罚」与「因果律修正」核心调度引擎（v4.0 — 8 分 20 秒光速延迟致敬《日月同错》！）。
- *
- * <h3>完整三幕演出流程：</h3>
- * <ol>
- *   <li><b>潜伏计数（8 分 20 秒 = 10,000 ticks）</b>：自玩家第一次拿起「万业有日涅槃无枝」起，
- *       静默开启 {@link CausalJournal} 记录此后一切地形毁灭与生灵死亡；</li>
- *   <li><b>第一击（8:20 到达 → 劈死回生存模式）</b>：悄无声息的漫天惨白青蓝分形雷网当头劈落，
- *       最高规格无视创造/无敌/图腾/免死逻辑，强制切为生存模式并即死；</li>
- *   <li><b>第二击（复活后 50 ticks，或死亡后 140 ticks → 劈入旁观者并展开「因果律修正」）</b>：第二道遮天惨白闪电劈落，
- *       强制打入旁观者模式浮空俯瞰大地，全屏浮现水平银白扫描线，亲眼见证此前一切毁灭的山河与死去生灵按时间倒序回放复原！</li>
- *   <li><b>第三击（一切修正完毕后 45 ticks → 存在抹除！）</b>：最后一道静谧苍白雷瀑吞噬旁观者，
- *       清空物品与数据、删除 {@code playerdata/<uuid>.dat}、将该 UUID 永久写入存档黑名单并断开连接——此身彻底从该存档抹除！</li>
- * </ol>
- */
+/** 首击即死并立即转入旁观回放，末击在回放结束后永久抹除。 */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public final class CausalLawEngine {
     /** 8 分 20 秒 = 500 秒 = 10,000 ticks（太阳光抵达地球的时间）。 */
     public static final int DEFAULT_DURATION_TICKS = 10_000;
 
     public enum Phase {
-        COUNTDOWN,           // 正在累积 8 分 20 秒因果延迟
-        WAIT_STRIKE_2,       // 第一击已劈死回生存，等待复活/推进第二击
-        REWINDING,           // 第二击已打入旁观者，正在回放「因果律修正」
-        WAIT_STRIKE_3,       // 世界已全部修正，等待最后一击彻底抹除存在
-        ERASED,              // 已彻底抹除
-        ERASING,             // 第三击已降临，等待旁观者看完雷光
-        SAFE_RETURN_PENDING  // 中止抹除后等待找到经校验的实心安全立足点再切回生存
+        COUNTDOWN, REWINDING, WAIT_STRIKE_3, ERASING, ERASED
+    }
+
+    // Older saves may be between the old first and second strikes.
+    private static Phase savedPhase(String name) {
+        return switch (name) {
+            case "WAIT_STRIKE_2" -> Phase.REWINDING;
+            default -> Phase.valueOf(name);
+        };
+    }
+
+    private static boolean spectatorLocked(PlayerCausalState state) {
+        return state != null && (state.phase == Phase.REWINDING || state.phase == Phase.WAIT_STRIKE_3
+                || state.phase == Phase.ERASING);
     }
 
     public static final class PlayerCausalState {
@@ -101,7 +102,6 @@ public final class CausalLawEngine {
         public long runId;
         public long startSeq = 1L;
         private boolean rewindFinished;
-        private boolean rewindIncomplete;
     }
 
     private static final Map<UUID, PlayerCausalState> STATES = new ConcurrentHashMap<>();
@@ -119,6 +119,22 @@ public final class CausalLawEngine {
     }
 
     public static PlayerCausalState getOrStartState(ServerPlayer player) {
+        return getOrStartState(player, false);
+    }
+
+    /** Start the sentence before a weapon's first world mutation on the pickup/attack tick. */
+    public static void ensureRecordingFor(ServerPlayer sp) {
+        MinecraftServer server = sp.getServer();
+        if (server == null || CausalExistenceSavedData.get(server).isErased(sp.getUUID())) return;
+        PlayerCausalState state = STATES.get(sp.getUUID());
+        if (state == null) {
+            getOrStartState(sp);
+        } else if (needsJournal(state)) {
+            CausalJournal.beginRecording();
+        }
+    }
+
+    private static PlayerCausalState getOrStartState(ServerPlayer player, boolean dryRun) {
         return STATES.computeIfAbsent(player.getUUID(), id -> {
             boolean adoptPreRecorded = CausalJournal.isRecording() && STATES.isEmpty();
             if (!adoptPreRecorded) {
@@ -128,15 +144,13 @@ public final class CausalLawEngine {
             CausalJournal.beginRecording();
             PlayerCausalState state = new PlayerCausalState();
             state.journalGeneration = CausalJournal.getGeneration();
-            var data = CausalExistenceSavedData.get(player.serverLevel().getServer());
-            state.runId = data.allocateRunId();
             state.startSeq = startSeq;
-            if (!adoptPreRecorded && CausalJournal.isRewinding()) {
-                // Another player's multi-tick rewind is writing uncaptured restorations right now,
-                // so this new sentence's baseline cannot be guaranteed complete for Strike 3.
-                state.rewindIncomplete = true;
+            state.dryRunNoKick = dryRun;
+            if (!dryRun) {
+                var data = CausalExistenceSavedData.get(player.serverLevel().getServer());
+                state.runId = data.allocateRunId();
+                saveState(data, id, state);
             }
-            saveState(data, id, state);
             return state;
         });
     }
@@ -153,11 +167,8 @@ public final class CausalLawEngine {
     /** 供指令或演示随时修改剩余倒计时（秒）。 */
     public static void setTimerSeconds(ServerPlayer player, int seconds) {
         PlayerCausalState st = getOrStartState(player);
-        if (st.phase != Phase.COUNTDOWN && st.phase != Phase.WAIT_STRIKE_2) {
-            st.rewindIncomplete = true;
-        }
-        st.phase = Phase.COUNTDOWN;
-        st.ticksRemaining = Math.max(1, seconds * 20);
+        if (st.phase != Phase.COUNTDOWN) return;
+        st.ticksRemaining = (int) Math.clamp(seconds * 20L, 1L, Integer.MAX_VALUE);
         st.stageTimer = 0;
         st.dryRunNoKick = false;
         st.rewindFinished = false;
@@ -168,11 +179,8 @@ public final class CausalLawEngine {
 
     /** 供指令或演示立刻触发 8 分 20 秒因果律之罚与修正全流程！ */
     public static void triggerNow(ServerPlayer player, boolean dryRunNoKick) {
-        PlayerCausalState st = getOrStartState(player);
-        if (st.phase != Phase.COUNTDOWN && st.phase != Phase.WAIT_STRIKE_2) {
-            st.rewindIncomplete = true;
-        }
-        st.phase = Phase.COUNTDOWN;
+        PlayerCausalState st = getOrStartState(player, dryRunNoKick);
+        if (st.phase != Phase.COUNTDOWN) return;
         st.ticksRemaining = 1;
         st.stageTimer = 0;
         st.dryRunNoKick = dryRunNoKick;
@@ -212,7 +220,7 @@ public final class CausalLawEngine {
             PlayerCausalState st = entry.getValue();
             if (!needsJournal(st)) continue;
             hasAny = true;
-            if (st.phase == Phase.WAIT_STRIKE_2 || st.phase == Phase.REWINDING
+            if (st.phase == Phase.REWINDING
                     || server.getPlayerList().getPlayer(entry.getKey()) != null) {
                 hasOnline = true;
                 break;
@@ -231,24 +239,25 @@ public final class CausalLawEngine {
         SavedCausalTimer saved = CausalExistenceSavedData.get(server).getTimer(owner);
         if (saved == null || saved.runId() != runId || saved.rewindFinished()) return false;
         try {
-            return usesJournal(Phase.valueOf(saved.phaseName()));
+            return usesJournal(savedPhase(saved.phaseName()));
         } catch (IllegalArgumentException ignored) {
             return false;
         }
     }
 
     private static boolean needsJournal(PlayerCausalState state) {
-        return state.phase == Phase.COUNTDOWN || state.phase == Phase.WAIT_STRIKE_2
+        return state.phase == Phase.COUNTDOWN
                 || (state.phase == Phase.REWINDING && !state.rewindFinished);
     }
 
     private static boolean usesJournal(Phase phase) {
-        return phase == Phase.COUNTDOWN || phase == Phase.WAIT_STRIKE_2 || phase == Phase.REWINDING;
+        return phase == Phase.COUNTDOWN || phase == Phase.REWINDING;
     }
 
     private static void saveState(CausalExistenceSavedData data, UUID id, PlayerCausalState state) {
+        if (state.dryRunNoKick) return;
         data.setJournalGeneration(CausalJournal.getGeneration());
-        if (state.dryRunNoKick || state.phase == Phase.ERASED) {
+        if (state.phase == Phase.ERASED) {
             data.removeTimer(id);
             return;
         }
@@ -268,30 +277,39 @@ public final class CausalLawEngine {
         CausalExistenceSavedData data = CausalExistenceSavedData.get(server);
         UUID id = sp.getUUID();
         if (data.isErased(id)) {
-            sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
+            disconnectErased(sp, data);
             return;
         }
         PlayerCausalState active = STATES.get(id);
         if (active != null) {
             if (needsJournal(active)) CausalJournal.beginRecording();
+            if (spectatorLocked(active)) resumeSpectator(server, sp, active);
             return;
         }
         SavedCausalTimer timer = data.getTimer(id);
         if (timer == null) return;
+        if ("SAFE_RETURN_PENDING".equals(timer.phaseName())) {
+            data.removeTimer(id);
+            if (sp.isSpectator()) sp.setGameMode(GameType.SURVIVAL);
+            return;
+        }
         PlayerCausalState state = new PlayerCausalState();
         try {
-            state.phase = Phase.valueOf(timer.phaseName());
+            state.phase = savedPhase(timer.phaseName());
         } catch (IllegalArgumentException ignored) {
             data.removeTimer(id);
             return;
         }
         if (state.phase == Phase.ERASED) {
-            data.removeTimer(id);
+            data.markErased(id);
+            queueDataDelete(server, data, id);
+            data.flushPendingDelete(server, id);
+            disconnectErased(sp, data);
             return;
         }
         state.runId = timer.runId() == 0 ? data.allocateRunId() : timer.runId();
         state.ticksRemaining = Math.max(0, timer.ticksRemaining());
-        state.stageTimer = Math.max(0, timer.stageTimer());
+        state.stageTimer = "WAIT_STRIKE_2".equals(timer.phaseName()) ? 0 : Math.max(0, timer.stageTimer());
         state.aliveAfterStrike1Ticks = Math.max(0, timer.aliveAfterStrike1Ticks());
         state.spectatorDim = timer.spectatorDim();
         state.spectatorAnchor = new Vec3(timer.sx(), timer.sy(), timer.sz());
@@ -299,45 +317,64 @@ public final class CausalLawEngine {
         state.spectatorYaw = timer.syaw();
         state.journalGeneration = timer.journalGeneration();
         state.rewindFinished = timer.rewindFinished();
-        long generation = CausalJournal.getGeneration();
-        // Keep a live scar bound to its countdown across restarts. The lost in-memory
-        // history must still prevent Strike 3 from treating a partial rewind as complete.
-        if (state.journalGeneration != generation && state.phase == Phase.COUNTDOWN) {
-            for (ServerLevel level : server.getAllLevels()) {
-                if (InfiniteAnnihilationSavedData.get(level).activeScars().stream()
-                        .anyMatch(s -> s.ownerUuid().equals(id) && s.runId() == state.runId)) {
-                    state.rewindIncomplete = true;
-                    state.journalGeneration = generation;
-                    break;
-                }
+        if (state.journalGeneration != CausalJournal.getGeneration()) {
+            // The journal lives in memory. Resume the sentence even when a restart lost earlier entries.
+            if (needsJournal(state)) {
+                WanYeYouRi.LOGGER.warn("Resuming causal sentence {} for {} with a new journal after restart", state.phase, id);
             }
-        }
-        if (state.journalGeneration != generation) {
-            // Across a server restart the in-memory rewind journal is gone; abort any uncompleted journal-backed sentence
-            // rather than allowing eventual Strike 3 erasure without full world recovery.
-            if (usesJournal(state.phase)) {
-                AnnihilationScarScheduler.revoke(server, id, state.runId);
-                WanYeYouRi.LOGGER.warn("Clearing interrupted causal sentence ({}) for {} after server restart cleared its journal",
-                        state.phase, id);
-                if (state.phase == Phase.REWINDING && sp.isSpectator()) {
-                    if (!tryRestoreFromSpectatorSafely(server, sp, state, 0)) {
-                        state.phase = Phase.SAFE_RETURN_PENDING;
-                        state.stageTimer = 0;
-                        state.journalGeneration = generation;
-                        STATES.put(id, state);
-                        saveState(data, id, state);
-                        return;
-                    }
-                }
-                data.removeTimer(id);
-                return;
-            }
-            state.journalGeneration = generation;
-            saveState(data, id, state);
+            state.journalGeneration = CausalJournal.getGeneration();
         }
         state.startSeq = CausalJournal.currentSeq();
         STATES.put(id, state);
-        if (needsJournal(state)) CausalJournal.beginRecording();
+        if (needsJournal(state)) {
+            CausalJournal.beginSentenceEpoch();
+            CausalJournal.beginRecording();
+        }
+        if (spectatorLocked(state)) {
+            stopDestruction(server, sp, state);
+            resumeSpectator(server, sp, state);
+        }
+        saveState(data, id, state);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onChangeGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && spectatorLocked(STATES.get(sp.getUUID()))) {
+            event.setCanceled(event.getNewGameMode() != GameType.SPECTATOR);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onRespawnPosition(PlayerRespawnPositionEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        PlayerCausalState st = STATES.get(sp.getUUID());
+        if (!spectatorLocked(st) || st.spectatorDim == null) return;
+        ServerLevel level = sp.serverLevel().getServer().getLevel(st.spectatorDim);
+        if (level != null) {
+            event.setDimensionTransition(new DimensionTransition(level, st.spectatorAnchor, Vec3.ZERO,
+                    st.spectatorYaw, 26.0F, DimensionTransition.DO_NOTHING));
+        }
+    }
+
+    // Clone is fired before the vanilla respawn packet is constructed.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.getEntity() instanceof ServerPlayer sp && spectatorLocked(STATES.get(sp.getUUID()))) {
+            forceSpectator(sp);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        var data = CausalExistenceSavedData.get(sp.serverLevel().getServer());
+        if (data.isErased(sp.getUUID())) {
+            sp.connection.player = sp;
+            disconnectErased(sp, data);
+        } else if (spectatorLocked(STATES.get(sp.getUUID()))) {
+            forceSpectator(sp);
+            clearPossessions(sp);
+        }
     }
 
     @SubscribeEvent
@@ -347,12 +384,12 @@ public final class CausalLawEngine {
         UUID id = sp.getUUID();
         CausalExistenceSavedData data = CausalExistenceSavedData.get(server);
         PlayerCausalState state = STATES.get(id);
-        if (state != null && state.phase == Phase.ERASING) {
-            // Leaving during the lightning ends the viewing interval and still commits the erasure.
-            if (markErased(server, id, state, data)) STATES.remove(id);
-        } else if (data.isErased(id)) {
-            data.markPendingDelete(id);
-            PENDING_DATA_DELETE.put(id, server.getTickCount() + 3);
+        if (state != null && state.phase == Phase.ERASING && !state.dryRunNoKick) {
+            // Closing the connection during the last flash cannot evade the sentence.
+            commitErasure(server, sp, state, data);
+        }
+        if (data.isErased(id)) {
+            queueDataDelete(server, data, id);
             STATES.remove(id);
         } else if (state != null) {
             saveState(data, id, state);
@@ -364,7 +401,7 @@ public final class CausalLawEngine {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
         if (event.getLevel() instanceof ServerLevel sl && CausalJournal.isRecording()) {
-            CausalJournal.recordBlockBeforeChange(sl, event.getPos(), event.getState());
+            CausalJournal.recordBlockBeforeChangeWithoutContainerItems(sl, event.getPos(), event.getState());
         }
     }
 
@@ -388,10 +425,73 @@ public final class CausalLawEngine {
             for (BlockPos pos : event.getAffectedBlocks()) {
                 BlockState st = sl.getBlockState(pos);
                 if (!st.isAir()) {
-                    CausalJournal.recordBlockBeforeChange(sl, pos, st);
+                    CausalJournal.recordBlockBeforeChangeWithoutContainerItems(sl, pos, st);
                 }
             }
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public static void onLivingDrops(LivingDropsEvent event) {
+        if (isUnderCausalExecution(event.getEntity().getUUID())) {
+            event.getDrops().clear();
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public static void onExperienceDrop(LivingExperienceDropEvent event) {
+        if (isUnderCausalExecution(event.getEntity().getUUID())) {
+            event.setDroppedExperience(0);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onArtifactJoin(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel sl)) return;
+        Entity entity = event.getEntity();
+        if (!CausalJournal.isArtifact(entity)) return;
+        if (!event.loadedFromDisk() && !CAUSAL_EXECUTION_SET.isEmpty() && CausalJournal.isDrop(entity)) {
+            for (UUID id : CAUSAL_EXECUTION_SET) {
+                ServerPlayer target = sl.getServer().getPlayerList().getPlayer(id);
+                if (target != null && target.level() == sl && entity.distanceToSqr(target) <= 24.0 * 24.0) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+        }
+        if (CausalJournal.shouldSuppressArtifact(sl, entity, event.loadedFromDisk())) {
+            event.setCanceled(true);
+        } else if (!event.loadedFromDisk() && CausalJournal.isRecording()) {
+            CausalJournal.recordSpawnedArtifact(sl, entity);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeave(EntityLeaveLevelEvent event) {
+        Entity entity = event.getEntity();
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (entity instanceof ServerPlayer sp && sp.getRemovalReason() == Entity.RemovalReason.UNLOADED_WITH_PLAYER
+                && PENDING_DATA_DELETE.containsKey(sp.getUUID())) {
+            // PlayerList.remove has written all four files. Integrated servers may stop before another tick.
+            MinecraftServer server = level.getServer();
+            var data = CausalExistenceSavedData.get(server);
+            if (data.isErased(sp.getUUID()) && data.flushPendingDelete(server, sp.getUUID())
+                    && deletePlayerDataFiles(server, sp.getUUID())) {
+                data.clearPendingDelete(sp.getUUID());
+                PENDING_DATA_DELETE.remove(sp.getUUID());
+            }
+        } else if (entity.getRemovalReason() != null && entity.getRemovalReason().shouldDestroy()
+                && CausalJournal.isArtifact(entity)) {
+            CausalJournal.forgetDestroyedArtifact(entity.getUUID());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onCausalEffectRemoval(MobEffectEvent.Remove event) {
+        if (event.getEntity() instanceof ServerPlayer sp && (isUnderCausalExecution(sp.getUUID())
+                || spectatorLocked(STATES.get(sp.getUUID())))) event.setCanceled(false);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
@@ -444,7 +544,7 @@ public final class CausalLawEngine {
         clearAll();
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
         CausalExistenceSavedData exileData = CausalExistenceSavedData.get(server);
@@ -452,27 +552,21 @@ public final class CausalLawEngine {
         processPendingDataDeletes(server, exileData, now);
         CausalJournal.RewindCompletion completion = CausalJournal.stepRewind(server);
         if (completion != null) {
-            if (completion.incomplete() && completion.maxSkippedSeq() > 0L) {
-                // Any earlier unfinished sentence whose interval covered the skipped horizon snapshot
-                // also cannot achieve complete world recovery and must not authorize Strike 3.
-                for (PlayerCausalState other : STATES.values()) {
-                    if (needsJournal(other) && other.startSeq <= completion.maxSkippedSeq()) {
-                        other.rewindIncomplete = true;
-                    }
+            PlayerCausalState finished = STATES.get(completion.owner());
+            if (finished != null && finished.phase == Phase.REWINDING) {
+                if (completion.incomplete() || CausalJournal.wasTruncatedSince(finished.startSeq)) {
+                    WanYeYouRi.LOGGER.warn("Incomplete causal journal for {} (last skipped entry {})",
+                            completion.owner(), completion.maxSkippedSeq());
                 }
-            }
-            PlayerCausalState finishedState = STATES.get(completion.owner());
-            if (finishedState != null && finishedState.phase == Phase.REWINDING) {
-                if (completion.incomplete()) finishedState.rewindIncomplete = true;
-                finishedState.rewindFinished = true;
-                saveState(exileData, completion.owner(), finishedState);
+                finished.rewindFinished = true;
+                saveState(exileData, completion.owner(), finished);
             }
         }
 
         // 1) 侦测任何新拿起「万业有日涅槃无枝」的玩家，启动 8 分 20 秒因果计时与历史记录
-        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer sp : List.copyOf(server.getPlayerList().getPlayers())) {
             if (exileData.isErased(sp.getUUID())) {
-                sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
+                disconnectErased(sp, exileData);
                 continue;
             }
             if (!STATES.containsKey(sp.getUUID()) && hasBladeInInventory(sp)) {
@@ -485,106 +579,60 @@ public final class CausalLawEngine {
             UUID uuid = e.getKey();
             PlayerCausalState st = e.getValue();
             ServerPlayer sp = server.getPlayerList().getPlayer(uuid);
-            if (sp == null) continue;
+            if (exileData.isErased(uuid)) continue;
+            if (sp == null && st.phase == Phase.COUNTDOWN) continue;
+            if (sp != null && spectatorLocked(st)) {
+                if (!sp.isAlive()) sp = resumeSpectator(server, sp, st);
+                else forceSpectator(sp);
+            }
 
             Phase previousPhase = st.phase;
             switch (st.phase) {
                 case COUNTDOWN -> {
-                    // 假世因果隔绝可暂停 8:20 潜伏倒计时，但不阻塞强制 dryRun 或最后一 tick 裁决
-                    boolean pausedByFalseWorld = FalseWorldEngine.isActive(uuid)
-                            && !st.dryRunNoKick && st.ticksRemaining > 1;
-                    if (!pausedByFalseWorld) {
-                        st.ticksRemaining--;
-                        // 仅在最后 10 秒给出极简冷峻征兆
-                        if (st.ticksRemaining == 200) {
-                            sp.displayClientMessage(
-                                    Component.translatable("message.wanyeyouri.causal_warning")
-                                            .withStyle(ChatFormatting.AQUA),
-                                    true);
-                        }
-                        if (st.ticksRemaining <= 0) {
-                            executeStrikeOne(sp, st);
-                        }
+                    if (--st.ticksRemaining == 200) {
+                        sp.displayClientMessage(Component.translatable("message.wanyeyouri.causal_warning")
+                                .withStyle(ChatFormatting.AQUA), true);
                     }
-                }
-                case WAIT_STRIKE_2 -> {
-                    st.stageTimer++;
-                    if (sp.isAlive()) {
-                        st.aliveAfterStrike1Ticks++;
-                    }
-                    // 复活后停留 2.5 秒（50 tick），或死后超时 7 秒，第二击因果律之罚降临！
-                    if (st.aliveAfterStrike1Ticks >= 50 || st.stageTimer >= 140) {
-                        executeStrikeTwoAndBeginRewind(server, sp, st);
-                    }
+                    if (st.ticksRemaining <= 0) executeStrikeOneAndBeginRewind(server, sp, st);
                 }
                 case REWINDING -> {
                     st.stageTimer++;
-                    // 确保玩家维持旁观者，持续推送水平扫描线与轻柔倒带声
-                    if (sp.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
-                        sp.setGameMode(GameType.SPECTATOR);
-                    }
                     if (!st.rewindFinished && !CausalJournal.hasActiveRewind()) {
-                        claimRewindForPlayer(uuid, st);
+                        CausalJournal.tryStartRewind(uuid, st.startSeq);
                     }
-                    if (st.stageTimer % 25 == 1) {
+                    if (sp != null && st.stageTimer % 25 == 1) {
                         sendCorrectionHud(sp, 36.0F);
                     }
-                    if (st.stageTimer % 52 == 1) {
+                    if (sp != null && st.stageTimer % 52 == 1) {
                         sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                                 WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.78F, 1.0F);
                     }
-                    // 正常流程至少给旁观者 65 tick 观赏倒带演出。
-                    if (st.rewindFinished && (st.dryRunNoKick || st.stageTimer >= 65)) {
-                        if (st.rewindIncomplete) {
-                            WanYeYouRi.LOGGER.warn("Skipping irreversible causal erasure for {} because full rewind recovery was incomplete",
-                                    uuid);
-                            sp.displayClientMessage(
-                                    Component.translatable("message.wanyeyouri.causal_incomplete")
-                                            .withStyle(ChatFormatting.GOLD),
-                                    true);
-                            if (tryRestoreFromSpectatorSafely(server, sp, st, 0)) {
-                                STATES.remove(uuid);
-                                exileData.removeTimer(uuid);
-                            } else {
-                                st.phase = Phase.SAFE_RETURN_PENDING;
-                                st.stageTimer = 0;
-                                saveState(exileData, uuid, st);
-                            }
-                            continue;
-                        }
+                    if (st.rewindFinished && st.stageTimer >= 65) {
                         st.phase = Phase.WAIT_STRIKE_3;
                         st.stageTimer = 0;
-                        sp.displayClientMessage(
-                                Component.translatable("message.wanyeyouri.causal_restored")
-                                        .withStyle(ChatFormatting.WHITE),
-                                true);
-                    }
-                }
-                case SAFE_RETURN_PENDING -> {
-                    if (sp.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
-                        sp.setGameMode(GameType.SPECTATOR);
-                    }
-                    if (st.stageTimer % 5 == 0) {
-                        int ringIndex = st.stageTimer / 5;
-                        int ringRadius = Math.min(512, 16 * (1 + (ringIndex % 32)));
-                        if (tryRestoreFromSpectatorSafely(server, sp, st, ringRadius)) {
-                            STATES.remove(uuid);
-                            exileData.removeTimer(uuid);
-                            continue;
+                        if (sp != null) {
+                            sp.displayClientMessage(
+                                    Component.translatable("message.wanyeyouri.causal_restored")
+                                            .withStyle(ChatFormatting.WHITE),
+                                    true);
                         }
                     }
-                    st.stageTimer++;
                 }
                 case WAIT_STRIKE_3 -> {
                     st.stageTimer++;
-                    if (st.dryRunNoKick && st.stageTimer == 25) sendCorrectionHud(sp, 36.0F);
+                    if (sp != null && st.dryRunNoKick && st.stageTimer == 25) sendCorrectionHud(sp, 36.0F);
                     if (st.stageTimer >= 45) {
-                        executeStrikeThree(sp, st);
+                        if (sp != null) executeFinalErasure(sp, st);
+                        else {
+                            st.phase = Phase.ERASING;
+                            st.stageTimer = 0;
+                        }
                     }
                 }
                 case ERASING -> {
-                    if (++st.stageTimer == 18 || (st.stageTimer > 18 && now % 40 == 0)) {
-                        eraseExistence(server, sp, st, exileData);
+                    if (++st.stageTimer >= 18) {
+                        if (sp != null) eraseExistence(server, sp, st, exileData);
+                        else eraseOfflineExistence(server, uuid, st, exileData);
                     }
                 }
                 case ERASED -> {
@@ -595,159 +643,36 @@ public final class CausalLawEngine {
         syncJournalRecording(server);
     }
 
-    private static void claimRewindForPlayer(UUID owner, PlayerCausalState ownerState) {
-        ownerState.rewindIncomplete |= CausalJournal.wasTruncatedSince(ownerState.startSeq);
-        int extracted = CausalJournal.tryStartRewind(owner, ownerState.startSeq);
-        if (extracted > 0) {
-            // If an earlier sentence rewinds past a later sentence's startSeq, it consumes/alters the later
-            // player's baseline; mark those overlapping later sentences incomplete so they cannot authorize Strike 3.
-            for (Map.Entry<UUID, PlayerCausalState> otherEntry : STATES.entrySet()) {
-                if (otherEntry.getKey().equals(owner)) continue;
-                PlayerCausalState other = otherEntry.getValue();
-                if (needsJournal(other) && ownerState.startSeq <= other.startSeq) {
-                    other.rewindIncomplete = true;
-                }
-            }
-        }
-    }
-
-    private static final int[][] SAFE_RETURN_XZ = {
-            {0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-    };
-
-    private static final int[][] SAFE_RING_DIRS = {
-            {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-    };
-
-    /**
-     * 仅在实测校验出无碰撞、无岩浆/火焰且脚下为实心方块的合法立足点后才切回生存模式；
-     * 若原落点与主世界出生点附近均被涤空无地基，则保持旁观者返回 {@code false} 由后续 tick 逐环扩大搜寻。
-     */
-    private static boolean tryRestoreFromSpectatorSafely(MinecraftServer server, ServerPlayer sp,
-                                                         PlayerCausalState st, int ringRadius) {
-        ServerLevel targetLevel = st.spectatorDim == null ? sp.serverLevel() : server.getLevel(st.spectatorDim);
-        if (targetLevel == null) targetLevel = server.overworld();
-        if (ringRadius == 0) {
-            Vec3 anchor = st.impactPos.lengthSqr() > 0.0 ? st.impactPos : sp.position();
-            Vec3 safe = findSafeStandingPos(targetLevel, sp, anchor);
-            if (safe != null && finishSafeReturn(sp, targetLevel, safe, st.spectatorYaw)) {
-                return true;
-            }
-            ServerLevel overworld = server.overworld();
-            BlockPos spawn = overworld.getSharedSpawnPos();
-            overworld.getChunk(spawn.getX() >> 4, spawn.getZ() >> 4);
-            int spawnY = Math.max(overworld.getMinBuildHeight() + 2,
-                    overworld.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ()));
-            Vec3 safeSpawn = findSafeStandingPos(overworld, sp, new Vec3(spawn.getX() + 0.5, spawnY, spawn.getZ() + 0.5));
-            return safeSpawn != null && finishSafeReturn(sp, overworld, safeSpawn, st.spectatorYaw);
-        }
-        ServerLevel overworld = server.overworld();
-        BlockPos spawn = overworld.getSharedSpawnPos();
-        int minY = overworld.getMinBuildHeight() + 1;
-        int maxY = overworld.getMaxBuildHeight() - 2;
-        for (int[] dir : SAFE_RING_DIRS) {
-            int x = spawn.getX() + dir[0] * ringRadius;
-            int z = spawn.getZ() + dir[1] * ringRadius;
-            overworld.getChunk(x >> 4, z >> 4);
-            int surfaceY = Mth.clamp(overworld.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), minY, maxY);
-            Vec3 safe = findSafeStandingPos(overworld, sp, new Vec3(x + 0.5, surfaceY, z + 0.5));
-            if (safe != null && finishSafeReturn(sp, overworld, safe, st.spectatorYaw)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean finishSafeReturn(ServerPlayer sp, ServerLevel level, Vec3 safePos, float yaw) {
-        sp.teleportTo(level, safePos.x, safePos.y, safePos.z, yaw, 0.0F);
-        // ServerPlayer#teleportTo returns void and can be vetoed by dimension-travel or teleport hooks.
-        if (sp.serverLevel() != level || sp.position().distanceToSqr(safePos) > 1.0) {
-            return false;
-        }
-        if (!isSafeStandingSpot(level, sp, sp.position())) {
-            return false;
-        }
-        sp.setDeltaMovement(Vec3.ZERO);
-        sp.resetFallDistance();
-        sp.setGameMode(GameType.SURVIVAL);
-        return sp.gameMode.getGameModeForPlayer() == GameType.SURVIVAL;
-    }
-
-    @Nullable
-    private static Vec3 findSafeStandingPos(ServerLevel level, ServerPlayer player, Vec3 origin) {
-        int baseX = Mth.floor(origin.x);
-        int baseZ = Mth.floor(origin.z);
-        int minY = level.getMinBuildHeight() + 1;
-        int maxY = level.getMaxBuildHeight() - 2;
-        if (level.dimension().equals(Level.NETHER) && origin.y < 126.0) {
-            maxY = Math.min(maxY, 124);
-        }
-        int startY = Mth.clamp(Mth.floor(origin.y), minY, maxY);
-        int searchTop = Math.min(maxY, startY + 32);
-
-        for (int[] off : SAFE_RETURN_XZ) {
-            int x = baseX + off[0];
-            int z = baseZ + off[1];
-            level.getChunk(x >> 4, z >> 4);
-            // 先沿复原后的地形由原落点向上寻找最近的安全站位，避免卡死在被倒带填满的岩体中
-            for (int y = startY; y <= searchTop; y++) {
-                Vec3 candidate = new Vec3(x + 0.5, y, z + 0.5);
-                if (isSafeStandingSpot(level, player, candidate)) return candidate;
-            }
-            for (int y = startY - 1; y >= Math.max(minY, startY - 8); y--) {
-                Vec3 candidate = new Vec3(x + 0.5, y, z + 0.5);
-                if (isSafeStandingSpot(level, player, candidate)) return candidate;
-            }
-            int surfaceY = Mth.clamp(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), minY, maxY);
-            Vec3 surface = new Vec3(x + 0.5, surfaceY, z + 0.5);
-            if (isSafeStandingSpot(level, player, surface)) return surface;
-        }
-        return null;
-    }
-
-    private static boolean isSafeStandingSpot(ServerLevel level, ServerPlayer player, Vec3 pos) {
-        AABB box = player.getDimensions(Pose.STANDING).makeBoundingBox(pos);
-        if (!level.getWorldBorder().isWithinBounds(box)) return false;
-        BlockPos feet = BlockPos.containing(pos);
-        BlockPos head = feet.above();
-        BlockPos below = feet.below();
-        BlockState belowState = level.getBlockState(below);
-        if (belowState.getCollisionShape(level, below).isEmpty()) return false;
-        if (belowState.is(Blocks.MAGMA_BLOCK) || belowState.is(Blocks.FIRE) || belowState.is(Blocks.SOUL_FIRE)
-                || level.getFluidState(below).is(FluidTags.LAVA)) {
-            return false;
-        }
-        BlockState feetState = level.getBlockState(feet);
-        BlockState headState = level.getBlockState(head);
-        if (feetState.isSuffocating(level, feet) || headState.isSuffocating(level, head)) return false;
-        if (feetState.is(Blocks.FIRE) || feetState.is(Blocks.SOUL_FIRE)
-                || headState.is(Blocks.FIRE) || headState.is(Blocks.SOUL_FIRE)
-                || level.getFluidState(feet).is(FluidTags.LAVA)
-                || level.getFluidState(head).is(FluidTags.LAVA)) {
-            return false;
-        }
-        return level.noBlockCollision(player, box);
-    }
-
-    /**
-     * 第一击「因果律之罚」：漫天惨白青蓝分形闪电静谧劈落，最高规格即死，强制打回生存模式！
-     */
-    private static void executeStrikeOne(ServerPlayer sp, PlayerCausalState st) {
+    private static void stopDestruction(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
         FalseWorldEngine.abortIfActive(sp);
-        ServerLevel level = sp.serverLevel();
+        TriRealmEngine.forceDeactivate(sp);
+        NirvanaDomainHandler.deactivateDomain(sp);
+        NirvanaTerrainSculptor.cancelPending(sp.getUUID());
+        AnnihilationScarScheduler.revoke(server, sp.getUUID(), st.runId);
+    }
+
+    private static void executeStrikeOneAndBeginRewind(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
+        st.phase = Phase.REWINDING;
+        stopDestruction(server, sp, st);
         setStrikeImpact(sp, st);
-        spawnSilentCausalLightning(sp, st.impactPos, 1.0F, 34.0F);
-
-        sp.displayClientMessage(
-                Component.translatable("message.wanyeyouri.causal_strike_1").withStyle(ChatFormatting.AQUA),
-                true);
-        // 强制切为生存模式 + 最高规格必杀即死（穿透创造/无敌/不死图腾/抗性）
-        sp.setGameMode(GameType.SURVIVAL);
-        executeAbsoluteInstantKill(level, sp);
-
-        st.phase = Phase.WAIT_STRIKE_2;
+        st.journalGeneration = CausalJournal.getGeneration();
         st.stageTimer = 0;
-        st.aliveAfterStrike1Ticks = 0;
+        st.rewindFinished = false;
+        sp.displayClientMessage(Component.translatable("message.wanyeyouri.causal_strike_1")
+                .withStyle(ChatFormatting.AQUA), true);
+        spawnSilentCausalLightning(sp, st.impactPos, 3.0F, 34.0F);
+
+        // Suppress DeathScreen only on this connection. A late PERFORM_RESPAWN is ignored for a live player.
+        sp.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.IMMEDIATE_RESPAWN, 1.0F));
+        executeAbsoluteInstantKill(sp.serverLevel(), sp);
+        sp = resumeSpectator(server, sp, st);
+        sp.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.IMMEDIATE_RESPAWN,
+                sp.serverLevel().getGameRules().getBoolean(GameRules.RULE_DO_IMMEDIATE_RESPAWN) ? 1.0F : 0.0F));
+
+        CausalJournal.tryStartRewind(sp.getUUID(), st.startSeq);
+        sendCorrectionHud(sp, 60.0F);
+        sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
     }
 
     private static void setStrikeImpact(ServerPlayer sp, PlayerCausalState st) {
@@ -755,83 +680,103 @@ public final class CausalLawEngine {
         st.spectatorDim = sp.serverLevel().dimension();
         st.spectatorYaw = sp.getYRot();
         Vec3 forward = Vec3.directionFromRotation(0.0F, st.spectatorYaw);
-        st.spectatorAnchor = st.impactPos.subtract(forward.scale(8.0)).add(0.0, 7.5, 0.0);
+        double distance = (7.5 + sp.getEyeHeight()) / Math.tan(Math.toRadians(26.0));
+        st.spectatorAnchor = st.impactPos.subtract(forward.scale(distance)).add(0.0, 7.5, 0.0);
     }
 
-    /**
-     * 第二击「因果律之罚」：将玩家劈入旁观者模式俯瞰大地，同时展开「因果律修正」水平扫描线倒带回放！
-     */
-    private static void executeStrikeTwoAndBeginRewind(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
+    private static void forceSpectator(ServerPlayer sp) {
+        if (!sp.isSpectator()) sp.setGameMode(GameType.SPECTATOR);
+        if (!sp.isSpectator() && sp.gameMode.changeGameModeForPlayer(GameType.SPECTATOR)) {
+            sp.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE,
+                    GameType.SPECTATOR.getId()));
+        }
+    }
+
+    private static ServerPlayer resumeSpectator(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
         if (!sp.isAlive()) {
+            BlockPos respawnPos = sp.getRespawnPosition();
+            ResourceKey<Level> respawnDim = sp.getRespawnDimension();
+            ServerLevel respawnLevel = respawnDim == null ? null : server.getLevel(respawnDim);
+            BlockState respawnAnchor = respawnLevel == null || respawnPos == null
+                    ? null : respawnLevel.getBlockState(respawnPos);
+            Integer anchorCharges = respawnAnchor != null && respawnAnchor.getBlock() instanceof RespawnAnchorBlock
+                    ? respawnAnchor.getValue(RespawnAnchorBlock.CHARGE) : null;
             sp = server.getPlayerList().respawn(sp, false, Entity.RemovalReason.DISCARDED);
             sp.connection.player = sp;
+            if (respawnLevel != null && respawnPos != null && anchorCharges != null
+                    && respawnLevel.getBlockState(respawnPos).getBlock() instanceof RespawnAnchorBlock) {
+                BlockState current = respawnLevel.getBlockState(respawnPos);
+                if (current.getValue(RespawnAnchorBlock.CHARGE) != anchorCharges) {
+                    respawnLevel.setBlock(respawnPos, current.setValue(RespawnAnchorBlock.CHARGE, anchorCharges),
+                            Block.UPDATE_ALL);
+                }
+            }
         }
-
-        // 第二击象征性清空防护并强行剥夺现世干涉，打入旁观者模式！
-        stripAllProtections(sp);
-        sp.setGameMode(GameType.SPECTATOR);
-        ServerLevel anchorLevel = st.spectatorDim == null ? null : server.getLevel(st.spectatorDim);
-        if (anchorLevel == null) {
+        forceSpectator(sp);
+        clearPossessions(sp);
+        ServerLevel level = st.spectatorDim == null ? null : server.getLevel(st.spectatorDim);
+        if (level == null) {
             setStrikeImpact(sp, st);
-            anchorLevel = sp.serverLevel();
+            level = sp.serverLevel();
         }
         Vec3 view = st.spectatorAnchor;
-        // Frame the lower bolt and keep the impact site in the lower part of the view.
-        sp.teleportTo(anchorLevel, view.x, view.y, view.z, st.spectatorYaw, 24.0F);
-        spawnSilentCausalLightning(sp, st.impactPos, 2.0F, 16.0F);
-
-        sp.displayClientMessage(
-                Component.translatable("message.wanyeyouri.causal_strike_2").withStyle(ChatFormatting.AQUA),
-                true);
-
-        // 启动因果律修正：立即取消施法者所有未完成的地形作业与大日领域，撤销无穷裂痕，并开启倒序复原！
-        com.wanyeyouri.item.NirvanaTerrainSculptor.cancelPending(sp.getUUID());
-        com.wanyeyouri.item.NirvanaDomainHandler.deactivateDomain(sp);
-        AnnihilationScarScheduler.revoke(server, sp.getUUID(), st.runId);
-        st.phase = Phase.REWINDING;
-        st.journalGeneration = CausalJournal.getGeneration();
-        st.stageTimer = 0;
-        st.rewindFinished = false;
-        claimRewindForPlayer(sp.getUUID(), st);
-        sendCorrectionHud(sp, 60.0F);
-        sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                WanYeSounds.CAUSAL_REWIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
+        sp.teleportTo(level, view.x, view.y, view.z, st.spectatorYaw, 26.0F);
+        sp.setDeltaMovement(Vec3.ZERO);
+        sp.resetFallDistance();
+        return sp;
     }
 
-    /**
-     * 第三击「因果律之罚 · 存在抹除」：彻底灰飞烟灭——清空玩家数据、删除 playerdata/<uuid>.dat、永久禁止该 UUID 进入此存档！
-     */
-    private static void executeStrikeThree(ServerPlayer sp, PlayerCausalState st) {
+    private static void executeFinalErasure(ServerPlayer sp, PlayerCausalState st) {
+        sp.setCamera(sp);
         spawnSilentCausalLightning(sp, sp.position(), 3.0F, 52.0F);
-        st.phase = st.dryRunNoKick ? Phase.ERASED : Phase.ERASING;
+        st.phase = Phase.ERASING;
         st.stageTimer = 0;
-        if (st.dryRunNoKick) sp.displayClientMessage(Component.translatable("message.wanyeyouri.causal_erased"), true);
     }
 
     private static void eraseExistence(MinecraftServer server, ServerPlayer sp, PlayerCausalState st,
                                        CausalExistenceSavedData data) {
-        if (!markErased(server, sp.getUUID(), st, data)) return;
-        sp.getInventory().clearContent();
-        sp.getEnderChestInventory().clearContent();
-        sp.setExperienceLevels(0);
-        sp.setExperiencePoints(0);
-        sp.totalExperience = 0;
-        sp.removeAllEffects();
-        sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
+        commitErasure(server, sp, st, data);
+        if (st.dryRunNoKick) {
+            sp.displayClientMessage(Component.translatable("message.wanyeyouri.causal_erased"), true);
+        } else {
+            disconnectErased(sp, data);
+        }
     }
 
-    private static boolean markErased(MinecraftServer server, UUID id, PlayerCausalState state,
-                                      CausalExistenceSavedData data) {
-        data.markErased(id);
-        data.markPendingDelete(id);
-        if (!data.flushPendingDelete(server, id)) {
-            data.restore(id);
-            saveState(data, id, state);
-            return false;
+    private static void eraseOfflineExistence(MinecraftServer server, UUID uuid, PlayerCausalState st,
+                                              CausalExistenceSavedData data) {
+        st.phase = Phase.ERASED;
+        if (st.dryRunNoKick) return;
+        data.markErased(uuid);
+        queueDataDelete(server, data, uuid);
+        if (!data.flushPendingDelete(server, uuid)) {
+            WanYeYouRi.LOGGER.error("Offline causal exile for {} awaits durable storage, retrying before file deletion", uuid);
         }
-        state.phase = Phase.ERASED;
-        PENDING_DATA_DELETE.put(id, server.getTickCount() + 3);
-        return true;
+    }
+
+    private static void commitErasure(MinecraftServer server, ServerPlayer sp, PlayerCausalState st,
+                                       CausalExistenceSavedData data) {
+        clearPossessions(sp);
+        CausalJournal.discardTrackedArtifacts(sp.serverLevel(), sp.getBoundingBox().inflate(24.0));
+        st.phase = Phase.ERASED;
+        if (st.dryRunNoKick) return;
+        UUID id = sp.getUUID();
+        data.markErased(id);
+        queueDataDelete(server, data, id);
+        // Keep the in-memory lock even on I/O failure. Retry persistence before deleting any files.
+        if (!data.flushPendingDelete(server, id)) {
+            WanYeYouRi.LOGGER.error("Causal exile for {} awaits durable storage, retrying before file deletion", id);
+        }
+    }
+
+    private static void queueDataDelete(MinecraftServer server, CausalExistenceSavedData data, UUID id) {
+        data.markPendingDelete(id);
+        PENDING_DATA_DELETE.putIfAbsent(id, server.getTickCount() + 3);
+    }
+
+    private static void disconnectErased(ServerPlayer sp, CausalExistenceSavedData data) {
+        queueDataDelete(sp.serverLevel().getServer(), data, sp.getUUID());
+        sp.connection.disconnect(Component.translatable("message.wanyeyouri.causal_erased"));
     }
 
     private static void processPendingDataDeletes(MinecraftServer server, CausalExistenceSavedData data, int now) {
@@ -860,6 +805,18 @@ public final class CausalLawEngine {
             Path dir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
             Files.deleteIfExists(dir.resolve(uuid + ".dat"));
             Files.deleteIfExists(dir.resolve(uuid + ".dat_old"));
+            Files.deleteIfExists(server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).resolve(uuid + ".json"));
+            Files.deleteIfExists(server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json"));
+            if (server.isSingleplayer() && server.getWorldData() instanceof PrimaryLevelData pld) {
+                try {
+                    CompoundTag loadedPlayerTag = pld.getLoadedPlayerTag();
+                    if (loadedPlayerTag != null) {
+                        for (String key : List.copyOf(loadedPlayerTag.getAllKeys())) loadedPlayerTag.remove(key);
+                    }
+                } catch (Throwable t) {
+                    WanYeYouRi.LOGGER.warn("Failed to clear the singleplayer loaded player cache for {}", uuid, t);
+                }
+            }
             return true;
         } catch (IOException | SecurityException t) {
             WanYeYouRi.LOGGER.warn("Failed to remove erased player data for {}", uuid, t);
@@ -872,9 +829,13 @@ public final class CausalLawEngine {
      */
     public static void executeAbsoluteInstantKill(ServerLevel level, ServerPlayer target) {
         UUID id = target.getUUID();
-        CAUSAL_EXECUTION_SET.add(id);
+        if (!CAUSAL_EXECUTION_SET.add(id)) return;
+        boolean silent = target.isSilent();
         try {
+            target.setSilent(true);
+            clearPossessions(target);
             stripAllProtections(target);
+            if (!target.isAlive()) return;
             var src = NirvanaCausalEngine.causalSource(level, null);
             target.hurt(src, Float.MAX_VALUE);
             if (target.isAlive() || target.getHealth() > 0.0F) {
@@ -886,26 +847,34 @@ public final class CausalLawEngine {
                 target.setHealth(0.0F);
             }
         } finally {
+            target.setSilent(silent);
             CAUSAL_EXECUTION_SET.remove(id);
         }
     }
 
+    private static void clearPossessions(ServerPlayer sp) {
+        sp.containerMenu.setCarried(ItemStack.EMPTY);
+        sp.inventoryMenu.setCarried(ItemStack.EMPTY);
+        sp.inventoryMenu.clearCraftingContent();
+        sp.getInventory().clearContent();
+        if (sp.containerMenu != sp.inventoryMenu) {
+            sp.closeContainer();
+            sp.getInventory().clearContent();
+        }
+        sp.getEnderChestInventory().clearContent();
+        sp.setExperienceLevels(0);
+        sp.setExperiencePoints(0);
+        sp.totalExperience = 0;
+        sp.removeAllEffects();
+        sp.inventoryMenu.broadcastChanges();
+    }
+
     private static void stripAllProtections(ServerPlayer target) {
         target.getAbilities().invulnerable = false;
-        target.getAbilities().mayfly = false;
-        target.getAbilities().flying = false;
         target.onUpdateAbilities();
         target.setInvulnerable(false);
         target.invulnerableTime = 0;
         target.setAbsorptionAmount(0.0F);
-        target.removeAllEffects();
-        // 剥夺副手/主手不死图腾防止触发假死免疫
-        for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack s = target.getItemInHand(hand);
-            if (s.is(Items.TOTEM_OF_UNDYING)) {
-                target.setItemInHand(hand, ItemStack.EMPTY);
-            }
-        }
     }
 
     private static void sendCorrectionHud(ServerPlayer sp, float durationTicks) {
@@ -916,10 +885,6 @@ public final class CausalLawEngine {
     }
 
     private static void spawnSilentCausalLightning(ServerPlayer sp, Vec3 impact, float stage, float durationTicks) {
-        ServerLevel level = sp.serverLevel();
-        // 悄无声息、冷冽霸道的因果雷音效（非喧闹雷声）
-        level.playSound(null, impact.x, impact.y, impact.z,
-                WanYeSounds.CAUSAL_STRIKE.get(), SoundSource.PLAYERS, 0.90F, 1.0F - (stage - 1.0F) * 0.06F);
         WanYeNetworking.broadcast(sp, new NirvanaEffectPayload(
                 NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING, sp.getId(),
                 impact.x, impact.y, impact.z,

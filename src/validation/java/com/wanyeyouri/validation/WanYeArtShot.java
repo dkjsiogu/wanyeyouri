@@ -16,6 +16,7 @@ import com.wanyeyouri.client.PlayerBladeAnimator;
 import com.wanyeyouri.client.PrefetchBodyRenderer;
 import com.wanyeyouri.client.TemporalEchoRenderer;
 import com.wanyeyouri.client.TriRealmViewportRenderer;
+import com.wanyeyouri.client.WanYeGeckoAnimations;
 import com.wanyeyouri.falseworld.FalseWorldEngine;
 import com.wanyeyouri.falseworld.FalseWorldSavedData;
 import com.wanyeyouri.item.AnnihilationScarScheduler;
@@ -118,6 +119,10 @@ public final class WanYeArtShot {
     private static boolean apocalypse5SkillsPowerVerified;
     private static boolean infiniteScarHorizonVerified;
     private static boolean titanBladeScaleVerified;
+    private static boolean futurePrefetchVerified;
+    private static boolean geckoAndPreloadVerified;
+    private static boolean fwWorldPrefetchOk;
+    private static boolean fwSelfPrefetchOk;
     private static boolean titanStageCycleOk;
     private static int titanShotReadyTick;
     private static java.util.UUID apocWitherUuid;
@@ -800,6 +805,10 @@ public final class WanYeArtShot {
                 "Real Super Overcharge created persistent AnnihilationScar and automatically voided brand-new chunks 1,280 blocks away=" + infiniteScarHorizonVerified);
         ArtShotSupport.check(SCENARIO, "titan_blade_scale_ok", titanBladeScaleVerified,
                 "B-key cycled 3-tier Giant/Titan scale with anti-spoof gate and Stage 2 slash shattered wide obsidian flank=" + titanBladeScaleVerified);
+        ArtShotSupport.check(SCENARIO, "future_prefetch_ok", futurePrefetchVerified,
+                "Future Prefetch matured wheat->bread, ate food to full, deducted regen ticks to full HP, and cleansed poison/fire=" + futurePrefetchVerified);
+        ArtShotSupport.check(SCENARIO, "geckolib_and_trirealm_preload_ok", geckoAndPreloadVerified,
+                "GeckoLib 4.9.6 animations loaded, Nirvana thrust & PoMi right-slash verified, and Tri-Realm mirror tickets preloaded on hold=" + geckoAndPreloadVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
                 "errors=" + BladeItemRenderer.INSTANCE_ERRORS);
 
@@ -902,7 +911,14 @@ public final class WanYeArtShot {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 CausalLawEngine.clearAll();
                 CausalJournal.beginRecording();
-                // 雕刻石碑（记入 CausalJournal）然后立即触发三阶段因果律之罚（dryRun=true 不踢出测试客户端）
+                // 放入道具与掉落物，验证首击直接劈入旁观者（零掉落！），因果回放恢复石碑并清除全部掉落物！
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.blade()));
+                sp.getInventory().setItem(1, new ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
+                var strayDrop = new net.minecraft.world.entity.item.ItemEntity(
+                        server.overworld(), 0.5, 101.0, 2.0, new ItemStack(net.minecraft.world.item.Items.COBBLESTONE, 3));
+                server.overworld().addFreshEntity(strayDrop);
+                // 雕刻石碑（记入 CausalJournal）然后立即触发因果律之罚（dryRun=true 不踢出测试客户端）
                 NirvanaTerrainSculptor.carveSlashTrench(server.overworld(),
                         new Vec3(0.5, 104.5, 8.0), new Vec3(0.0, -0.1, -1.0), -20.0F);
                 NirvanaTerrainSculptor.flushAllNow();
@@ -910,14 +926,26 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
         } else if (stageTicks == 32) {
-            // 第一击必杀已劈落：验证玩家被强制打回生存并击毙，随后模拟玩家点击复活等待第二击！
+            // 第一击必杀已劈落：直接进入旁观者模式观看修正，且无任何玩家死亡掉落物！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
-                causalStrike1Verified = (sp.gameMode.getGameModeForPlayer() == GameType.SURVIVAL) && !sp.isAlive();
-                ArtShotSupport.LOG.info("[{}] Causal Strike 1 check: mode={} alive={} ok={}",
-                        SCENARIO, sp.gameMode.getGameModeForPlayer(), sp.isAlive(), causalStrike1Verified);
+                var st = CausalLawEngine.getState(sp.getUUID());
+                boolean invEmpty = sp.getInventory().isEmpty();
+                int diamondDrops = server.overworld().getEntitiesOfClass(
+                        net.minecraft.world.entity.item.ItemEntity.class,
+                        new AABB(-24, 90, -24, 24, 125, 24),
+                        ie -> ie.getItem().is(net.minecraft.world.item.Items.DIAMOND)
+                                || ie.getItem().is(WanYeItems.blade())).size();
+                causalStrike1Verified = (sp.gameMode.getGameModeForPlayer() == GameType.SPECTATOR)
+                        && sp.isAlive()
+                        && invEmpty
+                        && diamondDrops == 0
+                        && st != null && (st.phase == CausalLawEngine.Phase.REWINDING
+                        || st.phase == CausalLawEngine.Phase.WAIT_STRIKE_3);
+                ArtShotSupport.LOG.info("[{}] Causal Strike 1 -> immediate Spectator check: mode={} alive={} invEmpty={} deathDrops={} phase={} ok={}",
+                        SCENARIO, sp.gameMode.getGameModeForPlayer(), sp.isAlive(), invEmpty, diamondDrops,
+                        st != null ? st.phase : "null", causalStrike1Verified);
             });
-            mc.player.respawn();
         } else if (stageTicks >= 34 && stageTicks <= 165 && !shot25Grabbed) {
             // 复活后立刻监听服务端进入 REWINDING，在 16-tick 地面雷瀑退散后（stageTimer >= 20）抓拍清晰的石碑倒带画面！
             var st = CausalLawEngine.getState(mc.player.getUUID());
@@ -945,16 +973,28 @@ public final class WanYeArtShot {
                         restored++;
                     }
                 }
-                causalRewindVerified = restored >= 5;
-                ArtShotSupport.LOG.info("[{}] Causal rewind monument check: restored={}/7 ok={}",
-                        SCENARIO, restored, causalRewindVerified);
+                int remainingDrops = lvl.getEntitiesOfClass(
+                        net.minecraft.world.entity.item.ItemEntity.class,
+                        new AABB(-24, 90, -24, 24, 125, 24)).size();
+                causalRewindVerified = restored >= 5 && remainingDrops == 0;
+                ArtShotSupport.LOG.info("[{}] Causal rewind monument & drop purge check: restored={}/7 remainingDrops={} ok={}",
+                        SCENARIO, restored, remainingDrops, causalRewindVerified);
             });
         } else if (stageTicks == 240) {
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var st = CausalLawEngine.getState(sp.getUUID());
-                causalErasedVerified = (st == null || st.phase == CausalLawEngine.Phase.ERASED);
-                ArtShotSupport.LOG.info("[{}] Causal Strike 3 state check: ok={}", SCENARIO, causalErasedVerified);
+                var exile = com.wanyeyouri.causal.CausalExistenceSavedData.get(server);
+                java.util.UUID dummyExile = java.util.UUID.randomUUID();
+                exile.markErased(dummyExile);
+                boolean exilePersisted = exile.isErased(dummyExile);
+                exile.restore(dummyExile);
+                boolean exileRestored = !exile.isErased(dummyExile);
+                causalErasedVerified = (st != null && st.phase == CausalLawEngine.Phase.ERASED)
+                        && sp.getInventory().isEmpty() && exilePersisted && exileRestored;
+                ArtShotSupport.LOG.info("[{}] Causal final erasure state check: phase={} invEmpty={} exileOk={} ok={}",
+                        SCENARIO, st != null ? st.phase : "null", sp.getInventory().isEmpty(),
+                        exilePersisted && exileRestored, causalErasedVerified);
                 // 恢复创造模式以便继续后续验收
                 CausalLawEngine.clearAll();
                 sp.setGameMode(GameType.CREATIVE);
@@ -1128,6 +1168,17 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "tp @a 18.5 72.0 -18.5 -52.0 6.0");
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
+                // 验证拿起万业无枝后（未按 N 开启三界前！）服务端已自动在另两界建立随身零延迟区块预加载票据！
+                boolean preloaded = TriRealmEngine.isPreloading(sp.getUUID())
+                        && TriRealmEngine.getMirrorChunkPos(sp.getUUID(), Level.NETHER) != null
+                        && TriRealmEngine.getMirrorChunkPos(sp.getUUID(), Level.END) != null;
+                boolean geckoLoaded = WanYeGeckoAnimations.areAnimationsLoaded();
+                ItemStack poMiTest = new ItemStack(WanYeItems.poMiBlade());
+                boolean poMiNoHoldCopy = poMiTest.getUseDuration(sp) == 0
+                        && poMiTest.getUseAnimation() == net.minecraft.world.item.UseAnim.NONE;
+                geckoAndPreloadVerified = preloaded && geckoLoaded && poMiNoHoldCopy;
+                ArtShotSupport.LOG.info("[{}] Preload & GeckoLib check: preloaded={} geckoLoaded={} poMiInstantRight={} ok={}",
+                        SCENARIO, preloaded, geckoLoaded, poMiNoHoldCopy, geckoAndPreloadVerified);
                 TriRealmEngine.setActive(sp, true);
             });
         } else if (stageTicks >= 332 && stageTicks < 510) {
@@ -1197,6 +1248,16 @@ public final class WanYeArtShot {
                         && sp.serverLevel().dimension().equals(Level.OVERWORLD);
                 ArtShotSupport.LOG.info("[{}] No-blade & NaN gate check: ok={}", SCENARIO, noBladeGateVerified);
             });
+        } else if (stageTicks == 550) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                boolean unequipCleared = !TriRealmEngine.isPreloading(sp.getUUID())
+                        && TriRealmEngine.getMirrorChunkPos(sp.getUUID(), Level.NETHER) == null
+                        && TriRealmEngine.getMirrorChunkPos(sp.getUUID(), Level.END) == null;
+                geckoAndPreloadVerified = geckoAndPreloadVerified && unequipCleared;
+                ArtShotSupport.LOG.info("[{}] Tri-Realm unequip preload cleanup check: cleared={} ok={}",
+                        SCENARIO, unequipCleared, geckoAndPreloadVerified);
+            });
         } else if (stageTicks >= 556 && ArtShotSupport.pendingShots() == 0) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             NirvanaWorldEffects.clearAll();
@@ -1210,7 +1271,7 @@ public final class WanYeArtShot {
      * <ul>
      *   <li>{@code shot-28-pomi-studio}：破迷除信剑 3D 实模（双轨寒铁柄 + 梯形赤红符护手 + 向上飞掠烈焰锋）摄影棚特写；</li>
      *   <li>{@code shot-29-pomi-first-person}：破迷除信剑第一人称持剑 + 两件新道具 128×128 快捷栏图标 + 状态铭牌；</li>
-     *   <li>{@code shot-30-pomi-skills}：借宝万法剑阵 5 剑齐发 + 贯界长锋光矛 +「退！」荧光绿焰螺旋撤离漩涡；</li>
+     *   <li>{@code shot-30-pomi-skills}：破迷除信剑借宝万法剑阵 5 剑齐发 + 右键独立挥砍重斩（非蓄力光矛）；</li>
      *   <li>{@code shot-31-false-world-body}：第三人称荧光翡翠绿焰灵躯 + 左绯红假世/撕裂墨缝/右冷蓝碎裂真界视界 + 未来预知残影与环绕预取剑刃；</li>
      *   <li>{@code shot-32-prefetch-extract}：「预取未来。」横向墨片错位剪切转场 + 降临 3D 破迷灵刃因果大爆！</li>
      * </ul>
@@ -1313,22 +1374,19 @@ public final class WanYeArtShot {
             markServerFence(mc);
         } else if (stageTicks == 52) {
             int pid = mc.player.getId();
-            // 上方横贯：5 柄 3D 破迷除信剑「借宝 · 万法剑阵」左→右斜向齐射（全长清晰展现！）
-            for (int i = 0; i < 5; i++) {
-                double ly = 104.2 + (i % 3) * 0.65;
-                PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
-                        NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY, pid,
-                        -8.5 + i * 0.6, ly, 2.5 - i * 0.4,
-                        7.5, ly - 0.9, -4.5 + i * 0.5, (float) i, 26.0F));
-            }
-            // 中下斜贯：「破迷 · 贯界长锋」由左下向右上斜穿 20 格，剑柄/长锋/5 道赤金激波环完整呈现！
+            // 展示破迷除信剑全新的独立双段「右键大挥砍」+ 预取未来时间涟漪 + 必杀因果倒计时脉动！
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
-                    NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM, pid,
-                    -7.8, 101.2, 4.2, 9.2, 103.0, -3.6, 1.0F, 26.0F));
-            // 右前景 1:1 漫画图 8：「退！」横斜钉敌的加长破迷除信剑 + 剑柄处狂转荧光翡翠绿焰漩涡！
+                    NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH, pid,
+                    -2.5, 102.2, 6.0, 0.25, 0.0, -0.97, 0.0F, 1.35F));
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
-                    NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX, pid,
-                    1.6, 101.6, 6.4, 7.6, 102.6, 2.2, 1.0F, 28.0F));
+                    NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH, pid,
+                    2.5, 102.6, 5.2, -0.22, 0.12, -0.97, 1.0F, 1.35F));
+            PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_PREFETCH_WORLD_RIPPLE, pid,
+                    0.5, 100.2, 1.5, 0.5, 100.2, 1.5, 3.8F, 24.0F));
+            PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_CONDEMNED_MARK_PULSE, pid,
+                    -3.5, 101.0, 1.0, -3.5, 101.0, 1.0, 0.85F, 14.0F));
         } else if (stageTicks == 58) {
             ArtShotSupport.grab(mc, "shot-30-pomi-skills");
 
@@ -1415,31 +1473,32 @@ public final class WanYeArtShot {
                 lvl.setBlock(tntPos, Blocks.AIR.defaultBlockState(), 3);
                 arrowBlocked = arrowBlocked && tntProtected;
 
-                // 走真实 ACTION_POMI_SLASH 网络包路由向两只铁傀儡挥斩烙印，再追加 2 刃以达致命斩杀线
+                // 走真实 ACTION_POMI_RIGHT_SLASH（新右键挥砍）与 ACTION_POMI_SLASH 向两只铁傀儡种下必杀因果（零时停减速！）
                 Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
                 Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
                 Vec3 eye = sp.getEyePosition();
+                boolean notTimeStop = true;
                 if (e1 instanceof IronGolem g1) {
+                    notTimeStop &= (g1.getEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN) == null);
                     Vec3 aim1 = g1.getBoundingBox().getCenter().subtract(eye).normalize();
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
-                            NirvanaActionPayload.ACTION_POMI_SLASH, sid,
+                            NirvanaActionPayload.ACTION_POMI_RIGHT_SLASH, sid,
                             eye.x, eye.y, eye.z, aim1.x, aim1.y, aim1.z));
-                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g1, 100.0F, 2);
                 }
                 if (e2 instanceof IronGolem g2) {
+                    notTimeStop &= (g2.getEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN) == null);
                     PoMiBladeItem.clearRuntimeState();
                     Vec3 aim2 = g2.getBoundingBox().getCenter().subtract(eye).normalize();
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
                             NirvanaActionPayload.ACTION_POMI_SLASH, sid,
                             eye.x, eye.y, eye.z, aim2.x, aim2.y, aim2.z));
-                    FalseWorldEngine.recordPrefetchedHit(sp, lvl, g2, 100.0F, 2);
                 }
                 boolean zeroLiveLoss = (e1 instanceof IronGolem g1 && g1.isAlive() && g1.getHealth() >= g1.getMaxHealth() - 0.1F)
                         && (e2 instanceof IronGolem g2 && g2.isAlive() && g2.getHealth() >= g2.getMaxHealth() - 0.1F);
-                boolean markedOk = FalseWorldEngine.getMarkedBladeCount(sp.getUUID()) >= 6;
-                fwIsolationAndExtractVerified = blockedDamage && arrowBlocked && zeroLiveLoss && markedOk;
-                ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} arrowBlocked={} zeroLiveLoss={} marked={}",
-                        SCENARIO, blockedDamage, arrowBlocked, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
+                boolean markedOk = FalseWorldEngine.getMarkedBladeCount(sp.getUUID()) >= 2;
+                fwIsolationAndExtractVerified = blockedDamage && arrowBlocked && notTimeStop && zeroLiveLoss && markedOk;
+                ArtShotSupport.LOG.info("[{}] False World isolation & brand check: blocked={} arrowBlocked={} notTimeStop={} zeroLiveLoss={} marked={}",
+                        SCENARIO, blockedDamage, arrowBlocked, notTimeStop, zeroLiveLoss, FalseWorldEngine.getMarkedBladeCount(sp.getUUID()));
             });
             // 切至第三人称俯瞰荧光翡翠绿焰灵躯 + 左右红蓝碎裂真假视界 + 铁傀儡未来残影与环绕破迷灵剑！
             mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -1467,7 +1526,7 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
             markServerFence(mc);
         } else if (stageTicks == 120) {
-            // 再次按 H 键触发「预取未来。」因果兑现：原子退出假世 + 同步击杀两只铁傀儡 + 回收生存飞行 + 验证过期 J/斩击包被严格拒绝！
+            // 再次按 H 回归真界：验证两只铁傀儡【非时停秒杀】——出界瞬间仍存活并进入 50-tick 必杀因果倒计时，同时过期旧包全被拒绝！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1477,10 +1536,11 @@ public final class WanYeArtShot {
                         sp.getX(), sp.getY(), sp.getZ(), 0, 0, -1));
                 Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
                 Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
-                boolean bothDead = (e1 == null || !e1.isAlive()) && (e2 == null || !e2.isAlive());
+                boolean aliveRightAfterExit = (e1 != null && e1.isAlive()) && (e2 != null && e2.isAlive());
+                boolean condemnedQueued = FalseWorldEngine.getPendingCondemnedCount(sp.getUUID()) >= 2;
                 boolean flightCleaned = !FalseWorldEngine.isActive(sp) && !sp.getAbilities().mayfly;
 
-                // 严格验证不变量 #2 & #5：退出假世后携带旧 sessionId 发来的 J 撤回包和左键斩击包必须全部被拒绝，绝不伤及真界猪！
+                // 严格验证过期 sessionId 守卫：退出假世后旧 sid 的 J 与左/右斩包均必须拒绝！
                 Pig guardPig = EntityType.PIG.create(lvl);
                 boolean staleRejected = false;
                 if (guardPig != null) {
@@ -1490,7 +1550,6 @@ public final class WanYeArtShot {
                     guardPig.moveTo(pPos.x, 100.0, pPos.z, 0.0F, 0.0F);
                     guardPig.setNoAi(true);
                     lvl.addFreshEntity(guardPig);
-                    // 清空防抖/冷却，确保两个过期包是真正被 sessionId 精确匹配守卫拒绝而非节流拒绝！
                     FalseWorldEngine.resetCooldowns(sp.getUUID());
                     PoMiBladeItem.clearRuntimeState();
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
@@ -1499,30 +1558,91 @@ public final class WanYeArtShot {
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
                             NirvanaActionPayload.ACTION_POMI_SLASH, sid,
                             eye.x, eye.y, eye.z, look.x, look.y, look.z));
-                    Vec3 preRetreatPos = sp.position();
-                    sp.setShiftKeyDown(true);
                     FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
-                            NirvanaActionPayload.ACTION_POMI_RETREAT, sid,
+                            NirvanaActionPayload.ACTION_POMI_RIGHT_SLASH, sid,
                             eye.x, eye.y, eye.z, look.x, look.y, look.z));
-                    sp.setShiftKeyDown(false);
-                    boolean retreatRejected = !sp.getCooldowns().isOnCooldown(WanYeItems.poMiBlade())
-                            && sp.position().distanceToSqr(preRetreatPos) < 0.01;
-                    staleRejected = retreatRejected
-                            && guardPig.isAlive() && guardPig.getHealth() >= guardPig.getMaxHealth() - 0.1F;
+                    staleRejected = guardPig.isAlive() && guardPig.getHealth() >= guardPig.getMaxHealth() - 0.1F;
                     guardPig.discard();
                 }
 
-                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified && bothDead && flightCleaned && staleRejected;
-                ArtShotSupport.LOG.info("[{}] False World atomic extract & stale-packet check: bothDead={} flightCleaned={} staleRejected={} ok={}",
-                        SCENARIO, bothDead, flightCleaned, staleRejected, fwIsolationAndExtractVerified);
+                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified
+                        && aliveRightAfterExit && condemnedQueued && flightCleaned && staleRejected;
+                ArtShotSupport.LOG.info("[{}] False World exit -> delayed certain-death queue check: aliveAtExit={} queued={} flightCleaned={} staleRejected={} ok={}",
+                        SCENARIO, aliveRightAfterExit, condemnedQueued, flightCleaned, staleRejected, fwIsolationAndExtractVerified);
             });
             markServerFence(mc);
         } else if (stageTicks == 124) {
-            // 精准抓拍「预取未来。」手绘斜切水墨板层 + 降临 3D 破迷灵刃爆发高潮帧！
+            // 抓拍出界瞬间水墨转场与必杀因果倒计时脉动
             ArtShotSupport.grab(mc, "shot-32-prefetch-extract");
+        } else if (stageTicks == 180) {
+            // 等待 60 tick（超过 CONDEMNED_DELAY_TICKS=50）：核验两只铁傀儡均已被必杀因果精准抹杀！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
+                Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
+                boolean bothCondemnedDead = (e1 == null || !e1.isAlive()) && (e2 == null || !e2.isAlive());
+                fwIsolationAndExtractVerified = fwIsolationAndExtractVerified && bothCondemnedDead;
+                ArtShotSupport.LOG.info("[{}] False World delayed certain-death settlement (t+60): bothDead={} finalOk={}",
+                        SCENARIO, bothCondemnedDead, fwIsolationAndExtractVerified);
+
+                // ---- 4B) 真·预取未来实机验收（世界结果：小麦种子→成熟小麦→面包；自身结果：消毒/熄火+吃肉补饱食+扣回血时长回满血！） ----
+                BlockPos farmPos = new BlockPos(0, 99, 2);
+                BlockPos wheatPos = new BlockPos(0, 100, 2);
+                lvl.setBlock(farmPos, Blocks.FARMLAND.defaultBlockState(), 3);
+                lvl.setBlock(wheatPos, Blocks.WHEAT.defaultBlockState(), 3);
+                sp.teleportTo(lvl, 0.5, 100.0, 4.5, 180.0F, 26.0F);
+                sp.setShiftKeyDown(false);
+                FalseWorldEngine.resetCooldowns(sp.getUUID());
+                Vec3 eye = sp.getEyePosition();
+                // 零龄小麦碰撞盒高度 2/16 格，瞄准底面中心 +0.0625 格确保精确命中幼苗轮廓！
+                Vec3 toWheat = Vec3.atBottomCenterOf(wheatPos).add(0.0, 0.0625, 0.0).subtract(eye).normalize();
+                // 预取 #1：未熟小麦 → 100% 成熟！
+                FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_PREFETCH_EXTRACT, 0,
+                        eye.x, eye.y, eye.z, toWheat.x, toWheat.y, toWheat.z));
+                boolean matured = lvl.getBlockState(wheatPos).is(Blocks.WHEAT)
+                        && ((net.minecraft.world.level.block.CropBlock) Blocks.WHEAT).isMaxAge(lvl.getBlockState(wheatPos));
+                // 预取 #2：成熟小麦 → 直接预取成面包进背包！
+                FalseWorldEngine.resetCooldowns(sp.getUUID());
+                FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_PREFETCH_EXTRACT, 0,
+                        eye.x, eye.y, eye.z, toWheat.x, toWheat.y, toWheat.z));
+                int breadCount = sp.getInventory().countItem(net.minecraft.world.item.Items.BREAD);
+                fwWorldPrefetchOk = matured && breadCount >= 1;
+
+                // 自身预取（潜行 + J）：中毒+着火+半血+饥饿+生命恢复+熟牛排 → 一次性越过负面、吃肉补满饱食、扣回血时长回满血！
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.getFoodData().setFoodLevel(10);
+                sp.getFoodData().setSaturation(0.0F);
+                sp.setHealth(8.0F);
+                sp.igniteForTicks(80);
+                sp.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.POISON, 200, 0));
+                sp.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.REGENERATION, 300, 1));
+                sp.getInventory().setItem(3, new ItemStack(net.minecraft.world.item.Items.COOKED_BEEF, 5));
+                sp.setShiftKeyDown(true);
+                FalseWorldEngine.resetCooldowns(sp.getUUID());
+                FalseWorldEngine.handleActionPacket(sp, new NirvanaActionPayload(
+                        NirvanaActionPayload.ACTION_PREFETCH_EXTRACT, 0,
+                        eye.x, eye.y, eye.z, 0.0, 0.0, -1.0));
+                sp.setShiftKeyDown(false);
+                boolean debuffGone = !sp.hasEffect(net.minecraft.world.effect.MobEffects.POISON) && !sp.isOnFire();
+                boolean foodConsumedAndFull = sp.getInventory().countItem(net.minecraft.world.item.Items.COOKED_BEEF) < 5
+                        && sp.getFoodData().getFoodLevel() >= 19;
+                var regenLeft = sp.getEffect(net.minecraft.world.effect.MobEffects.REGENERATION);
+                boolean regenDeducted = regenLeft == null || regenLeft.getDuration() < 300;
+                boolean hpFull = sp.getHealth() >= sp.getMaxHealth() - 0.5F;
+                fwSelfPrefetchOk = debuffGone && foodConsumedAndFull && regenDeducted && hpFull;
+                futurePrefetchVerified = fwWorldPrefetchOk && fwSelfPrefetchOk;
+                ArtShotSupport.LOG.info("[{}] Future Prefetch check: matured={} bread={} debuffGone={} foodFull={} regenDeducted={} hp={} ok={}",
+                        SCENARIO, matured, breadCount, debuffGone, foodConsumedAndFull, regenDeducted, sp.getHealth(), futurePrefetchVerified);
+                lvl.setBlock(wheatPos, Blocks.AIR.defaultBlockState(), 3);
+                lvl.setBlock(farmPos, Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+            });
+            markServerFence(mc);
 
         // ---- 5) 假世替死（生存致死 → 40% HP 假世 + 600t 持久冷却）& 三界/溯往双向互斥验收 ----
-        } else if (stageTicks == 140) {
+        } else if (stageTicks == 192) {
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1558,7 +1678,7 @@ public final class WanYeArtShot {
                 FalseWorldEngine.clearAll();
             });
             markServerFence(mc);
-        } else if (stageTicks >= 150 && ArtShotSupport.pendingShots() == 0) {
+        } else if (stageTicks >= 202 && ArtShotSupport.pendingShots() == 0) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             NirvanaWorldEffects.clearAll();
             PrefetchBodyRenderer.clearAll();
@@ -1998,7 +2118,42 @@ public final class WanYeArtShot {
             markServerFence(mc);
         } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 32) {
             ArtShotSupport.grab(mc, "shot-37-titan-blade-first-person");
-        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks >= titanShotReadyTick + 40 && ArtShotSupport.pendingShots() == 0) {
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 38) {
+            // 抓拍万业右键「刺剑式」GeckoLib 全身弓步突刺姿态 (shot-38)！
+            BladeScaleController.clearShotOverride();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            setFov(mc, 62);
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                if (sp.getMainHandItem().is(WanYeItems.blade())) {
+                    NirvanaBladeItem.setPowerStage(sp.getMainHandItem(), 0);
+                }
+            });
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 148.0 2.0");
+            PlayerBladeAnimator.triggerAction(mc.player.getId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, false,
+                    mc.level.getGameTime(), 18.0F);
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 42) {
+            ArtShotSupport.grab(mc, "shot-38-nirvana-thrust-stance");
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 46) {
+            // 抓拍破迷除信剑「右键广域挥砍」GeckoLib 全身旋斩 + 双重赤金弯月弧 (shot-39)！
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
+                sp.getInventory().selected = 0;
+                sp.inventoryMenu.broadcastChanges();
+            });
+            mc.player.getInventory().setItem(0, new ItemStack(WanYeItems.poMiBlade()));
+            mc.player.getInventory().selected = 0;
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            setFov(mc, 72);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 180.0 4.0");
+            PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
+                    NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH, mc.player.getId(),
+                    0.5, 101.2, 0.5, 0.0, 0.0, -1.0, 0.0F, 1.35F));
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks == titanShotReadyTick + 50) {
+            ArtShotSupport.grab(mc, "shot-39-pomi-right-slash");
+        } else if (apocRemoteVerifiedDone && titanShotReadyTick > 0 && stageTicks >= titanShotReadyTick + 56 && ArtShotSupport.pendingShots() == 0) {
             mc.options.keyUse.setDown(false);
             BladeScaleController.clearShotOverride();
             server.execute(() -> {

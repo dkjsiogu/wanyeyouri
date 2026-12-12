@@ -21,8 +21,8 @@ public record AnnihilationScar(long seq, UUID castId, UUID ownerUuid, long runId
         Vec3 look = direction.normalize();
         boolean vertical = Math.abs(look.y) >= 0.78;
         double length = Math.hypot(look.x, look.z);
-        double fx = vertical ? 0 : look.x / length;
-        double fz = vertical ? 1 : look.z / length;
+        double fx = vertical || length == 0 ? 0 : look.x / length;
+        double fz = vertical || length == 0 ? 1 : look.z / length;
         double mult = Math.max(1.0, Math.min(2.5, widthMult));
         return new AnnihilationScar(0, cast, owner, run, feet.x, feet.z, fx, fz, -fz, fx, vertical,
                 HORIZON_START_DIST, HORIZON_BASE_HALF_W * mult, HORIZON_FAN_SLOPE, HORIZON_VERTICAL_RADIUS * mult,
@@ -40,6 +40,23 @@ public record AnnihilationScar(long seq, UUID castId, UUID ownerUuid, long runId
         if (!active || yCutMin > yCutMax) return false;
         return overlapsFootprint(cx * 16.0 + 8.0 - ox, cz * 16.0 + 8.0 - oz,
                 8, 8, HORIZON_CLIFF_MARGIN, Double.POSITIVE_INFINITY);
+    }
+
+    /** 0 = untouched, 1 = clear, 2 = char. Sample at column centers, including the mouth of the fan. */
+    byte columnMode(double x, double z, double length) {
+        double dx = x - ox, dz = z - oz;
+        if (verticalMode) {
+            double distanceSq = dx * dx + dz * dz;
+            double outer = vertRadius + HORIZON_CLIFF_MARGIN;
+            if (distanceSq <= vertRadius * vertRadius) return 1;
+            return (byte) (distanceSq <= outer * outer ? 2 : 0);
+        }
+        double along = dx * fx + dz * fz;
+        if (along < startDist - HORIZON_CLIFF_MARGIN || along > length) return 0;
+        double lat = Math.abs(dx * rx + dz * rz);
+        double width = baseHalfW + Math.max(0, along - startDist) * fanSlope;
+        if (along >= startDist && lat <= width) return 1;
+        return (byte) (lat <= width + HORIZON_CLIFF_MARGIN ? 2 : 0);
     }
 
     boolean intersectsEntity(AABB box, double length) {

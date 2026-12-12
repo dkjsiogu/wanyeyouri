@@ -79,6 +79,8 @@ public final class PrefetchBodyRenderer {
 
     /** 当前展现「预取灵躯」的全部实体 ID（支持本人第三人称与多人联机观测！）。 */
     private static final Map<Integer, Integer> ACTIVE_BODY_ENTITIES = new ConcurrentHashMap<>();
+    /** 记录每个假世施法者留在原地的现世空壳锚点（让多人/敌方观测者均能看到留在原地的空壳！）。 */
+    private static final Map<Integer, Vec3> ACTIVE_ANCHORS = new ConcurrentHashMap<>();
     /** 记录每个实体步入假世的客户端 gameTime，用于驱动首 18 tick 颈部疾旋风环（随后自然消散）。 */
     private static final Map<Integer, Long> ACTIVE_BODY_START_TICK = new ConcurrentHashMap<>();
 
@@ -125,15 +127,43 @@ public final class PrefetchBodyRenderer {
         }
     }
 
-    private static final class PoMiRetreatVfx {
-        final Vec3 hiltPos, pinPos;
+    private static final class PoMiRightSweepVfx {
+        final Vec3 origin, look;
+        final int step;
+        final float scale;
+        int age;
+        final int maxAge = 10;
+
+        PoMiRightSweepVfx(Vec3 origin, Vec3 look, int step, float scale) {
+            this.origin = origin;
+            this.look = look.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : look.normalize();
+            this.step = step;
+            this.scale = scale;
+        }
+    }
+
+    private static final class PrefetchRippleVfx {
+        final Vec3 center;
+        final float radius;
         int age;
         final int maxAge;
 
-        PoMiRetreatVfx(Vec3 hiltPos, Vec3 pinPos, int maxAge) {
-            this.hiltPos = hiltPos;
-            this.pinPos = pinPos;
-            this.maxAge = Math.max(16, maxAge);
+        PrefetchRippleVfx(Vec3 center, float radius, int maxAge) {
+            this.center = center;
+            this.radius = Mth.clamp(radius, 1.0F, 6.0F);
+            this.maxAge = Math.max(14, maxAge);
+        }
+    }
+
+    private static final class CondemnedPulseVfx {
+        final Vec3 pos;
+        final float urgency;
+        int age;
+        final int maxAge = 14;
+
+        CondemnedPulseVfx(Vec3 pos, float urgency) {
+            this.pos = pos;
+            this.urgency = Mth.clamp(urgency, 0.0F, 1.0F);
         }
     }
 
@@ -152,9 +182,11 @@ public final class PrefetchBodyRenderer {
     }
 
     private static final List<PoMiSlashVfx> SLASHES = new ArrayList<>();
+    private static final List<PoMiRightSweepVfx> RIGHT_SWEEPS = new ArrayList<>();
     private static final List<PoMiVolleyVfx> VOLLEYS = new ArrayList<>();
     private static final List<PoMiLanceVfx> LANCES = new ArrayList<>();
-    private static final List<PoMiRetreatVfx> RETREATS = new ArrayList<>();
+    private static final List<PrefetchRippleVfx> RIPPLES = new ArrayList<>();
+    private static final List<CondemnedPulseVfx> CONDEMNED_PULSES = new ArrayList<>();
     private static final List<PrefetchBurstVfx> BURSTS = new ArrayList<>();
     private static ClientLevel lastLevel;
 
@@ -214,11 +246,14 @@ public final class PrefetchBodyRenderer {
         totalMarkedBlades = 0;
         echoes = Collections.emptyList();
         ACTIVE_BODY_ENTITIES.clear();
+        ACTIVE_ANCHORS.clear();
         ACTIVE_BODY_START_TICK.clear();
         SLASHES.clear();
+        RIGHT_SWEEPS.clear();
         VOLLEYS.clear();
         LANCES.clear();
-        RETREATS.clear();
+        RIPPLES.clear();
+        CONDEMNED_PULSES.clear();
         BURSTS.clear();
         FalseWorldOverlayRenderer.clearAll();
     }
@@ -282,8 +317,10 @@ public final class PrefetchBodyRenderer {
                         ACTIVE_BODY_START_TICK.put(p.entityId(), mc.level.getGameTime());
                     }
                     ACTIVE_BODY_ENTITIES.put(p.entityId(), Math.max(40, (int) p.param2() + 20));
+                    ACTIVE_ANCHORS.put(p.entityId(), new Vec3(p.ex(), p.ey(), p.ez()));
                 } else {
                     ACTIVE_BODY_ENTITIES.remove(p.entityId());
+                    ACTIVE_ANCHORS.remove(p.entityId());
                     ACTIVE_BODY_START_TICK.remove(p.entityId());
                 }
             }
@@ -300,27 +337,41 @@ public final class PrefetchBodyRenderer {
                         p.param1(), p.param2()));
                 int act = p.param1() > 5.0F ? PlayerBladeAnimator.ACT_SLASH_1
                         : (p.param1() < -55.0F ? PlayerBladeAnimator.ACT_SLASH_2 : PlayerBladeAnimator.ACT_SLASH_0);
-                PlayerBladeAnimator.triggerAction(p.entityId(), act, now, 8.5F);
+                PlayerBladeAnimator.triggerAction(p.entityId(), act, true, now, 7.6F);
+            }
+            case NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH -> {
+                int step = Math.round(p.param1()) & 1;
+                RIGHT_SWEEPS.add(new PoMiRightSweepVfx(
+                        new Vec3(p.sx(), p.sy(), p.sz()),
+                        new Vec3(p.ex(), p.ey(), p.ez()),
+                        step, p.param2()));
+                PlayerBladeAnimator.triggerAction(p.entityId(),
+                        step == 1 ? PlayerBladeAnimator.ACT_POMI_RIGHT_SLASH_1 : PlayerBladeAnimator.ACT_POMI_RIGHT_SLASH_0,
+                        true, now, 9.6F);
+                if (isLocal) {
+                    PoMiFirstPersonAnimator.triggerRightSlashFromServer(step, now);
+                }
             }
             case NirvanaEffectPayload.TYPE_POMI_BLADE_VOLLEY -> {
                 VOLLEYS.add(new PoMiVolleyVfx(
                         new Vec3(p.sx(), p.sy(), p.sz()),
                         new Vec3(p.ex(), p.ey(), p.ez()),
                         (int) p.param1(), (int) p.param2()));
-                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_MIRAGE_THRUST, now, 9.0F);
+                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_POMI_RIGHT_SLASH_0, true, now, 9.0F);
             }
             case NirvanaEffectPayload.TYPE_POMI_LANCE_BEAM -> {
                 LANCES.add(new PoMiLanceVfx(
                         new Vec3(p.sx(), p.sy(), p.sz()),
                         new Vec3(p.ex(), p.ey(), p.ez()),
                         p.param1(), (int) p.param2()));
-                PlayerBladeAnimator.triggerAction(p.entityId(), PlayerBladeAnimator.ACT_BEAM_FIRE, now, 12.0F);
             }
-            case NirvanaEffectPayload.TYPE_POMI_RETREAT_VORTEX -> {
-                RETREATS.add(new PoMiRetreatVfx(
-                        new Vec3(p.sx(), p.sy(), p.sz()),
-                        new Vec3(p.ex(), p.ey(), p.ez()),
-                        (int) p.param2()));
+            case NirvanaEffectPayload.TYPE_PREFETCH_WORLD_RIPPLE -> {
+                RIPPLES.add(new PrefetchRippleVfx(
+                        new Vec3(p.sx(), p.sy(), p.sz()), p.param1(), (int) p.param2()));
+            }
+            case NirvanaEffectPayload.TYPE_CONDEMNED_MARK_PULSE -> {
+                CONDEMNED_PULSES.add(new CondemnedPulseVfx(
+                        new Vec3(p.sx(), p.sy(), p.sz()), p.param1()));
             }
             case NirvanaEffectPayload.TYPE_PREFETCH_EXTRACT_BURST -> {
                 BURSTS.add(new PrefetchBurstVfx(
@@ -346,14 +397,17 @@ public final class PrefetchBodyRenderer {
         updateLevel(mc);
         if (mc.level == null || mc.isPaused()) return;
         SLASHES.removeIf(v -> ++v.age > v.maxAge);
+        RIGHT_SWEEPS.removeIf(v -> ++v.age > v.maxAge);
         VOLLEYS.removeIf(v -> ++v.age > v.maxAge);
         LANCES.removeIf(v -> ++v.age > v.maxAge);
-        RETREATS.removeIf(v -> ++v.age > v.maxAge);
+        RIPPLES.removeIf(v -> ++v.age > v.maxAge);
+        CONDEMNED_PULSES.removeIf(v -> ++v.age > v.maxAge);
         BURSTS.removeIf(v -> ++v.age > v.maxAge);
         for (Integer id : List.copyOf(ACTIVE_BODY_ENTITIES.keySet())) {
             Integer next = ACTIVE_BODY_ENTITIES.computeIfPresent(id, (k, rem) -> rem <= 1 ? null : rem - 1);
             if (next == null) {
                 ACTIVE_BODY_START_TICK.remove(id);
+                ACTIVE_ANCHORS.remove(id);
             }
         }
     }
@@ -365,8 +419,8 @@ public final class PrefetchBodyRenderer {
         ClientLevel level = mc.level;
         if (level == null || mc.player == null) return;
         if (!localActive && ACTIVE_BODY_ENTITIES.isEmpty()
-                && SLASHES.isEmpty() && VOLLEYS.isEmpty() && LANCES.isEmpty()
-                && RETREATS.isEmpty() && BURSTS.isEmpty()) {
+                && SLASHES.isEmpty() && RIGHT_SWEEPS.isEmpty() && VOLLEYS.isEmpty() && LANCES.isEmpty()
+                && RIPPLES.isEmpty() && CONDEMNED_PULSES.isEmpty() && BURSTS.isEmpty()) {
             return;
         }
 
@@ -389,36 +443,48 @@ public final class PrefetchBodyRenderer {
                 }
             }
 
-            // 2) 假世中：渲染真界锚柱 + 附近所有敌对/生灵的未来轨迹弧、真实半透明淡绿实体未来残影与环绕预取 3D 破迷除信剑！
+            // 2) 假世中：为所有已观察施法者渲染留在原地的现世空壳锚点（本人 + 多人联机观察者均可见！）
+            for (Map.Entry<Integer, Vec3> ae : ACTIVE_ANCHORS.entrySet()) {
+                int casterId = ae.getKey();
+                if (localActive && casterId == mc.player.getId()) continue;
+                Entity caster = level.getEntity(casterId);
+                if (caster instanceof LivingEntity lv && lv.isAlive()) {
+                    renderAnchorShellFor(mc, pose, buffer, lv, ae.getValue(), lv.yBodyRot, camPos, time);
+                }
+            }
             if (localActive) {
-                renderTrueWorldAnchor(pose, buffer, anchorPos, camPos, time);
+                renderAnchorShellFor(mc, pose, buffer, mc.player, anchorPos, anchorYaw, camPos, time);
                 List<FutureEchoEntry> snap = echoes;
                 for (FutureEchoEntry e : snap) {
                     renderFutureEchoAndBlades(mc, level, pose, buffer, e, camPos, time);
                 }
             }
 
-            // 3) 破迷除信剑三连赤金剑弧
+            // 3) 破迷除信剑左键三连斩 & 右键独立双段广域挥砍
             for (PoMiSlashVfx s : SLASHES) {
                 renderPoMiSlash(pose, buffer, s, camPos, partial);
             }
+            for (PoMiRightSweepVfx sw : RIGHT_SWEEPS) {
+                renderPoMiRightSweep(pose, buffer, sw, camPos, partial);
+            }
 
-            // 4) 「借宝 · 万法剑阵」5 柄 3D 破迷除信剑齐发索敌
+            // 4) 浮空灵剑与光矛
             for (PoMiVolleyVfx v : VOLLEYS) {
                 renderPoMiVolley(pose, buffer, v, camPos, partial, time);
             }
-
-            // 5) 「破迷 · 贯界长锋」超长炽金赤炎光矛 + 激波环
             for (PoMiLanceVfx l : LANCES) {
                 renderPoMiLance(pose, buffer, l, camPos, partial, time);
             }
 
-            // 6) 「退！」钉敌留剑 + 荧光绿焰螺旋撤离漩涡（1:1 漫画图 8 下半格！）
-            for (PoMiRetreatVfx r : RETREATS) {
-                renderRetreatVortex(pose, buffer, r, camPos, partial, time);
+            // 5) 预取世界/自身未来涟漪 + 假世退出后必杀因果倒计时脉冲
+            for (PrefetchRippleVfx rp : RIPPLES) {
+                renderPrefetchRipple(pose, buffer, rp, camPos, partial, time);
+            }
+            for (CondemnedPulseVfx cp : CONDEMNED_PULSES) {
+                renderCondemnedPulse(pose, buffer, cp, camPos, partial, time);
             }
 
-            // 7) 「预取未来。」横向墨片剪切 + 降临 3D 破迷灵刃 + 绿金因果大爆！
+            // 6) 「预取未来。」因果兑现斩爆！
             for (PrefetchBurstVfx b : BURSTS) {
                 renderPrefetchBurst(pose, buffer, b, camPos, partial, time);
             }
@@ -544,8 +610,8 @@ public final class PrefetchBodyRenderer {
     // =========================================================================
     // 2. 真界空间锚柱 + 敌对未来预知残影 + 环绕预取 3D 破迷除信剑
     // =========================================================================
-    private static void renderTrueWorldAnchor(PoseStack pose, MultiBufferSource buffer,
-                                              Vec3 anchor, Vec3 camPos, float time) {
+    private static void renderAnchorShellFor(Minecraft mc, PoseStack pose, MultiBufferSource buffer,
+                                             LivingEntity caster, Vec3 anchor, float yaw, Vec3 camPos, float time) {
         pose.pushPose();
         pose.translate(anchor.x - camPos.x, anchor.y - camPos.y, anchor.z - camPos.z);
         Matrix4f m = pose.last().pose();
@@ -553,18 +619,27 @@ public final class PrefetchBodyRenderer {
         VertexConsumer crackVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_anchor_crack", TEX_CRACK));
         float spin = time * 0.045F;
         int col = FastColor.ARGB32.color(165, 206, 228, 248);
-        // 旋转的碎裂玻璃空间锚环
         pose.pushPose();
         pose.mulPose(Axis.YP.rotation(spin));
         Matrix4f rm = pose.last().pose();
         emitHorizontalQuad(crackVc, rm, 0.0F, 0.08F, 0.0F, 1.35F, col);
         pose.popPose();
 
-        // 垂直冷白空间锚线（仅在玩家离开锚点 1.4 格后才渐显，防止站在原位时白光柱直穿角色肩头！）
-        Minecraft mc = Minecraft.getInstance();
-        double playerDist = mc.player == null ? 9.0 : mc.player.position().distanceTo(anchor);
-        float pillarVis = Mth.clamp((float) ((playerDist - 1.1) / 1.4), 0.0F, 1.0F);
+        double dist = caster.position().distanceTo(anchor);
+        float pillarVis = Mth.clamp((float) ((dist - 0.9) / 1.1), 0.0F, 1.0F);
         if (pillarVis > 0.04F) {
+            if (buffer instanceof MultiBufferSource.BufferSource bs) {
+                pose.popPose();
+                TemporalEchoRenderer.renderGhostEntityAt(
+                        mc.getEntityRenderDispatcher(), caster,
+                        anchor.x, anchor.y, anchor.z, yaw, yaw, 0.0F,
+                        camPos, pose, bs,
+                        198, 224, 244, (int) (152 * pillarVis),
+                        "fw_anchor_shell_" + (caster.getId() & 7));
+                pose.pushPose();
+                pose.translate(anchor.x - camPos.x, anchor.y - camPos.y, anchor.z - camPos.z);
+                m = pose.last().pose();
+            }
             VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_anchor_pillar", TEX_SOFT_GLOW));
             int pillarCol = FastColor.ARGB32.color((int) (108 * pillarVis), 186, 226, 255);
             emitCrossedQuad(glowVc, m, 0.0F, 1.8F, 0.0F, 0.38F, 2.1F, pillarCol);
@@ -772,52 +847,90 @@ public final class PrefetchBodyRenderer {
     }
 
     // =========================================================================
-    // 6. 「退！」绿焰螺旋撤离（1:1 漫画图 8 下半格：钉敌长剑 + 剑柄处狂转荧光绿焰漩涡！）
+    // 6. 破迷右键广域大挥砍 + 预取未来时间涟漪 + 必杀因果倒计时脉动
     // =========================================================================
-    private static void renderRetreatVortex(PoseStack pose, MultiBufferSource buffer,
-                                            PoMiRetreatVfx r, Vec3 camPos, float partial, float time) {
-        float p = Mth.clamp((r.age + partial) / r.maxAge, 0.0F, 1.0F);
-        float alpha = p < 0.72F ? 1.0F : (1.0F - (p - 0.72F) / 0.28F);
+    private static void renderPoMiRightSweep(PoseStack pose, MultiBufferSource buffer,
+                                             PoMiRightSweepVfx s, Vec3 camPos, float partial) {
+        float p = Mth.clamp((s.age + partial) / s.maxAge, 0.0F, 1.0F);
+        float alpha = 1.0F - p * p;
+        Vec3 pos = s.origin.add(s.look.scale(1.8 + 4.8 * p));
+        float rad = (4.2F + 4.0F * p) * s.scale;
+        float tilt = s.step == 1 ? 26.0F : -8.0F;
+        float sweepYaw = s.step == 1 ? (52.0F - 116.0F * p) : (-54.0F + 118.0F * p);
 
-        Vec3 dir = r.pinPos.subtract(r.hiltPos);
-        double dist = dir.length();
-        Vec3 norm = dist < 1e-4 ? new Vec3(0, 0, 1) : dir.scale(1.0 / dist);
-
-        // 1) 钉入敌阵的超长炽焰「破迷除信剑」实模（由剑柄指向钉敌点）
-        float bladeLenScale = Mth.clamp((float) (dist / 2.2), 1.25F, 3.2F);
         pose.pushPose();
-        pose.translate(r.hiltPos.x - camPos.x, r.hiltPos.y - camPos.y, r.hiltPos.z - camPos.z);
-        orientUpToDir(pose, norm);
-        PoMiBladeMesh.renderFloatingSpiritBlade(pose, buffer, time, bladeLenScale, alpha);
+        pose.translate(pos.x - camPos.x, pos.y - camPos.y, pos.z - camPos.z);
+        float yaw = (float) Math.atan2(-s.look.x, s.look.z);
+        float pitch = (float) Math.asin(Mth.clamp(s.look.y, -1.0, 1.0));
+        pose.mulPose(Axis.YP.rotation(-yaw));
+        pose.mulPose(Axis.XP.rotation(-pitch));
+        pose.mulPose(Axis.ZP.rotationDegrees(tilt));
+        pose.mulPose(Axis.YP.rotationDegrees(sweepYaw));
+
+        Matrix4f m = pose.last().pose();
+        VertexConsumer vc = buffer.getBuffer(BladeRenderTypes.translucentLayer("pomi_right_sweep", TEX_SLASH_ARC));
+        int col = FastColor.ARGB32.color(Mth.clamp((int) (250.0F * alpha), 0, 255), 255, 232, 196);
+        emitQuad(vc, m,
+                -rad, 0.0F, -rad * 0.58F, 0.0F, 1.0F,
+                rad, 0.0F, -rad * 0.58F, 1.0F, 1.0F,
+                rad, 0.0F, rad * 0.80F, 1.0F, 0.0F,
+                -rad, 0.0F, rad * 0.80F, 0.0F, 0.0F,
+                col);
+
+        VertexConsumer addVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("pomi_right_sweep_add", TEX_SLASH_ARC));
+        int addCol = FastColor.ARGB32.color(Mth.clamp((int) (215.0F * alpha), 0, 235), 255, 118, 42);
+        emitQuad(addVc, m,
+                -rad * 1.06F, 0.08F, -rad * 0.52F, 0.0F, 1.0F,
+                rad * 1.06F, 0.08F, -rad * 0.52F, 1.0F, 1.0F,
+                rad * 1.06F, 0.08F, rad * 0.74F, 1.0F, 0.0F,
+                -rad * 1.06F, 0.08F, rad * 0.74F, 0.0F, 0.0F,
+                addCol);
         pose.popPose();
+    }
 
-        // 2) 剑柄处急速旋转并向内坍缩的「荧光翡翠绿焰漩涡」（emerald_spiral_vortex.png）
-        float vortexR = (2.15F * (1.0F - 0.42F * p) + 0.35F * Mth.sin(p * Mth.PI));
-        float spin = time * 0.65F + p * 12.0F;
+    private static void renderPrefetchRipple(PoseStack pose, MultiBufferSource buffer,
+                                             PrefetchRippleVfx rp, Vec3 camPos, float partial, float time) {
+        float p = Mth.clamp((rp.age + partial) / rp.maxAge, 0.0F, 1.0F);
+        float alpha = 1.0F - p * p;
+        float r = rp.radius * (0.45F + 0.95F * p);
 
         pose.pushPose();
-        pose.translate(r.hiltPos.x - camPos.x, r.hiltPos.y - camPos.y, r.hiltPos.z - camPos.z);
-        // 面向相机 + 与剑轴垂直两重叠加，任意角度都是绝美 3D 绿焰旋涡！
-        orientUpToDir(pose, norm);
-        pose.mulPose(Axis.YP.rotation(spin));
-        Matrix4f vm = pose.last().pose();
+        pose.translate(rp.center.x - camPos.x, rp.center.y - camPos.y, rp.center.z - camPos.z);
+        pose.mulPose(Axis.YP.rotation(time * 0.14F));
+        Matrix4f m = pose.last().pose();
 
-        VertexConsumer vortexVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("pomi_retreat_vortex", TEX_SPIRAL_VORTEX));
-        int vCol = FastColor.ARGB32.color(Mth.clamp((int) (245.0F * alpha), 0, 255), 225, 255, 200);
-        emitHorizontalQuad(vortexVc, vm, 0.0F, 0.10F, 0.0F, vortexR, vCol);
-        emitHorizontalQuad(vortexVc, vm, 0.0F, -0.18F, 0.0F, vortexR * 0.78F, vCol);
+        VertexConsumer crackVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_prefetch_ripple", TEX_CRACK));
+        int ringCol = FastColor.ARGB32.color(Mth.clamp((int) (215.0F * alpha), 0, 230), 192, 255, 152);
+        emitHorizontalQuad(crackVc, m, 0.0F, 0.12F + p * 0.35F, 0.0F, r, ringCol);
 
-        // 垂直视角补充一片，保证正侧面同样看清浓烈漩涡！
-        pose.mulPose(Axis.XP.rotationDegrees(90.0F));
-        emitHorizontalQuad(vortexVc, pose.last().pose(), 0.0F, 0.0F, 0.0F, vortexR * 0.92F, vCol);
+        VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_prefetch_ripple_glow", TEX_SOFT_GLOW));
+        int goldCol = FastColor.ARGB32.color(Mth.clamp((int) (200.0F * alpha), 0, 220), 255, 226, 128);
+        emitHorizontalQuad(glowVc, m, 0.0F, 0.18F + p * 0.55F, 0.0F, r * 0.82F, goldCol);
+        emitCrossedQuad(glowVc, m, 0.0F, 0.65F + p * 1.1F, 0.0F, 0.55F * alpha, 1.15F, ringCol);
         pose.popPose();
+    }
 
-        // 3) 漩涡中心耀眼柠黄闪光（Additive）
+    private static void renderCondemnedPulse(PoseStack pose, MultiBufferSource buffer,
+                                             CondemnedPulseVfx cp, Vec3 camPos, float partial, float time) {
+        float p = Mth.clamp((cp.age + partial) / cp.maxAge, 0.0F, 1.0F);
+        float alpha = (1.0F - p) * (0.75F + 0.25F * cp.urgency);
+        float rad = (1.65F - 0.85F * p) * (1.0F + 0.25F * cp.urgency);
+
         pose.pushPose();
-        pose.translate(r.hiltPos.x - camPos.x, r.hiltPos.y - camPos.y, r.hiltPos.z - camPos.z);
-        VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("pomi_retreat_glow", TEX_SOFT_GLOW));
-        int gCol = FastColor.ARGB32.color(Mth.clamp((int) (220.0F * alpha), 0, 240), 178, 255, 86);
-        emitCrossedQuad(glowVc, pose.last().pose(), 0, 0, 0, vortexR * 0.62F, vortexR * 0.62F, gCol);
+        pose.translate(cp.pos.x - camPos.x, cp.pos.y - camPos.y, cp.pos.z - camPos.z);
+        pose.mulPose(Axis.YP.rotation(time * 0.28F + p * 3.0F));
+        Matrix4f m = pose.last().pose();
+
+        VertexConsumer crackVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("fw_condemned_ring", TEX_CRACK));
+        int rC = (int) Mth.lerp(cp.urgency, 180.0F, 255.0F);
+        int gC = (int) Mth.lerp(cp.urgency, 255.0F, 92.0F);
+        int bC = (int) Mth.lerp(cp.urgency, 148.0F, 72.0F);
+        emitHorizontalQuad(crackVc, m, 0.0F, 0.45F, 0.0F, rad,
+                FastColor.ARGB32.color(Mth.clamp((int) (220.0F * alpha), 0, 240), rC, gC, bC));
+
+        VertexConsumer addVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("fw_condemned_glow", TEX_SOFT_GLOW));
+        emitCrossedQuad(addVc, m, 0.0F, 0.75F, 0.0F, 0.48F * alpha + 0.12F, 1.35F,
+                FastColor.ARGB32.color(Mth.clamp((int) (210.0F * alpha), 0, 235), 255, 108, 72));
         pose.popPose();
     }
 

@@ -18,6 +18,7 @@ import java.util.List;
  */
 public record TriRealmSyncPayload(
         byte realm,
+        boolean preloadOnly,
         double camOffsetX, double camOffsetY, double camOffsetZ,
         int originX, int originY, int originZ,
         int sizeX, int sizeY, int sizeZ,
@@ -25,6 +26,15 @@ public record TriRealmSyncPayload(
         int[] rleRuns,
         List<RealmEntitySnap> entities
 ) implements CustomPacketPayload {
+
+    public TriRealmSyncPayload(byte realm,
+                               double camOffsetX, double camOffsetY, double camOffsetZ,
+                               int originX, int originY, int originZ,
+                               int sizeX, int sizeY, int sizeZ,
+                               int[] palette, int[] rleRuns, List<RealmEntitySnap> entities) {
+        this(realm, false, camOffsetX, camOffsetY, camOffsetZ, originX, originY, originZ,
+                sizeX, sizeY, sizeZ, palette, rleRuns, entities);
+    }
 
     public static final byte REALM_DISABLE = -1;
     public static final byte REALM_NETHER = 0;
@@ -61,6 +71,7 @@ public record TriRealmSyncPayload(
         }
         buf.writeByte(p.realm);
         if (p.realm == REALM_DISABLE) return;
+        buf.writeBoolean(p.preloadOnly);
         buf.writeDouble(p.camOffsetX);
         buf.writeDouble(p.camOffsetY);
         buf.writeDouble(p.camOffsetZ);
@@ -94,9 +105,10 @@ public record TriRealmSyncPayload(
     private static TriRealmSyncPayload decode(FriendlyByteBuf buf) {
         byte realm = buf.readByte();
         if (realm == REALM_DISABLE) {
-            return new TriRealmSyncPayload(REALM_DISABLE, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            return new TriRealmSyncPayload(REALM_DISABLE, false, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     new int[0], new int[0], List.of());
         }
+        boolean preloadOnly = buf.readBoolean();
         double offX = buf.readDouble();
         double offY = buf.readDouble();
         double offZ = buf.readDouble();
@@ -126,7 +138,7 @@ public record TriRealmSyncPayload(
                     buf.readFloat(), buf.readFloat(), buf.readFloat()
             ));
         }
-        return new TriRealmSyncPayload(realm, offX, offY, offZ, ox, oy, oz, sx, sy, sz, palette, rle, entities);
+        return new TriRealmSyncPayload(realm, preloadOnly, offX, offY, offZ, ox, oy, oz, sx, sy, sz, palette, rle, entities);
     }
 
     private static int checkLength(int length, int max, String field) {

@@ -6,18 +6,19 @@ import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.registry.WanYeItems;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
- * 「万业有日涅槃无枝」第一人称重刃身法与三段连斩动画控制器（v2.2）。
+ * 「万业有日涅槃无枝」GeckoLib 关键帧驱动第一人称身法控制器（v3.0 — 右键刺剑式 + 全威力巨刃）。
  *
- * <p>核心原则：第一人称下握把始终稳稳锚定在画面右下缘之外（如同真实右手紧握），绝不出现"刀柄根须悬空漂浮"的穿帮感！</p>
  * <ul>
- *   <li><b>静持持刀势</b>：焦黑护手自右下缘探出，绯红流火木干斜向前探 26°，纯白捧日枝笼与万业【日】优雅落在右侧黄金三分位；</li>
- *   <li><b>三段重刃连斩</b>：独立 9-tick 丝滑时钟驱动——0 段右上→左下满屏斜劈、1 段左下→右上爆发逆撩、2 段举顶裂日纵斩；</li>
- *   <li><b>右键蓄力势</b>：刀身沉腕前指 56°，纯白日轮直指准心方向并带炽热高频共鸣震颤，松手带利落后坐反馈。</li>
+ *   <li><b>静持持刀势</b>：握把稳锚右下缘，巨剑/全威力天日真形随手部独立缩放并斜刺苍穹、准心绝对通透；</li>
+ *   <li><b>左键三段重刃连斩</b>：实时采样 GeckoLib {@code nirvana_slash_0/1/2} 关键帧曲线；</li>
+ *   <li><b>右键蓄势刺剑式</b>：实时采样 GeckoLib {@code nirvana_thrust_charge}，刃锋沉腰拉平直指准心，高频炽热震颤；</li>
+ *   <li><b>右键松手破空刺剑式</b>：实时采样 GeckoLib {@code nirvana_thrust_lunge}，爆发直线贯刺 + 旋刃钻刺顿帧回架！</li>
  * </ul>
  */
 public final class BladeFirstPersonAnimator {
@@ -27,11 +28,11 @@ public final class BladeFirstPersonAnimator {
     private static int prevSwingTime = 99;
     private static long lastSwingGameTime = -1000L;
     private static float animStartTime = -1000.0F;
-    private static final float SWING_DURATION_TICKS = 9.0F;
 
     private static boolean wasCharging = false;
-    private static float releaseRecoil = 0.0F;
-    private static long lastRecoilUpdateTime = -1L;
+    private static float thrustStartTime = -1000.0F;
+    private static float thrustPower = 1.0F;
+    private static float greatSunStartTime = -1000.0F;
 
     private BladeFirstPersonAnimator() {
     }
@@ -43,7 +44,6 @@ public final class BladeFirstPersonAnimator {
         }
     }
 
-    /** 切换存档或退出世界时彻底清零客户端动画时钟，防止跨世界时间回退错乱。 */
     public static void resetState() {
         comboIndex = 0;
         prevSwinging = false;
@@ -51,22 +51,36 @@ public final class BladeFirstPersonAnimator {
         lastSwingGameTime = -1000L;
         animStartTime = -1000.0F;
         wasCharging = false;
-        releaseRecoil = 0.0F;
-        lastRecoilUpdateTime = -1L;
+        thrustStartTime = -1000.0F;
+        thrustPower = 1.0F;
+        greatSunStartTime = -1000.0F;
     }
 
-    /** 允许审图驱动指定下一击连斩序号并清零动画时钟。 */
+    /** 触发右键「刺剑式」直线贯刺动画（若本地已在 4 tick 内预测启动则仅抬高力道不重置进度防双播！）。 */
+    public static void triggerThrust(float gameTime, float power) {
+        float clampedPower = Mth.clamp(power, 0.85F, 1.55F);
+        if (gameTime - thrustStartTime >= 0.0F && gameTime - thrustStartTime < 4.5F) {
+            thrustPower = Math.max(thrustPower, clampedPower);
+            return;
+        }
+        thrustStartTime = gameTime;
+        thrustPower = clampedPower;
+    }
+
+    /** 触发潜行+右键「此【日】」举剑唤日动画。 */
+    public static void triggerGreatSun(float gameTime) {
+        greatSunStartTime = gameTime;
+    }
+
     public static void setComboForShot(int combo) {
         comboIndex = Math.floorMod(combo, 3);
         prevSwinging = false;
         prevSwingTime = 99;
         animStartTime = -1000.0F;
         lastSwingGameTime = -1000L;
+        thrustStartTime = -1000.0F;
     }
 
-    /**
-     * 执行完整的第一人称持刃、三段连斩与蓄力变换（返回 {@code true} 完全接管原版手部变换）。
-     */
     public static boolean apply(PoseStack pose, LocalPlayer player, HumanoidArm arm,
                                 ItemStack stack, float partialTick, float equipProcess,
                                 float swingProcess) {
@@ -75,43 +89,43 @@ public final class BladeFirstPersonAnimator {
         long gameTime = player.level().getGameTime();
         float time = gameTime + partialTick;
 
-        // 切存档保护：若新世界 gameTime 小于旧时间戳，立刻归零时钟
         if (gameTime < lastSwingGameTime || time < animStartTime) {
             lastSwingGameTime = -1000L;
             animStartTime = -1000.0F;
         }
-        if (gameTime < lastRecoilUpdateTime) {
-            lastRecoilUpdateTime = -1L;
-            releaseRecoil = 0.0F;
-        }
+        if (time < thrustStartTime) thrustStartTime = -1000.0F;
+        if (time < greatSunStartTime) greatSunStartTime = -1000.0F;
 
-        // 1. 零延迟侦测新一次挥砍（player.swinging 置 true 或 swingTime 重置回 <=0 瞬间立即启动！）
+        InteractionHand renderHand = (arm == player.getMainArm())
+                ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+
+        // 1. 零延迟侦测左键三连斩
         boolean curSwinging = player.swinging;
         int curSwingTime = player.swingTime;
         boolean newSwing = (curSwinging && (!prevSwinging || curSwingTime < prevSwingTime))
                 || (swingProcess > 0.001F && !prevSwinging);
         if (newSwing) {
             long diff = gameTime - lastSwingGameTime;
-            if (diff < 0L || diff > 42L) {
-                comboIndex = 0;
-            } else {
-                comboIndex = (comboIndex + 1) % 3;
-            }
+            comboIndex = (diff < 0L || diff > 42L) ? 0 : (comboIndex + 1) % 3;
             lastSwingGameTime = gameTime;
             animStartTime = time;
         }
         prevSwinging = curSwinging;
         prevSwingTime = curSwingTime;
 
-        float customSwingP = (time - animStartTime) / SWING_DURATION_TICKS;
+        String slashAnim = switch (comboIndex) {
+            case 1 -> WanYeGeckoAnimations.NIRVANA_SLASH_1;
+            case 2 -> WanYeGeckoAnimations.NIRVANA_SLASH_2;
+            default -> WanYeGeckoAnimations.NIRVANA_SLASH_0;
+        };
+        float slashLen = WanYeGeckoAnimations.getLengthTicks(WanYeGeckoAnimations.NIRVANA_ANIM_FILE, slashAnim, 10.0F);
+        float customSwingP = (time - animStartTime) / slashLen;
         boolean inSwing = customSwingP >= 0.0F && customSwingP < 1.0F;
 
-        // 2. 侦测右键蓄力（含超级大蓄二段共鸣）与释放后坐力
+        // 2. 右键蓄势刺剑式 + 松手瞬发破空刺剑式
         boolean charging = player.isUsingItem()
                 && player.getUseItem().is(WanYeItems.blade())
-                && player.getUsedItemHand() == (arm == player.getMainArm()
-                        ? net.minecraft.world.InteractionHand.MAIN_HAND
-                        : net.minecraft.world.InteractionHand.OFF_HAND);
+                && player.getUsedItemHand() == renderHand;
         float charge = 0.0F;
         float superCharge = 0.0F;
         if (charging) {
@@ -121,19 +135,24 @@ public final class BladeFirstPersonAnimator {
                     / (float) (NirvanaBladeItem.SUPER_CHARGE_TICKS - NirvanaBladeItem.FULL_CHARGE_TICKS), 0.0F, 1.0F);
             wasCharging = true;
         } else if (wasCharging) {
-            releaseRecoil = 1.0F;
             wasCharging = false;
-        }
-        if (lastRecoilUpdateTime != gameTime) {
-            releaseRecoil = Math.max(0.0F, releaseRecoil - 0.14F);
-            lastRecoilUpdateTime = gameTime;
+            // 本地松手瞬间零延迟启动刺剑式突刺（不等待网络往返！）
+            if (time - thrustStartTime > 3.0F) {
+                triggerThrust(time, 1.0F);
+            }
         }
 
-        // 3. 加大加长后的终极巨刃构图（scale=[0.42,0.50,0.42]）：握把稳锚底缘之外，
-        // 巨剑/全威力形态下按当前渲染手部独立读取平滑阶位并向前下方宏伟推远，让 36 格擎天巨剑斜刺苍穹的同时保持准心绝对通透！
-        net.minecraft.world.InteractionHand renderHand = (arm == player.getMainArm())
-                ? net.minecraft.world.InteractionHand.MAIN_HAND
-                : net.minecraft.world.InteractionHand.OFF_HAND;
+        float thrustLen = WanYeGeckoAnimations.getLengthTicks(
+                WanYeGeckoAnimations.NIRVANA_ANIM_FILE, WanYeGeckoAnimations.NIRVANA_THRUST_LUNGE, 10.0F);
+        float thrustP = (time - thrustStartTime) / thrustLen;
+        boolean inThrust = thrustP >= 0.0F && thrustP < 1.0F;
+
+        float sunLen = WanYeGeckoAnimations.getLengthTicks(
+                WanYeGeckoAnimations.NIRVANA_ANIM_FILE, WanYeGeckoAnimations.NIRVANA_GREAT_SUN, 14.4F);
+        float sunP = (time - greatSunStartTime) / sunLen;
+        boolean inGreatSun = sunP >= 0.0F && sunP < 1.0F;
+
+        // 3. 全威力巨剑独立手部缩放基底构图
         float visStage = BladeScaleController.localHandVisualStage(renderHand, partialTick);
         float p1 = Mth.clamp(visStage, 0.0F, 1.0F);
         float p2 = Mth.clamp(visStage - 1.0F, 0.0F, 1.4F);
@@ -141,23 +160,20 @@ public final class BladeFirstPersonAnimator {
         float tx = (0.66F + 0.20F * p1 + 0.24F * p2) * s;
         float ty = -0.88F - 0.28F * p1 - 0.38F * p2;
         float tz = -1.10F - 0.16F * p1 - 0.16F * p2;
-        float rx = -34.0F - 3.0F * p1 - 3.5F * p2;        // 仅微推远 29% 而缩放 3.05×，让第一人称巨剑压迫感暴涨 2.3× 却绝不遮挡准心！
-        float ry = (-26.0F + 2.0F * p1 + 2.5F * p2) * s;  // 3/4 转向镜头，立体枝笼与巨大旋转【日】轮极具冲击力
+        float rx = -34.0F - 3.0F * p1 - 3.5F * p2;
+        float ry = (-26.0F + 2.0F * p1 + 2.5F * p2) * s;
         float rz = (18.0F + 1.5F * p1 + 1.5F * p2) * s;
 
-        // 全威力巨剑自带沉重炽热嗡鸣微震
         if (visStage > 0.2F) {
             float hum = Mth.clamp((visStage - 0.2F) / 1.8F, 0.0F, 1.0F);
             tx += 0.0045F * hum * Mth.sin(time * 2.1F) * s;
             ty += 0.0035F * hum * Mth.cos(time * 2.4F);
         }
 
-        // 切刀取出缓入（从下方沉稳提起）
         float equipDrop = equipProcess * equipProcess;
         ty -= 0.42F * equipDrop;
         rx += 20.0F * equipDrop;
 
-        // 沉重呼吸与行走步伐惯性
         float breath = Mth.sin(time * 0.075F);
         float walkSpeed = Mth.lerp(partialTick, player.walkDistO, player.walkDist);
         float moveAmt = Mth.clamp((float) player.getDeltaMovement().horizontalDistance() * 4.5F, 0.0F, 1.0F);
@@ -166,41 +182,77 @@ public final class BladeFirstPersonAnimator {
         rx += 0.85F * breath;
         rz += 0.65F * Mth.cos(time * 0.06F) * s;
 
-        // 4. 三段重刃连斩（握把绕肩下弧线挥动，刀锋满屏破空横扫！）
-        if (inSwing) {
-            float[] d = evalComboSwing(comboIndex, customSwingP);
-            tx += d[0] * s;
-            ty += d[1];
-            tz += d[2];
-            rx += d[3];
-            ry += d[4] * s;
-            rz += d[5] * s;
-        }
-
-        // 5. 右键蓄力「日炎 / 超级大蓄」：沉腕前指，进入超级大蓄后震颤加剧、刃势拉满！
-        if (charge > 0.001F) {
-            float c = easeOutCubic(charge);
-            float sc = easeOutCubic(superCharge);
-            tx += (-0.22F * c - 0.06F * sc) * s;
-            ty += 0.02F * c + 0.03F * sc;
-            tz += -0.06F * c - 0.08F * sc;
-            rx += -34.0F * c - 8.0F * sc;
-            ry += (16.0F * c + 5.0F * sc) * s;
-            rz += (8.0F * c + 4.0F * sc) * s;
-
-            if (charge > 0.35F) {
-                float vib = (charge - 0.35F) / 0.65F + superCharge * 1.15F;
-                tx += 0.009F * vib * Mth.sin(time * 2.9F);
-                ty += 0.007F * vib * Mth.cos(time * 3.4F);
+        // 4. 优先级：右键刺剑式蓄势 > 右键刺剑式突刺 > 唤日 > 左键三连斩（全套由 GeckoLib 关键帧驱动！）
+        if (charging) {
+            float chargeProg = Mth.clamp((player.getTicksUsingItem() + partialTick) / 12.0F, 0.0F, 1.0F);
+            WanYeGeckoAnimations.BoneSample sample = WanYeGeckoAnimations.sampleBoneNormalized(
+                    WanYeGeckoAnimations.NIRVANA_ANIM_FILE, WanYeGeckoAnimations.NIRVANA_THRUST_CHARGE,
+                    "fp_blade", chargeProg);
+            if (sample != null) {
+                tx += sample.px() * s;
+                ty += sample.py();
+                tz += sample.pz() + 0.06F * superCharge;
+                rx += sample.rxDeg() - 6.0F * superCharge;
+                ry += sample.ryDeg() * s;
+                rz += sample.rzDeg() * s;
+            } else {
+                float c = easeOutCubic(charge);
+                tx += -0.28F * c * s;
+                ty += 0.15F * c;
+                tz += 0.28F * c;
+                rx += -54.0F * c;
+                ry += 24.0F * c * s;
+                rz += -16.0F * c * s;
             }
-        }
-
-        // 6. 释放光柱瞬间后坐回弹
-        if (releaseRecoil > 0.001F) {
-            float rec = releaseRecoil * releaseRecoil;
-            tz += 0.22F * rec;
-            ty += 0.04F * rec;
-            rx += 24.0F * rec;
+            if (charge > 0.25F) {
+                float vib = (charge - 0.25F) / 0.75F + superCharge * 1.25F;
+                tx += 0.0085F * vib * Mth.sin(time * 3.1F);
+                ty += 0.0065F * vib * Mth.cos(time * 3.6F);
+            }
+        } else if (inThrust) {
+            WanYeGeckoAnimations.BoneSample sample = WanYeGeckoAnimations.sampleBoneNormalized(
+                    WanYeGeckoAnimations.NIRVANA_ANIM_FILE, WanYeGeckoAnimations.NIRVANA_THRUST_LUNGE,
+                    "fp_blade", thrustP);
+            float amp = Mth.clamp(thrustPower, 0.9F, 1.35F);
+            if (sample != null) {
+                tx += sample.px() * s;
+                ty += sample.py();
+                tz += sample.pz() * amp;
+                rx += sample.rxDeg();
+                ry += sample.ryDeg() * s;
+                rz += sample.rzDeg() * s;
+            } else {
+                float env = thrustP < 0.28F ? easeOutCubic(thrustP / 0.28F) : (1.0F - easeOutCubic((thrustP - 0.28F) / 0.72F));
+                tx += -0.34F * env * s;
+                ty += 0.16F * env;
+                tz += -0.58F * env * amp;
+                rx += -60.0F * env;
+                ry += 26.0F * env * s;
+                rz += 22.0F * env * s;
+            }
+        } else if (inGreatSun) {
+            WanYeGeckoAnimations.BoneSample sample = WanYeGeckoAnimations.sampleBoneNormalized(
+                    WanYeGeckoAnimations.NIRVANA_ANIM_FILE, WanYeGeckoAnimations.NIRVANA_GREAT_SUN,
+                    "fp_blade", sunP);
+            if (sample != null) {
+                tx += sample.px() * s;
+                ty += sample.py();
+                tz += sample.pz();
+                rx += sample.rxDeg();
+                ry += sample.ryDeg() * s;
+                rz += sample.rzDeg() * s;
+            }
+        } else if (inSwing) {
+            WanYeGeckoAnimations.BoneSample sample = WanYeGeckoAnimations.sampleBoneNormalized(
+                    WanYeGeckoAnimations.NIRVANA_ANIM_FILE, slashAnim, "fp_blade", customSwingP);
+            if (sample != null) {
+                tx += sample.px() * s;
+                ty += sample.py();
+                tz += sample.pz();
+                rx += sample.rxDeg();
+                ry += sample.ryDeg() * s;
+                rz += sample.rzDeg() * s;
+            }
         }
 
         pose.translate(tx, ty, tz);
@@ -210,121 +262,8 @@ public final class BladeFirstPersonAnimator {
         return true;
     }
 
-    private static float[] evalComboSwing(int combo, float p) {
-        return switch (combo) {
-            case 1 -> evalRisingSlash(p);
-            case 2 -> evalOverheadSlam(p);
-            default -> evalDiagonalCleave(p);
-        };
-    }
-
-    /** 0 段「涅槃斜劈」：右上沉肩蓄势 → 刀锋爆发横扫全屏至左下 → 沉稳回架。 */
-    private static float[] evalDiagonalCleave(float p) {
-        if (p < 0.10F) {
-            float t = easeOutCubic(p / 0.10F);
-            return new float[]{
-                    0.18F * t, 0.08F * t, 0.08F * t,
-                    16.0F * t, -18.0F * t, -28.0F * t
-            };
-        } else if (p < 0.42F) {
-            float t = easeOutQuart((p - 0.10F) / 0.32F);
-            return new float[]{
-                    Mth.lerp(t, 0.18F, -0.66F),
-                    Mth.lerp(t, 0.08F, -0.10F),
-                    Mth.lerp(t, 0.08F, -0.14F),
-                    Mth.lerp(t, 16.0F, -38.0F),
-                    Mth.lerp(t, -18.0F, 48.0F),
-                    Mth.lerp(t, -28.0F, 56.0F)
-            };
-        } else {
-            float t = easeInOutCubic((p - 0.42F) / 0.58F);
-            float dip = Mth.sin(Math.min(1.0F, t * 2.5F) * (float) Math.PI) * 0.05F;
-            return new float[]{
-                    Mth.lerp(t, -0.66F, 0.0F),
-                    Mth.lerp(t, -0.10F, 0.0F) - dip,
-                    Mth.lerp(t, -0.14F, 0.0F),
-                    Mth.lerp(t, -38.0F, 0.0F),
-                    Mth.lerp(t, 48.0F, 0.0F),
-                    Mth.lerp(t, 56.0F, 0.0F)
-            };
-        }
-    }
-
-    /** 1 段「焚枝逆撩」：左下潜锋 → 斜向爆发逆撩穿屏至右上 → 优雅收势。 */
-    private static float[] evalRisingSlash(float p) {
-        if (p < 0.10F) {
-            float t = easeOutCubic(p / 0.10F);
-            return new float[]{
-                    -0.72F * t, -0.16F * t, -0.12F * t,
-                    -38.0F * t, 52.0F * t, 64.0F * t
-            };
-        } else if (p < 0.42F) {
-            float t = easeOutQuart((p - 0.10F) / 0.32F);
-            return new float[]{
-                    Mth.lerp(t, -0.72F, 0.22F),
-                    Mth.lerp(t, -0.16F, 0.04F),
-                    Mth.lerp(t, -0.12F, -0.12F),
-                    Mth.lerp(t, -38.0F, -4.0F),
-                    Mth.lerp(t, 52.0F, -26.0F),
-                    Mth.lerp(t, 64.0F, -38.0F)
-            };
-        } else {
-            float t = easeInOutCubic((p - 0.42F) / 0.58F);
-            return new float[]{
-                    Mth.lerp(t, 0.22F, 0.0F),
-                    Mth.lerp(t, 0.04F, 0.0F),
-                    Mth.lerp(t, -0.12F, 0.0F),
-                    Mth.lerp(t, -4.0F, 0.0F),
-                    Mth.lerp(t, -26.0F, 0.0F),
-                    Mth.lerp(t, -38.0F, 0.0F)
-            };
-        }
-    }
-
-    /** 2 段「裂日纵斩」：举刀蓄势 → 中轴直劈压碎准心 → 沉重回拉。 */
-    private static float[] evalOverheadSlam(float p) {
-        if (p < 0.14F) {
-            float t = easeOutCubic(p / 0.14F);
-            return new float[]{
-                    -0.30F * t, 0.16F * t, 0.06F * t,
-                    28.0F * t, 18.0F * t, 14.0F * t
-            };
-        } else if (p < 0.44F) {
-            float t = easeOutQuart((p - 0.14F) / 0.30F);
-            return new float[]{
-                    Mth.lerp(t, -0.30F, -0.44F),
-                    Mth.lerp(t, 0.16F, -0.26F),
-                    Mth.lerp(t, 0.06F, -0.22F),
-                    Mth.lerp(t, 28.0F, -72.0F),
-                    Mth.lerp(t, 18.0F, 22.0F),
-                    Mth.lerp(t, 14.0F, 12.0F)
-            };
-        } else {
-            float t = easeInOutCubic((p - 0.44F) / 0.56F);
-            float bounce = Mth.sin(Math.min(1.0F, t * 3.0F) * (float) Math.PI) * 5.0F;
-            return new float[]{
-                    Mth.lerp(t, -0.44F, 0.0F),
-                    Mth.lerp(t, -0.26F, 0.0F),
-                    Mth.lerp(t, -0.22F, 0.0F),
-                    Mth.lerp(t, -72.0F, 0.0F) + bounce,
-                    Mth.lerp(t, 22.0F, 0.0F),
-                    Mth.lerp(t, 12.0F, 0.0F)
-            };
-        }
-    }
-
     private static float easeOutCubic(float t) {
         float x = 1.0F - Mth.clamp(t, 0.0F, 1.0F);
         return 1.0F - x * x * x;
-    }
-
-    private static float easeOutQuart(float t) {
-        float x = 1.0F - Mth.clamp(t, 0.0F, 1.0F);
-        return 1.0F - x * x * x * x;
-    }
-
-    private static float easeInOutCubic(float t) {
-        float x = Mth.clamp(t, 0.0F, 1.0F);
-        return x < 0.5F ? 4.0F * x * x * x : 1.0F - (float) Math.pow(-2.0F * x + 2.0F, 3.0) * 0.5F;
     }
 }

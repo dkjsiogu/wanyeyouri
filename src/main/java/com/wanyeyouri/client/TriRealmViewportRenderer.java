@@ -54,6 +54,7 @@ import org.joml.Matrix4fStack;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -145,7 +146,7 @@ public final class TriRealmViewportRenderer {
     public static void setClientActiveHint(boolean enabled) {
         active = enabled;
         if (!enabled) {
-            SCENES.clear();
+            // 保留持剑预加载的 SCENES 缓存，让再次按 N 开启或切换三界做到真正 0ms 零延迟！
             hoveredPanel = -1;
         }
     }
@@ -200,15 +201,30 @@ public final class TriRealmViewportRenderer {
     public static void onPayload(TriRealmSyncPayload payload) {
         if (payload.realm() == TriRealmSyncPayload.REALM_DISABLE) {
             active = false;
-            SCENES.clear();
             hoveredPanel = -1;
+            if (!payload.preloadOnly()) {
+                SCENES.clear();
+            }
             return;
         }
-        active = true;
+        if (!payload.preloadOnly()) {
+            active = true;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         refreshBlockAtlas(mc);
-        SCENES.put(payload.realm(), buildSceneMesh(mc, payload));
+        RealmScene prev = SCENES.get(payload.realm());
+        if (prev != null && sameGeometry(prev.snapshot, payload)) {
+            SCENES.put(payload.realm(), new RealmScene(payload, prev.faces));
+        } else {
+            SCENES.put(payload.realm(), buildSceneMesh(mc, payload));
+        }
+    }
+
+    private static boolean sameGeometry(TriRealmSyncPayload a, TriRealmSyncPayload b) {
+        return a.originX() == b.originX() && a.originY() == b.originY() && a.originZ() == b.originZ()
+                && a.sizeX() == b.sizeX() && a.sizeY() == b.sizeY() && a.sizeZ() == b.sizeZ()
+                && Arrays.equals(a.palette(), b.palette()) && Arrays.equals(a.rleRuns(), b.rleRuns());
     }
 
     private static void refreshBlockAtlas(Minecraft mc) {
@@ -449,7 +465,7 @@ public final class TriRealmViewportRenderer {
                 renderTerrain(mc, mvStack, realm, scene, realmCam, time, skyR, skyG, skyB);
             }
             if (scene != null && !scene.entities.isEmpty() && mc.level != null) {
-                renderRealmEntities(mc, mc.level, scene.entities, realmCam, partial, time);
+                renderRealmEntities(mc, mc.level, scene, realmCam, partial, time);
             }
 
             PoseStack vfxPose = new PoseStack();
@@ -603,11 +619,27 @@ public final class TriRealmViewportRenderer {
         bb.addVertex(x - size, y + size, 0).setColor(color);
     }
 
-    private static void renderRealmEntities(Minecraft mc, ClientLevel level, List<RealmEntitySnap> entities,
+    private static void renderRealmEntities(Minecraft mc, ClientLevel level, RealmScene scene,
                                             Vec3 camPos, float partial, float time) {
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        for (RealmEntitySnap es : entities) {
+        // P1-9: 本人镜像使用当前帧插值坐标 + 场景锚点偏移，仅在第三人称绘制，零第一人称闪现、零延迟跳动！
+        if (mc.player != null && !mc.options.getCameraType().isFirstPerson()) {
+            double mx = Mth.lerp(partial, mc.player.xo, mc.player.getX()) + scene.camOffsetX;
+            double my = Mth.lerp(partial, mc.player.yo, mc.player.getY()) + scene.camOffsetY;
+            double mz = Mth.lerp(partial, mc.player.zo, mc.player.getZ()) + scene.camOffsetZ;
+            float yaw = Mth.rotLerp(partial, mc.player.yBodyRotO, mc.player.yBodyRot);
+            float headYaw = Mth.rotLerp(partial, mc.player.yHeadRotO, mc.player.yHeadRot);
+            TemporalEchoRenderer.renderGhostEntityAt(
+                    dispatcher, mc.player,
+                    mx, my, mz, yaw, headYaw, mc.player.getXRot(),
+                    camPos, new PoseStack(), buf,
+                    255, 204, 128, 224, "trirealm_mirror_self");
+        }
+        for (RealmEntitySnap es : scene.entities) {
+            if ("minecraft:player".equals(es.entityTypeId())) {
+                continue;
+            }
             Entity dummy = DUMMY_ENTITIES.computeIfAbsent(es.entityTypeId(), id -> {
                 ResourceLocation rl = ResourceLocation.tryParse(id);
                 if (rl == null) return null;

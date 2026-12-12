@@ -1,6 +1,8 @@
 package com.wanyeyouri.item;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.causal.CausalExistenceSavedData;
+import com.wanyeyouri.causal.CausalLawEngine;
 import com.wanyeyouri.registry.WanYeAttachments;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -29,8 +31,7 @@ import java.util.UUID;
 
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public final class AnnihilationScarScheduler {
-    public static final int MAX_SCAR_CHUNKS_PER_TICK = 10;
-    private static final long TICK_NANOS = 4_000_000L;
+    public static final int MAX_SCAR_CHUNKS_PER_TICK = 48;
     private record Key(ResourceKey<Level> dimension, long pos) {}
     // Only server-thread chunk lifecycle events mutate these. Never hold a chunk or a ticket.
     private static final Map<ResourceKey<Level>, Set<Long>> LOADED = new HashMap<>();
@@ -86,10 +87,26 @@ public final class AnnihilationScarScheduler {
     }
 
     public static void revoke(MinecraftServer server, UUID owner, long runId) {
+        var state = CausalLawEngine.getState(owner);
+        boolean sentence = state != null && state.runId == runId && state.phase == CausalLawEngine.Phase.REWINDING;
         for (var level : server.getAllLevels()) {
             var data = InfiniteAnnihilationSavedData.get(level);
-            if (data.revoke(owner, runId)) {
-                data.flushDurably(level);
+            boolean removed = data.revoke(owner, runId);
+            // Also retire legacy casts that predate run IDs, without changing scoped administrative resets.
+            if (sentence) {
+                long[] staleRuns = data.activeScars().stream().filter(s -> s.ownerUuid().equals(owner))
+                        .mapToLong(AnnihilationScar::runId).distinct().toArray();
+                for (long stale : staleRuns) removed |= data.revoke(owner, stale);
+            }
+            if (removed) {
+                boolean durable = data.flushDurably(level);
+                if (!durable) {
+                    WanYeYouRi.LOGGER.error("Failed to durably persist scar revocation for owner {} in {}. Keeping registry dirty for retry",
+                            owner, level.dimension().location());
+                }
+                if (durable && data.activeScars().isEmpty()) {
+                    PENDING.removeIf(key -> key.dimension().equals(level.dimension()));
+                }
             }
         }
     }
@@ -110,7 +127,12 @@ public final class AnnihilationScarScheduler {
 
     @SubscribeEvent
     public static void onTick(ServerTickEvent.Post event) {
-        drain(event.getServer(), MAX_SCAR_CHUNKS_PER_TICK, System.nanoTime() + TICK_NANOS);
+        if (PENDING.isEmpty()) return;
+        MinecraftServer server = event.getServer();
+        long average = server.getAverageTickTimeNanos();
+        int chunks = average < 32_000_000L ? MAX_SCAR_CHUNKS_PER_TICK : average <= 45_000_000L ? 24 : 12;
+        long nanos = average < 32_000_000L ? 14_000_000L : average <= 45_000_000L ? 8_000_000L : 4_000_000L;
+        drain(server, chunks, System.nanoTime() + nanos);
     }
 
     public static void flushAllNow(MinecraftServer server) {
@@ -125,7 +147,9 @@ public final class AnnihilationScarScheduler {
             ServerLevel level = server.getLevel(key.dimension());
             if (level == null) continue;
             int cx = ChunkPos.getX(key.pos()), cz = ChunkPos.getZ(key.pos());
-            var scars = InfiniteAnnihilationSavedData.get(level).activeScars();
+            var scars = InfiniteAnnihilationSavedData.get(level).activeScars().stream()
+                    .filter(scar -> !CausalExistenceSavedData.get(server).isErased(scar.ownerUuid()))
+                    .toList();
             if (scars.isEmpty()) continue;
             ChunkHolder holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(key.pos());
             if (holder == null) {
@@ -157,8 +181,7 @@ public final class AnnihilationScarScheduler {
             for (var scar : scars) {
                 if (scar.seq() <= through || !scar.intersectsChunk(cx, cz)) continue;
                 if (scar.runId() > 0L
-                        && isWithinNearJournalRadius(scar, cx, cz)
-                        && com.wanyeyouri.causal.CausalLawEngine.isOwnerOfflineWithActiveSentence(server, scar.ownerUuid(), scar.runId())) {
+                        && CausalLawEngine.isOwnerOfflineWithActiveSentence(server, scar.ownerUuid(), scar.runId())) {
                     deferredForOfflineJournal = true;
                     break;
                 }
@@ -176,12 +199,6 @@ public final class AnnihilationScarScheduler {
                 PENDING.add(key);
             }
         }
-    }
-
-    private static boolean isWithinNearJournalRadius(AnnihilationScar scar, int cx, int cz) {
-        double dx = (cx * 16.0 + 8.0) - scar.ox();
-        double dz = (cz * 16.0 + 8.0) - scar.oz();
-        return dx * dx + dz * dz <= 144.0 * 144.0;
     }
 
     @SubscribeEvent
