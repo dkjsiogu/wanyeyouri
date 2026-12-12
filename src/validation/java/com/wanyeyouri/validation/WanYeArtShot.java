@@ -1600,7 +1600,7 @@ public final class WanYeArtShot {
                         SCENARIO, aliveRightAfterExit, condemnedQueued, flightCleaned, staleRejected, fwIsolationAndExtractVerified);
             });
             markServerFence(mc);
-        } else if (stageTicks == 124) {
+        } else if (stageTicks == 126) {
             // 抓拍出界瞬间水墨转场与必杀因果倒计时脉动
             ArtShotSupport.grab(mc, "shot-32-prefetch-extract");
         } else if (stageTicks == 180) {

@@ -85,7 +85,7 @@ public final class TriRealmEngine {
 
     public static final TicketType<UUID> MIRROR_TICKET =
             TicketType.create("wanyeyouri_trirealm_mirror", Comparator.comparing(UUID::toString));
-    private static final int MIRROR_TICKET_RADIUS = 3;
+    private static final int MIRROR_TICKET_RADIUS = 2;
 
     private record ActiveState(boolean hadMayFly, boolean hadFlying, GameType activatedGameMode) {
     }
@@ -547,8 +547,8 @@ public final class TriRealmEngine {
             if (ticket != null) {
                 Vec3 mapped = state.mappedPosition(sp, Level.NETHER);
                 BlockPos pos = BlockPos.containing(mapped);
-                if (hasLoadedChunks(ticket.level(), pos.getX() - 32, pos.getZ() - 32,
-                        pos.getX() + 32, pos.getZ() + 32)) {
+                if (hasLoadedChunks(ticket.level(), pos.getX() - 24, pos.getZ() - 24,
+                        pos.getX() + 24, pos.getZ() + 24)) {
                     Vec3 facing = Vec3.directionFromRotation(0, sp.getYRot());
                     Vec3 vista = findOpenNetherVista(ticket.level(), pos.getX(), pos.getZ(), facing.x, facing.z);
                     state.netherAnchor = state.netherAnchor.add(vista.subtract(mapped));
