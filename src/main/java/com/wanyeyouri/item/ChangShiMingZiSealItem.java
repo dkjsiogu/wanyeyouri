@@ -15,6 +15,10 @@ import java.util.List;
 
 /**
  * 「本命神通 · 常世明子」法印（常世万法仙君 · 姜明子）。
+ *
+ * <p>置身物品栏任意格即可解锁 K（展开/收拢常世明子青焰法树与元神剥离）与
+ * M（燃枝借法 · 将法宝置于燃烧青焰枝桠上，向前后 6000 年时间线上的凡器投射神通威能，化乞丐破碗为绝世仙宝！）；
+ * 手持右键直接展开/收拢常世明子，潜行右键直接触发燃枝时间线法宝投射。</p>
  */
 public class ChangShiMingZiSealItem extends Item {
     public ChangShiMingZiSealItem(Item.Properties properties) {

@@ -1,5 +1,6 @@
 package com.wanyeyouri.item;
 
+import com.wanyeyouri.WanYeYouRi;
 import com.wanyeyouri.mingzi.ChangShiMingZiEngine;
 import com.wanyeyouri.network.WanYeNetworking;
 import net.minecraft.ChatFormatting;
@@ -21,7 +22,15 @@ import net.minecraft.world.level.Level;
 import java.util.List;
 
 /**
- * 「三真明子剑（常世明子剑）」—— 跨时空因果封镇巨剑。
+ * 「三真明子剑（常世明子剑）」—— 姜明子看家跨时空因果封镇巨剑。
+ *
+ * <ul>
+ *   <li><b>本代悬剑柄，远古落门钉</b>：平时与手持时仅显化巍峨漆黑水墨宝塔剑柄与翻涌青云（剑刃跨越三千年锚定于因果长河）；</li>
+ *   <li><b>右键短按（&lt; 12 tick）</b>：切换背后展开巨型鎏金三真法符阵与半截三真明子剑强光的「忘川威慑态」；</li>
+ *   <li><b>右键蓄力（&ge; 12 tick）松手</b>：正面硬顶因果律雷罚，跨越三千年时间轴在锁定目标或百格远空直接贯落
+ *       <b>68 格通天「万业尸仙的门钉」巨刃</b>，穿透一切护甲/无敌/图腾并生成门钉因果镇压领域！</li>
+ *   <li><b>潜行 + 右键</b>：若本命神通「常世明子」已开启，直接将三真明子剑/副手器物挂上燃烧青焰枝桠投射至时间线凡器！</li>
+ * </ul>
  */
 public class SanZhenMingZiSwordItem extends SwordItem {
     public static final float ATTACK_DAMAGE = 24.0F;

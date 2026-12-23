@@ -745,6 +745,9 @@ public final class WanYeArtShot {
                 "textures/item/mingzi/mingzi_pagoda_hilt.png",
                 "textures/item/mingzi/mingzi_colossal_blade.png",
                 "textures/item/mingzi/mingzi_cyan_cloud.png",
+                "textures/item/mingzi/mingzi_cloud_tendril.png",
+                "textures/item/mingzi/mingzi_cloud_wisp.png",
+                "textures/item/mingzi/mingzi_air_ripple.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -834,9 +837,9 @@ public final class WanYeArtShot {
         ArtShotSupport.check(SCENARIO, "mingzi_astral_tree_and_detachment_ok", mingZiAstralDetachmentVerified,
                 "Armored Steve manifested 3D Cyan-Flame Ink Tree + Astral Immortal Steve and detached mortal body from lethal damage=" + mingZiAstralDetachmentVerified);
         ArtShotSupport.check(SCENARIO, "mingzi_beggar_bowl_timeline_projection_ok", mingZiBeggarBowlProjectionVerified,
-                "Placed treasure onto burning cyan branch, projected across 6,000-year timeline into humble wooden bowl, and defeated Iron Golem=" + mingZiBeggarBowlProjectionVerified);
-        ArtShotSupport.check(SCENARIO, "mingzi_92m_doornail_colossal_sword_ok", mingZiDoorNailColossalVerified,
-                "San Zhen Ming Zi Pagoda Hilt tanked Causal Retribution bolts and dropped 92-block Door-Nail Greatsword defeating totem-protected foe=" + mingZiDoorNailColossalVerified);
+                "Placed treasure onto burning cyan branch, projected across 6,000-year timeline into humble wooden bowl, and one-shot Iron Golem=" + mingZiBeggarBowlProjectionVerified);
+        ArtShotSupport.check(SCENARIO, "mingzi_68m_doornail_colossal_sword_ok", mingZiDoorNailColossalVerified,
+                "San Zhen Ming Zi Pagoda Hilt tanked Causal Retribution bolts and dropped 68-block Door-Nail Greatsword killing totem-protected foe=" + mingZiDoorNailColossalVerified);
         ArtShotSupport.check(SCENARIO, "geckolib_and_trirealm_preload_ok", geckoAndPreloadVerified,
                 "GeckoLib 4.9.6 animations loaded, Nirvana thrust & PoMi right-slash verified, and Tri-Realm mirror tickets preloaded on hold=" + geckoAndPreloadVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
@@ -929,7 +932,7 @@ public final class WanYeArtShot {
      * <ol>
      *   <li>{@code shot-24-causal-retribution}：漫天惨白青蓝分形雷网「因果律之罚」；</li>
      *   <li>{@code shot-25-causal-correction}：三阶段因果律实机演练（即死回生存 → 旁观者水平扫描线倒带复原山石 → 第三击存在抹除状态机）；</li>
-     *   <li>{@code shot-26-temporal-echoes}：「斩三世」过去/现在/未来 3D 幽影、苦力怕自爆后斩过去恢复弹坑、斩未来命运锁定延迟斩杀；</li>
+     *   <li>{@code shot-26-temporal-echoes}：「斩三世」过去/现在/未来 3D 幽影、苦力怕自爆后斩过去恢复弹坑、斩未来命运锁定延迟击败；</li>
      *   <li>{@code shot-27-trirealm-split} & {@code shot-27b-trirealm-aura}：「三界同观」下界|主世界|末地三分屏同步视角、橙黑破障飞行立场与三界同步挥斩！</li>
      * </ol>
      */
@@ -985,7 +988,7 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
         } else if (stageTicks == 32) {
-            // 第一击必杀已劈落：直接进入旁观者模式观看修正，且无任何玩家死亡掉落物！
+            // 第一击终极已劈落：直接进入旁观者模式观看修正，且无任何玩家死亡掉落物！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var st = CausalLawEngine.getState(sp.getUUID());
@@ -1152,7 +1155,7 @@ public final class WanYeArtShot {
         } else if (stageTicks == 285) {
             ArtShotSupport.grab(mc, "shot-26-past-lock");
         } else if (stageTicks == 289) {
-            // 实机走真正的左键 ACTION_LEFT_SLASH 包 + 精确锁定苦力怕 UUID：核验精准斩杀过去、弹坑复原且旁边现世猪安然无恙！
+            // 实机走真正的左键 ACTION_LEFT_SLASH 包 + 精确锁定苦力怕 UUID：核验精准击败过去、弹坑复原且旁边现世猪安然无恙！
             NirvanaTargeter.forcePreviewPastLock(null, 0.0F);
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
@@ -1173,7 +1176,7 @@ public final class WanYeArtShot {
                 NirvanaTerrainSculptor.flushAllNow();
             });
         } else if (stageTicks == 293) {
-            // 抓拍统一水墨黑×绯红熔金「斩过去」单点斩杀瞬间（无冰青扫描线混色）！
+            // 抓拍统一水墨黑×绯红熔金「斩过去」单点击败瞬间（无冰青扫描线混色）！
             ArtShotSupport.grab(mc, "shot-26b-past-sever");
         } else if (stageTicks == 314) {
             // 等待 14-tick 逐帧回放完成，核验弹坑 100% 复原 + 旁边现世猪安然存活且地面无 72 格误劈沟壑！
@@ -1190,7 +1193,7 @@ public final class WanYeArtShot {
                 Entity pig = bystanderPigUuid != null ? lvl.getEntity(bystanderPigUuid) : null;
                 boolean pigAlive = pig != null && pig.isAlive();
                 boolean groundIntact = !lvl.getBlockState(new BlockPos(-4, 99, 2)).isAir();
-                // 核验被苦力怕炸死的 "SavedPig" 已通过斩杀苦力怕过去残影成功救活重现，且安然立于复原草地之上无窒息掉血！
+                // 核验被苦力怕炸死的 "SavedPig" 已通过击败苦力怕过去残影成功救活重现，且安然立于复原草地之上无窒息掉血！
                 boolean savedPigBackAlive = false;
                 double savedPigY = -1.0;
                 float savedPigHp = -1.0F;
@@ -1433,7 +1436,7 @@ public final class WanYeArtShot {
             markServerFence(mc);
         } else if (stageTicks == 52) {
             int pid = mc.player.getId();
-            // 展示破迷除信剑全新的独立双段「右键大挥砍」+ 预取未来时间涟漪 + 必杀因果倒计时脉动！
+            // 展示破迷除信剑全新的独立双段「右键大挥砍」+ 预取未来时间涟漪 + 终极因果倒计时脉动！
             PrefetchBodyRenderer.onEffectPayload(new NirvanaEffectPayload(
                     NirvanaEffectPayload.TYPE_POMI_RIGHT_SLASH, pid,
                     -2.5, 102.2, 6.0, 0.25, 0.0, -0.97, 0.0F, 1.35F));
@@ -1532,7 +1535,7 @@ public final class WanYeArtShot {
                 lvl.setBlock(tntPos, Blocks.AIR.defaultBlockState(), 3);
                 arrowBlocked = arrowBlocked && tntProtected;
 
-                // 走真实 ACTION_POMI_RIGHT_SLASH（新右键挥砍）与 ACTION_POMI_SLASH 向两只铁傀儡种下必杀因果（零时停减速！）
+                // 走真实 ACTION_POMI_RIGHT_SLASH（新右键挥砍）与 ACTION_POMI_SLASH 向两只铁傀儡种下终极因果（零时停减速！）
                 Entity e1 = fwGolem1Uuid == null ? null : lvl.getEntity(fwGolem1Uuid);
                 Entity e2 = fwGolem2Uuid == null ? null : lvl.getEntity(fwGolem2Uuid);
                 Vec3 eye = sp.getEyePosition();
@@ -1585,7 +1588,7 @@ public final class WanYeArtShot {
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.8 5.2 180.0 12.0");
             markServerFence(mc);
         } else if (stageTicks == 120) {
-            // 再次按 H 回归真界：验证两只铁傀儡【非时停秒杀】——出界瞬间仍存活并进入 50-tick 必杀因果倒计时，同时过期旧包全被拒绝！
+            // 再次按 H 回归真界：验证两只铁傀儡【非时停击败】——出界瞬间仍存活并进入 50-tick 终极因果倒计时，同时过期旧包全被拒绝！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1631,10 +1634,10 @@ public final class WanYeArtShot {
             });
             markServerFence(mc);
         } else if (stageTicks == 126) {
-            // 抓拍出界瞬间水墨转场与必杀因果倒计时脉动
+            // 抓拍出界瞬间水墨转场与终极因果倒计时脉动
             ArtShotSupport.grab(mc, "shot-32-prefetch-extract");
         } else if (stageTicks == 180) {
-            // 等待 60 tick（超过 CONDEMNED_DELAY_TICKS=50）：核验两只铁傀儡均已被必杀因果精准抹杀！
+            // 等待 60 tick（超过 CONDEMNED_DELAY_TICKS=50）：核验两只铁傀儡均已被终极因果精准清除！
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -1696,7 +1699,7 @@ public final class WanYeArtShot {
                 ArtShotSupport.LOG.info("[{}] Future Prefetch check: matured={} bread={} debuffGone={} foodFull={} regenDeducted={} hp={} ok={}",
                         SCENARIO, matured, breadCount, debuffGone, foodConsumedAndFull, regenDeducted, sp.getHealth(), futurePrefetchVerified);
                 lvl.setBlock(wheatPos, Blocks.AIR.defaultBlockState(), 3);
-                lvl.setBlock(farmPos, Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+                lvl.setBlock(farmPos, Blocks.SMOOTH_SANDSTONE.defaultBlockState(), 3);
             });
             markServerFence(mc);
 
@@ -2073,7 +2076,7 @@ public final class WanYeArtShot {
                 // 铺一块开阔深板岩高台（无顶部遮挡，供 F5 32 格史诗机位尽览 36 格通天巨剑）
                 for (int x = -24; x <= 24; x++) {
                     for (int z = -24; z <= 24; z++) {
-                        lvl.setBlock(new BlockPos(x, 99, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+                        lvl.setBlock(new BlockPos(x, 99, z), Blocks.SMOOTH_SANDSTONE.defaultBlockState(), 3);
                         lvl.setBlock(new BlockPos(x, 100, z), Blocks.AIR.defaultBlockState(), 3);
                     }
                 }
@@ -2236,6 +2239,15 @@ public final class WanYeArtShot {
         }
     }
 
+    /**
+     * 常世万法仙君 · 「常世明子」&「三真明子剑（68 格门钉巨刃）」全流程实机摄制与机制验收：
+     * <ul>
+     *   <li>{@code shot-40-mingzi-sacred-tree-armored-steve}：穿戴全套下界合金/钻石盔甲的史蒂夫展开 9.2 格高青焰洒金黑墨神树、树底绯红日轮、盔甲燃烧仙袍、树冠黑蚀金环与白青金瞳元神史蒂夫！</li>
+     *   <li>{@code shot-41-mingzi-branch-beggar-bowl}：燃枝借法——将三真明子剑挂上燃烧青焰枝桠，金青因果光弧跨世投射点化副手乞丐破木碗，并用破木碗一击击败铁傀儡！</li>
+     *   <li>{@code shot-42-mingzi-sword-first-person}：第一人称手持「三真明子剑」巍峨水墨宝塔剑柄与青云因果切面 + 仙君 HUD 铭牌！</li>
+     *   <li>{@code shot-43-mingzi-68m-doornail-colossal}：跨三千年天降 68 格通天「万业尸仙的门钉」巨刃 + 48 格墨边青云漩涡 + 施法者当世悬柄 + 因果律分形雷罚同框史诗全景！</li>
+     * </ul>
+     */
     private static void tickChangShiMingZiShowcase(Minecraft mc) {
         var server = mc.getSingleplayerServer();
         if (server == null || mc.player == null) return;
@@ -2247,26 +2259,29 @@ public final class WanYeArtShot {
             mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
             setFov(mc, 74);
             ArtShotSupport.serverCommand(mc, "gamerule announceAdvancements false");
-            ArtShotSupport.serverCommand(mc, "time set 13800");
+            ArtShotSupport.serverCommand(mc, "time set 12820");
             ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 180.0 -12.0");
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
                 com.wanyeyouri.mingzi.ChangShiMingZiEngine.clearAll();
+                // 清空周围残留测试实体，铺设深板岩仙君论道台
                 for (Entity old : lvl.getEntities(null, new AABB(-48, 80, -48, 64, 180, 96))) {
                     if (!(old instanceof net.minecraft.world.entity.player.Player)) old.discard();
                 }
-                for (int x = -28; x <= 28; x++) {
-                    for (int z = -28; z <= 48; z++) {
+                for (int x = -46; x <= 46; x++) {
+                    for (int z = -46; z <= 56; z++) {
                         lvl.setBlock(new BlockPos(x, 99, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
                         lvl.setBlock(new BlockPos(x, 100, z), Blocks.AIR.defaultBlockState(), 3);
                     }
                 }
+                // 给史蒂夫穿上全套钻石胸甲/护腿/靴子（头部保留史蒂夫脸庞与道冠呼应，检验盔甲上的燃烧青焰枝桠与素白鎏金仙袍覆层！）
                 sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(net.minecraft.world.item.Items.GOLDEN_HELMET));
                 sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.DIAMOND_CHESTPLATE));
                 sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(net.minecraft.world.item.Items.DIAMOND_LEGGINGS));
                 sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new ItemStack(net.minecraft.world.item.Items.DIAMOND_BOOTS));
 
+                // 主手拿三真明子剑，副手拿一只最普通的「乞丐破木碗 (minecraft:bowl)」，快捷栏放常世明子法印与破迷剑
                 sp.getInventory().setItem(0, new ItemStack(WanYeItems.sanZhenMingZiJian()));
                 sp.getInventory().setItem(1, new ItemStack(WanYeItems.changShiMingZi()));
                 sp.getInventory().setItem(2, new ItemStack(WanYeItems.poMiBlade()));
@@ -2274,28 +2289,37 @@ public final class WanYeArtShot {
                 sp.getInventory().selected = 0;
                 sp.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(net.minecraft.world.item.Items.BOWL));
 
+                // 开启本命神通「常世明子」并开启背后三真法符阵半显剑柄威慑态！
                 boolean entered = com.wanyeyouri.mingzi.ChangShiMingZiEngine.activateSession(sp, 1200);
                 com.wanyeyouri.mingzi.ChangShiMingZiEngine.toggleSwordDeterrence(sp);
 
+                // 切生存模式实测「元神依附 · 肉身因果剥离」：对肉身施加 500 点致命重击（模拟岁远传首术重击补刀），必须毫发无损！
                 sp.setGameMode(GameType.SURVIVAL);
                 sp.setHealth(sp.getMaxHealth());
                 float hpBefore = sp.getHealth();
                 sp.hurt(lvl.damageSources().generic(), 500.0F);
-                boolean survivedStrike = sp.isAlive() && sp.getHealth() >= hpBefore - 0.01F;
+                boolean survivedBeheading = sp.isAlive() && sp.getHealth() >= hpBefore - 0.01F;
                 sp.setGameMode(GameType.CREATIVE);
 
-                mingZiAstralDetachmentVerified = entered && survivedStrike
+                mingZiAstralDetachmentVerified = entered && survivedBeheading
                         && com.wanyeyouri.mingzi.ChangShiMingZiEngine.getBranchRelicCount(sp.getUUID()) >= 4;
                 sp.inventoryMenu.sendAllDataToRemote();
+                ArtShotSupport.LOG.info("[{}] ChangShiMingZi astral detachment check: entered={} survived500Dmg={} branchRelics={} ok={}",
+                        SCENARIO, entered, survivedBeheading,
+                        com.wanyeyouri.mingzi.ChangShiMingZiEngine.getBranchRelicCount(sp.getUUID()),
+                        mingZiAstralDetachmentVerified);
             });
             markServerFence(mc);
         } else if (stageTicks == 18) {
+            // 抓拍正面全景：穿钻石金盔甲的史蒂夫立于绯红日轮与青焰莲座前，身后 9.2 格洒金黑墨青焰神树怒放，
+            // 枝头悬浮流光法宝，树冠黑蚀金环前悬浮白青金瞳元神史蒂夫！
             ArtShotSupport.grab(mc, "shot-40-mingzi-sacred-tree-armored-steve");
         } else if (stageTicks == 24) {
+            // 实测「燃枝借法 · 跨六千年时间线法宝投射」：把法宝挂上燃烧青焰枝桠 -> 点化副手乞丐破木碗 -> 破木碗一击击败满血铁傀儡！
             mc.options.hideGui = false;
-            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-            setFov(mc, 76);
-            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 0.0 -8.0");
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            setFov(mc, 74);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 156.0 -10.0");
             server.execute(() -> {
                 var sp = server.getPlayerList().getPlayers().get(0);
                 var lvl = server.overworld();
@@ -2310,23 +2334,29 @@ public final class WanYeArtShot {
                 ItemStack offBowl = sp.getOffhandItem();
                 boolean bowlTransformed = offBowl.is(net.minecraft.world.item.Items.BOWL)
                         && com.wanyeyouri.mingzi.ChangShiMingZiEngine.isProjectedTreasure(offBowl);
+                // 将点化后的「常世投射 · 碗」换到主手，直接平 A 满血 100 HP 铁傀儡！
                 sp.setItemInHand(InteractionHand.MAIN_HAND, offBowl.copy());
                 sp.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(WanYeItems.sanZhenMingZiJian()));
                 Entity gEnt = mingZiBowlGolemUuid == null ? null : lvl.getEntity(mingZiBowlGolemUuid);
-                boolean golemDefeated = false;
+                boolean golemOneShot = false;
                 if (gEnt instanceof IronGolem ig) {
                     sp.attack(ig);
-                    golemDefeated = !ig.isAlive() || ig.getHealth() <= 0.01F;
+                    golemOneShot = !ig.isAlive() || ig.getHealth() <= 0.01F;
                 }
-                mingZiBeggarBowlProjectionVerified = projected && bowlTransformed && golemDefeated;
+                mingZiBeggarBowlProjectionVerified = projected && bowlTransformed && golemOneShot;
                 sp.inventoryMenu.sendAllDataToRemote();
+                ArtShotSupport.LOG.info("[{}] ChangShiMingZi beggar bowl projection check: projected={} bowlTransformed={} golemOneShot={} ok={}",
+                        SCENARIO, projected, bowlTransformed, golemOneShot, mingZiBeggarBowlProjectionVerified);
             });
             markServerFence(mc);
+        } else if (stageTicks >= 26 && stageTicks <= 30) {
+            mc.getToasts().clear();
         } else if (stageTicks == 31) {
             mc.getToasts().clear();
             mc.gui.getChat().clearMessages(false);
             ArtShotSupport.grab(mc, "shot-41-mingzi-branch-beggar-bowl");
         } else if (stageTicks == 37) {
+            // 切换第一人称静持「三真明子剑」宝塔悬柄 + 青云切面 + 仙君快捷栏双新图标特写！
             mc.options.hideGui = false;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             setFov(mc, 72);
@@ -2347,6 +2377,8 @@ public final class WanYeArtShot {
             mc.gui.getChat().clearMessages(false);
             ArtShotSupport.grab(mc, "shot-42-mingzi-sword-first-person");
         } else if (stageTicks == 58) {
+            // 终极重头戏：三真明子剑 · 跨三千年天降 68 格「万业尸仙的门钉」巨刃！
+            // 在前方 z=30 处召唤一只手持不死图腾的强化铁傀儡模拟具有免死复原能力的宿敌，直接发动跨时空落剑一击镇伏！
             mc.options.hideGui = true;
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             setFov(mc, 86);
@@ -2366,11 +2398,14 @@ public final class WanYeArtShot {
                 Vec3 impact = com.wanyeyouri.mingzi.ChangShiMingZiEngine.executeDoorNailStrike(
                         sp, -1, new Vec3(0.5, 101.6, -8.5), new Vec3(0.0, -0.25, 0.968).normalize());
                 Entity after = mingZiDoorNailTargetUuid == null ? null : lvl.getEntity(mingZiDoorNailTargetUuid);
-                boolean totemBypassed = (after instanceof net.minecraft.world.entity.LivingEntity le) && (!le.isAlive() || le.getHealth() <= 0.01F);
+                boolean totemBypassedAndSlain = (after instanceof net.minecraft.world.entity.LivingEntity le) && (!le.isAlive() || le.getHealth() <= 0.01F);
                 var sess = com.wanyeyouri.mingzi.ChangShiMingZiEngine.getSession(sp.getUUID());
                 boolean tankedPenalty = sess != null && sess.causalPenaltiesTanked >= 2 && sp.isAlive();
-                mingZiDoorNailColossalVerified = totemBypassed && tankedPenalty && impact.z > 20.0;
+                mingZiDoorNailColossalVerified = totemBypassedAndSlain && tankedPenalty && impact.z > 20.0;
+                ArtShotSupport.LOG.info("[{}] SanZhenMingZi 68m Door-Nail check: slainWithTotems={} tankedPenalty={} impact={} ok={}",
+                        SCENARIO, totemBypassedAndSlain, tankedPenalty, impact, mingZiDoorNailColossalVerified);
             });
+            // 将镜头拉到侧后方仰视广角机位 (-14.5, 103.5, -16.5)，把施法者悬柄、青焰神树与远处 68 格通天门钉巨刃+48格青云漩涡+雷罚同框尽收眼底！
             CausalOverlayRenderer.clearAll();
             ApocalypseOverlayRenderer.clearAll();
             ArtShotSupport.serverCommand(mc, "tp @a -22.5 106.0 -26.5 -24.0 -26.0");

@@ -10,6 +10,7 @@ import com.wanyeyouri.network.NirvanaActionPayload;
 import com.wanyeyouri.network.NirvanaEffectPayload;
 import com.wanyeyouri.network.WanYeNetworking;
 import com.wanyeyouri.registry.WanYeItems;
+import com.wanyeyouri.registry.WanYeParticles;
 import com.wanyeyouri.registry.WanYeSounds;
 import com.wanyeyouri.temporal.TemporalEchoEngine;
 import com.wanyeyouri.trirealm.TriRealmEngine;
@@ -20,6 +21,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -70,15 +72,31 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 常世万法仙君 · 姜明子核心神通与时间线引擎。
+ * 常世万法仙君 · 姜明子核心神通与时间线引擎：
+ *
+ * <ol>
+ *   <li><b>本命神通 · 常世明子（青焰水墨神树 & 元神剥离）</b>：
+ *       展开燃烧青绿灵焰的漆黑墨金神树、树根绯红日轮与树冠黑蚀金环，元神剥离肉身依附于白青金瞳灵体；
+ *       期间肉身所受一切常规/致命攻击（哪怕被重击级重击）均被元神剥离无伤免疫，且可硬抗多次因果律雷罚！</li>
+ *   <li><b>燃枝借法 · 跨六千年时间线法宝投射（化乞丐破碗为绝世法宝）</b>：
+ *       将自身法宝挂在燃烧的青焰枝桠上（最多同时演化 12 件流光法宝环绕青焰树冠自动追猎敌群），
+ *       同时顺着生前 3000 年至身后 3000 年（公元前 2470 年 — 公元 3530 年）的时间长河，把神通威能投射到任意凡俗器物
+ *       （背包/副手里的木碗、木棍、腐肉、锄头，地上掉落的破木碗，或村民/友军手中的凡物）之上，
+ *       令一只乞丐破木碗瞬间蜕变为<b>「常世投射法宝」</b>（左键挥击 280 点因果真伤 + 金青飞剑齐射，右键唤落青焰法阵镇杀强敌）！</li>
+ *   <li><b>三真明子剑（常世明子剑） · 本代悬剑柄 & 跨三千年 68 格「门钉」天降巨刃</b>：
+ *       短按展开背后巨型三真法符印与半截三真明子剑威慑强光（破隐、压制并持续震慑敌群）；
+ *       蓄力松手则跨越三千年时间轴，无视距离直接在锁定目标（或准心远方至 160 格）头顶撕开遮天青云漩涡，
+ *       贯落 <b>68 格通天「万业尸仙的门钉」巨剑</b>，穿透一切护甲/无敌/图腾并留下镇压领域；
+ *       同时按周围见证智慧生灵数量降下正面硬抗的因果律天罚雷霆！</li>
+ * </ol>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID)
 public final class ChangShiMingZiEngine {
-    public static final int DEFAULT_TREE_DURATION_TICKS = 1200;
+    public static final int DEFAULT_TREE_DURATION_TICKS = 1200; // 60 秒常驻神通霸主阵地
     public static final int MAX_BRANCH_RELICS = 12;
     public static final double DOORNAIL_MAX_RANGE = 160.0;
     public static final double DOORNAIL_IMPACT_RADIUS = 13.5;
-    public static final int DOORNAIL_PIN_TICKS = 200;
+    public static final int DOORNAIL_PIN_TICKS = 200; // 10 秒门钉镇压封锁领域
 
     public static final String NBT_PROJECTED_TAG = "wanyeyouri_mingzi_projected";
     public static final String NBT_SOURCE_TREASURE = "source_treasure";
@@ -86,6 +104,7 @@ public final class ChangShiMingZiEngine {
     public static final String NBT_POWER_BONUS = "power_bonus";
     public static final String NBT_CASTER_NAME = "caster_name";
 
+    /** 燃烧青焰树冠上的 12 处枝桠法宝挂点（局部坐标，与客户端 3D 分形黑墨青焰神树枝头 1:1 严丝合缝对齐！）。 */
     public static final float[][] BRANCH_SOCKETS = {
             {-2.35F, 2.55F, -0.45F},
             { 2.35F, 2.55F, -0.45F},
@@ -101,6 +120,7 @@ public final class ChangShiMingZiEngine {
             { 1.25F, 7.45F, -0.35F},
     };
 
+    /** 预设历史时间线纪年锚点（公元前 1046 封神因果战 -> 公元 390 姜家庄 -> 公元 530 仙君全盛 -> 公元 2025 现代 -> 公元 3530 身后三千年）。 */
     private static final int[] TIMELINE_ERAS = {-1046, -221, 390, 397, 500, 530, 1279, 2025, 2680, 3530};
 
     public static final class MingZiSession {
@@ -127,6 +147,7 @@ public final class ChangShiMingZiEngine {
         }
     }
 
+    /** 落地镇压万业尸仙的「门钉」封锁领域：禁绝瞬移、再生、复活并持续降下锁魂压制。 */
     private static final class DoorNailSuppressionZone {
         final ServerLevel level;
         final UUID casterId;
@@ -208,6 +229,7 @@ public final class ChangShiMingZiEngine {
         return false;
     }
 
+    /** 统一处理客户端发来的常世明子与三真明子剑动作包。 */
     public static void handleActionPacket(ServerPlayer sp, NirvanaActionPayload payload) {
         if (!sp.isAlive() || sp.isSpectator() || !payload.hasFiniteVectors()) return;
         Vec3 eye = new Vec3(payload.ex(), payload.ey(), payload.ez());
@@ -232,6 +254,9 @@ public final class ChangShiMingZiEngine {
         }
     }
 
+    // =========================================================================
+    // 1. 展开 / 收拢「本命神通 · 常世明子」青焰神树与元神剥离
+    // =========================================================================
     public static boolean toggleSession(ServerPlayer sp) {
         if (SESSIONS.containsKey(sp.getUUID())) {
             deactivateSession(sp, true);
@@ -244,6 +269,7 @@ public final class ChangShiMingZiEngine {
         if (!sp.isAlive() || sp.isSpectator()) return false;
         if (!hasMingZiEligibility(sp)) return false;
 
+        // 与假世真界、三界同观安全解耦互斥
         FalseWorldEngine.abortIfActive(sp);
         TriRealmEngine.forceDeactivate(sp);
         if (TemporalEchoEngine.isPastModeEnabled(sp.getUUID())) {
@@ -255,6 +281,7 @@ public final class ChangShiMingZiEngine {
         if (nextSessionId <= 0) nextSessionId = 1;
         MingZiSession session = new MingZiSession(sid, sp, durationTicks);
 
+        // 初始自动采集玩家身上最具代表性的法宝挂上燃烧青焰枝桠（至少预挂主/副手武器与镇派信物）
         seedInitialBranchRelics(sp, session);
         SESSIONS.put(sp.getUUID(), session);
 
@@ -293,6 +320,7 @@ public final class ChangShiMingZiEngine {
                 addBranchRelicIfUnique(session, st);
             }
         }
+        // 若背包里法宝不足，补齐三真仙君法宝虚影（三真明子剑、破迷万法剑、金印、古卷、灵珠、琉璃鼎意象）使青焰枝头熠熠生辉！
         ItemStack[] canonical = {
                 new ItemStack(WanYeItems.sanZhenMingZiJian()),
                 new ItemStack(WanYeItems.poMiBlade()),
@@ -335,6 +363,9 @@ public final class ChangShiMingZiEngine {
         session.branchRelics.add(copy);
     }
 
+    // =========================================================================
+    // 2. 「燃枝借法 · 跨六千年时间线法宝投射」（把法宝挂上燃烧枝桠 -> 让乞丐破碗化作超级法宝！）
+    // =========================================================================
     public static boolean projectTreasureOntoTimeline(ServerPlayer sp) {
         if (!hasMingZiEligibility(sp)) return false;
         MingZiSession session = SESSIONS.get(sp.getUUID());
@@ -346,8 +377,10 @@ public final class ChangShiMingZiEngine {
             if (session == null) return false;
         }
 
+        // 1) 选取要放到燃烧青焰枝桠上的「本源法宝」（优先主手神兵 -> 副手神兵 -> 枝头首席法宝 -> 三真明子剑）
         ItemStack sourceTreasure = selectSourceTreasureForBranch(sp, session);
         addBranchRelicIfUnique(session, sourceTreasure);
+        // 每次投射额外在树冠演化 2 件明子法宝，最高铺满原漫第 261 话「常世明子化十二件法宝」！
         ItemStack[] twelvePool = {
                 new ItemStack(WanYeItems.sanZhenMingZiJian()),
                 new ItemStack(WanYeItems.poMiBlade()),
@@ -376,6 +409,12 @@ public final class ChangShiMingZiEngine {
         int slotIdx = Math.max(0, session.branchRelics.size() - 1);
         Vec3 branchPos = worldBranchSocketPos(session, slotIdx);
 
+        // 2) 顺着前后 6000 年时间线寻找可承载神通投射的「凡俗器物（如乞丐的破木碗！）」：
+        //    优先级 A：副手凡物（如副手拿着木碗/木棍/木锄）
+        //    优先级 B：物品栏里的破木碗 (minecraft:bowl) 或任意凡物（木碗、木器、陶片、纸、面包等）
+        //    优先级 C：周围 20 格内地上掉落的破碗 / 凡物 ItemEntity
+        //    优先级 D：周围 24 格内村民 / 生物（直接将时间线投射的「仙君赐法 · 乞丐破碗」赐入尘世并武装友军！）
+        //    优先级 E：若玩家全身仅持神兵无凡物，则直接从公元 397 年时间线凝出一只受仙君枝头法宝投射的「常世投射 · 破木碗」置入背包/副手！
         Vec3 vesselWorldPos = sp.position().add(0.0, 1.0, 0.0);
         ItemStack projectedSample = ItemStack.EMPTY;
 
@@ -430,6 +469,7 @@ public final class ChangShiMingZiEngine {
             }
         }
 
+        // 同时检索周围时间线上的落魄凡人（村民 / 铁傀儡 / 副手空缺），若有村民则令其亦获仙君跨时空护道金钟庇护！
         List<LivingEntity> timelineMortals = level.getEntitiesOfClass(LivingEntity.class,
                 sp.getBoundingBox().inflate(24.0),
                 e -> e.isAlive() && e != sp && (e instanceof AbstractVillager || (e instanceof Mob m && !(e instanceof Enemy))));
@@ -466,6 +506,7 @@ public final class ChangShiMingZiEngine {
 
         sp.inventoryMenu.broadcastChanges();
 
+        // 硬顶一次温和因果波动（元神剥离下毫发无损，天穹劈落一道澄澈因果雷光烘托跨数千年投射排面！）
         session.causalPenaltiesTanked++;
         session.lastProjectedVessel = projectedSample;
         session.lastProjectedEraYear = targetEraYear;
@@ -519,7 +560,7 @@ public final class ChangShiMingZiEngine {
             ItemStack st = sp.getInventory().items.get(i);
             if (!isHumbleVesselCandidate(st)) continue;
             if (st.is(Items.BOWL)) {
-                return i;
+                return i; // 优先点化乞丐破木碗！
             }
             if (fallbackSlot < 0) {
                 fallbackSlot = i;
@@ -554,6 +595,7 @@ public final class ChangShiMingZiEngine {
                 || stack.getMaxStackSize() > 1;
     }
 
+    /** 将常世明子燃烧枝桠上的法宝本源跨越时间线烙印进凡俗器物（如破木碗），化腐朽为仙器！ */
     public static void imprintTimelineProjection(ItemStack vessel, ItemStack sourceTreasure,
                                                  int eraYear, String casterName) {
         if (vessel.isEmpty()) return;
@@ -586,6 +628,9 @@ public final class ChangShiMingZiEngine {
         return cd != null && cd.contains(NBT_PROJECTED_TAG);
     }
 
+    // =========================================================================
+    // 3. 受赐「乞丐破碗 / 投射法宝」实战威能：左键 280 因果真伤 & 右键青焰万法天降！
+    // =========================================================================
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onAttackWithProjectedVessel(AttackEntityEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp) || sp.level().isClientSide()) return;
@@ -598,6 +643,7 @@ public final class ChangShiMingZiEngine {
         boolean hit = NirvanaCausalEngine.tryDealCausalStrike(level, sp, target, 280.0F);
         if (hit) {
             Vec3 center = target.getBoundingBox().getCenter();
+            // 连带周围 6.5 格敌对生物一并遭受青焰术魂震击
             for (LivingEntity nearby : level.getEntitiesOfClass(LivingEntity.class,
                     target.getBoundingBox().inflate(6.5),
                     e -> FalseWorldEngine.isValidCombatTarget(sp, e) && e != target)) {
@@ -628,6 +674,7 @@ public final class ChangShiMingZiEngine {
         }
         LAST_PROJECT_USE_TICK.put(sp.getUUID(), now);
 
+        // 乞丐破碗右键爆发：化出青焰三真阵，对前方 26 格内敌对目标倾泻 12 道仙君投射兵刃轰击，并为持碗者赋予仙君金钟护盾！
         sp.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 400, 3, false, true));
         sp.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 160, 2, false, true));
 
@@ -665,6 +712,9 @@ public final class ChangShiMingZiEngine {
         event.setCanceled(true);
     }
 
+    // =========================================================================
+    // 4. 三真明子剑（常世明子剑） · 背后半显威慑态 & 跨三千年 68 格「门钉」天降巨刃
+    // =========================================================================
     public static void onMingZiSwordMelee(ServerPlayer sp, LivingEntity target) {
         ServerLevel level = sp.serverLevel();
         NirvanaCausalEngine.tryDealCausalStrike(level, sp, target, 95.0F);
@@ -697,10 +747,21 @@ public final class ChangShiMingZiEngine {
         return next;
     }
 
+    /**
+     * 执行「三真明子剑 · 跨三千年天降门钉」终极裁决：
+     * <ul>
+     *   <li>施法者当世头顶悬停巍峨水墨宝塔剑柄与三真法符大阵；</li>
+     *   <li>跨越时间长河在目标坐标天穹展开半径 22 格的墨边青云漩涡，贯落 <b>68 格通天「万业尸仙的门钉」巨刃</b>；</li>
+     *   <li>穿透一切护甲、盾牌、无敌帧、不死图腾与高抗性，一击封镇范围内敌酋并留下 10 秒门钉因果镇压领域；</li>
+     *   <li>严格还原原漫「无骗罚硬顶因果律雷罚」法则：按周围见证智慧生灵数量劈落苍白青蓝因果雷罚——
+     *       开启「常世明子」元神剥离时零伤硬顶，未开神通时扣血但绝不自损倒地（保底留 2 点生命体现仙君顶尖人类法身！）。</li>
+     * </ul>
+     */
     public static Vec3 executeDoorNailStrike(ServerPlayer sp, int lockedTargetId, Vec3 eye, Vec3 look) {
         ServerLevel level = sp.serverLevel();
         DETERRENCE_ACTIVE.put(sp.getUUID(), true);
 
+        // 1) 确定跨时空落剑坐标（优先锁定目标 -> 射线检测生物 -> 方块落点 -> 前方 32 格地面）
         Vec3 impactPos = null;
         Entity directTarget = lockedTargetId >= 0 ? level.getEntity(lockedTargetId) : null;
         if (directTarget instanceof LivingEntity le && le.isAlive() && le != sp) {
@@ -723,6 +784,7 @@ public final class ChangShiMingZiEngine {
             }
         }
 
+        // 2) 计算见证此次跨时空干预的智慧生灵数 -> 因果律雷罚道数（1 ~ 6 道）
         int witnesses = level.getEntitiesOfClass(LivingEntity.class,
                 sp.getBoundingBox().inflate(48.0),
                 e -> e.isAlive() && (e instanceof Player || e instanceof AbstractVillager || e instanceof Enemy)).size();
@@ -744,6 +806,7 @@ public final class ChangShiMingZiEngine {
             }
         }
 
+        // 未开常世明子时肉身硬吃天雷；开启常世明子后雷罚随巨刃跨时空劈向落剑天穹！
         if (!astralProtected) {
             WanYeNetworking.broadcastNear(level, sp.getX(), sp.getY(), sp.getZ(), 192.0,
                     new NirvanaEffectPayload(NirvanaEffectPayload.TYPE_CAUSAL_LIGHTNING, sp.getId(),
@@ -752,22 +815,26 @@ public final class ChangShiMingZiEngine {
                             1.0F, 24.0F));
         }
 
-        AABB impactBox = new AABB(impactPos, impactPos).inflate(DOORNAIL_IMPACT_RADIUS, 28.0, DOORNAIL_IMPACT_RADIUS);
-        int defeatedOrPinned = 0;
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, impactBox,
+        // 3) 门钉巨刃天降因果裁决：穿透一切防御与图腾，一剑钉死！
+        AABB killBox = new AABB(impactPos, impactPos).inflate(DOORNAIL_IMPACT_RADIUS, 28.0, DOORNAIL_IMPACT_RADIUS);
+        int slainOrPinned = 0;
+        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, killBox,
                 e -> FalseWorldEngine.isValidCombatTarget(sp, e))) {
+            // 剥夺副手/主手不死图腾复原能力（克制多命转生与免死！）
             stripTotemsIfMob(target);
             target.setDeltaMovement(0.0, -2.5, 0.0);
             if (NirvanaCausalEngine.tryDealCausalStrike(level, sp, target, 9999.0F)) {
-                defeatedOrPinned++;
+                slainOrPinned++;
             }
         }
 
+        // 若持有万业有日且开启了地形破坏，或默认在落剑心刻下浅层门钉镇压裂坑（可由 V 键地形开关控制，绝不乱毁建筑）
         ItemStack nirvana = findNirvanaStack(sp);
         if (!nirvana.isEmpty() && com.wanyeyouri.item.NirvanaBladeItem.isTerrainDamageEnabled(nirvana)) {
             carveDoorNailPinSocket(level, BlockPos.containing(impactPos));
         }
 
+        // 注册 10 秒门钉因果镇压领域
         synchronized (DOORNAIL_ZONES) {
             if (DOORNAIL_ZONES.size() >= 16) {
                 DOORNAIL_ZONES.removeFirst();
@@ -775,6 +842,7 @@ public final class ChangShiMingZiEngine {
             DOORNAIL_ZONES.add(new DoorNailSuppressionZone(level, sp.getUUID(), impactPos, DOORNAIL_PIN_TICKS));
         }
 
+        // 4) 广播全视距 68 格通天「三真明子剑 · 门钉巨刃」天降史诗特效与震天巨响！
         Vec3 hiltPos = sp.position().add(0.0, 5.5, 0.0);
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                 WanYeSounds.MINGZI_DOORNAIL.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
@@ -786,7 +854,7 @@ public final class ChangShiMingZiEngine {
                 NirvanaEffectPayload.TYPE_MINGZI_DOORNAIL_DESCENT, sp.getId(),
                 hiltPos.x, hiltPos.y, hiltPos.z,
                 impactPos.x, impactPos.y, impactPos.z,
-                lightningBolts, 130.0F);
+                lightningBolts, 130.0F); // 滞留 6.5 秒如远古万业古墓门钉般矗立大地！
         WanYeNetworking.broadcastNear(level, sp.getX(), sp.getY(), sp.getZ(), 256.0, descentPayload);
         if (impactPos.distanceToSqr(sp.position()) > 100.0 * 100.0) {
             WanYeNetworking.broadcastNear(level, impactPos.x, impactPos.y, impactPos.z, 256.0, descentPayload);
@@ -797,7 +865,7 @@ public final class ChangShiMingZiEngine {
 
         sp.displayClientMessage(Component.translatable(
                 astralProtected ? "message.wanyeyouri.mingzi_doornail_astral" : "message.wanyeyouri.mingzi_doornail_mortal",
-                lightningBolts, defeatedOrPinned).withStyle(ChatFormatting.AQUA), true);
+                lightningBolts, slainOrPinned).withStyle(ChatFormatting.AQUA), true);
         return impactPos;
     }
 
@@ -859,15 +927,20 @@ public final class ChangShiMingZiEngine {
         return best;
     }
 
+    // =========================================================================
+    // 5. 元神依附与肉身因果剥离（岁远重击亦毫发无损，硬抗天罚锁血霸主！）
+    // =========================================================================
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMortalBodyIncomingDamage(LivingIncomingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
         UUID id = sp.getUUID();
         MingZiSession session = SESSIONS.get(id);
         if (session == null) return;
+        // 绝对尊重模组 8 分 20 秒终极抹除剧本与深层虚空边界
         if (CausalLawEngine.isUnderCausalExecution(id)) return;
         if (sp.getY() < sp.level().getMinBuildHeight() - 48) return;
 
+        // 元神已剥离肉身依附于树冠黑蚀金环中的「常世明子」——肉身法身所受一切伤害不反馈给元神！
         event.setCanceled(true);
         sp.serverLevel().sendParticles(ParticleTypes.SOUL_FIRE_FLAME,
                 sp.getX(), sp.getY() + 1.1, sp.getZ(), 5, 0.35, 0.45, 0.35, 0.02);
@@ -884,10 +957,14 @@ public final class ChangShiMingZiEngine {
         sp.setHealth(sp.getMaxHealth());
     }
 
+    // =========================================================================
+    // 6. 服务端每 Tick 驱动：神树锚点跟随、十二法宝自动索敌轰杀、威慑压制与门钉领域
+    // =========================================================================
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
 
+        // A) 驱动所有开启「常世明子」的仙君会话
         Iterator<Map.Entry<UUID, MingZiSession>> it = SESSIONS.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<UUID, MingZiSession> entry = it.next();
@@ -899,6 +976,7 @@ public final class ChangShiMingZiEngine {
             }
             s.ageTicks++;
             s.remainingTicks--;
+            // 青焰神树稳稳扎根于施法者脚下（玩家移动超过 1.2 格时平滑随行，犹如步步生青焰黑墨莲树）
             if (sp.position().distanceToSqr(s.treeOrigin) > 0.04 || Math.abs(Mth.wrapDegrees(sp.getYRot() - s.treeYaw)) > 4.0F) {
                 s.treeOrigin = sp.position();
                 s.treeYaw = sp.getYRot();
@@ -913,6 +991,7 @@ public final class ChangShiMingZiEngine {
                 continue;
             }
 
+            // 每 12 tick：燃烧枝桠上的 12 件流光法宝自动巡弋 22 格内敌对法尸/怪物，降下流光镇伏！
             if (s.ageTicks % 12 == 0 && !s.branchRelics.isEmpty()) {
                 ServerLevel level = sp.serverLevel();
                 List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
@@ -940,6 +1019,7 @@ public final class ChangShiMingZiEngine {
             }
         }
 
+        // B) 驱动背后半显「三真明子剑」忘川威慑光环（破隐 + 迟缓震慑）
         Iterator<Map.Entry<UUID, Boolean>> detIt = DETERRENCE_ACTIVE.entrySet().iterator();
         while (detIt.hasNext()) {
             Map.Entry<UUID, Boolean> det = detIt.next();
@@ -962,6 +1042,7 @@ public final class ChangShiMingZiEngine {
             }
         }
 
+        // C) 驱动天降「万业尸仙的门钉」镇压封锁领域
         synchronized (DOORNAIL_ZONES) {
             Iterator<DoorNailSuppressionZone> zit = DOORNAIL_ZONES.iterator();
             while (zit.hasNext()) {
@@ -977,6 +1058,7 @@ public final class ChangShiMingZiEngine {
                     for (LivingEntity pinned : z.level.getEntitiesOfClass(LivingEntity.class, box,
                             e -> e.isAlive() && !(e instanceof ArmorStand) && !e.getUUID().equals(z.casterId))) {
                         if (caster != null && !FalseWorldEngine.isValidCombatTarget(caster, pinned)) continue;
+                        // 禁止瞬移逃逸与回血复原，死死钉在门钉镇压点！
                         pinned.setDeltaMovement(pinned.getDeltaMovement().multiply(0.08, 0.2, 0.08));
                         pinned.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 5, false, false));
                         stripTotemsIfMob(pinned);

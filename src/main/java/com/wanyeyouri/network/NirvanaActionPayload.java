@@ -41,7 +41,7 @@ public record NirvanaActionPayload(
     public static final byte ACTION_MINGZI_PROJECT_TREASURE = 13;
     /** 三真明子剑 · 短按切换背后三真法符阵半显剑柄威慑态。 */
     public static final byte ACTION_MINGZI_SWORD_DETERRENCE = 14;
-    /** 三真明子剑 · 蓄力释放跨三千年天降 92 格「万业尸仙的门钉」因果镇压巨刃！ */
+    /** 三真明子剑 · 蓄力释放跨三千年天降 68 格「万业尸仙的门钉」因果钉杀巨刃！ */
     public static final byte ACTION_MINGZI_DOORNAIL_STRIKE = 15;
 
     /** 兼容无过去虚影 UUID 的便捷构造器。 */

@@ -19,6 +19,7 @@ import org.joml.Matrix4f;
 
 /**
  * 「三真明子剑（常世明子剑）」自定义物品渲染器（BEWLR）与第一人称悬柄驭剑身法。
+ * 第一人称完整呈现巍峨水墨宝塔剑柄（含透空圆拱窗）及其下方实时翻涌卷曲的墨边青绿祥云切面！
  */
 public class SanZhenMingZiSwordRenderer extends BlockEntityWithoutLevelRenderer {
     public static final SanZhenMingZiSwordRenderer INSTANCE = new SanZhenMingZiSwordRenderer();
@@ -61,20 +62,20 @@ public class SanZhenMingZiSwordRenderer extends BlockEntityWithoutLevelRenderer 
         }
 
         if (context == ItemDisplayContext.FIXED) {
-            pose.translate(0.5F, 0.52F, 0.50F);
-            pose.scale(0.68F, 0.68F, 0.68F);
+            pose.translate(0.5F, 0.56F, 0.50F);
+            pose.scale(0.66F, 0.66F, 0.66F);
         } else if (context == ItemDisplayContext.GROUND) {
-            pose.translate(0.5F, 0.55F, 0.5F);
-            pose.scale(0.82F, 0.82F, 0.82F);
+            pose.translate(0.5F, 0.60F, 0.5F);
+            pose.scale(0.80F, 0.80F, 0.80F);
         } else if (context.firstPerson()) {
-            pose.translate(0.5F, 0.46F, 0.5F);
-            pose.scale(0.88F, 0.88F, 0.88F);
+            pose.translate(0.5F, 0.62F, 0.5F);
+            pose.scale(0.76F, 0.76F, 0.76F);
         } else {
-            pose.translate(0.5F, 0.48F, 0.5F);
-            pose.scale(0.95F, 0.95F, 0.95F);
+            pose.translate(0.5F, 0.54F, 0.5F);
+            pose.scale(0.92F, 0.92F, 0.92F);
         }
 
-        float stubLen = 3.2F + 8.5F * charge;
+        float stubLen = 2.4F + 8.5F * charge;
         SanZhenMingZiSwordMesh.renderPagodaHilt(pose, buffer, time, charge, charge > 0.05F, stubLen);
     }
 
@@ -97,7 +98,7 @@ public class SanZhenMingZiSwordRenderer extends BlockEntityWithoutLevelRenderer 
                                                     float equipProcess, float swingProcess) {
         float side = arm == HumanoidArm.RIGHT ? 1.0F : -1.0F;
         float time = (player.level() != null ? player.level().getGameTime() : player.tickCount) + partialTick;
-        float floatBob = 0.022F * Mth.sin(time * 0.11F);
+        float floatBob = 0.024F * Mth.sin(time * 0.11F);
 
         float charge = 0.0F;
         if (player.isUsingItem() && player.getUseItem() == stack) {
@@ -105,9 +106,10 @@ public class SanZhenMingZiSwordRenderer extends BlockEntityWithoutLevelRenderer 
                     / (float) SanZhenMingZiSwordItem.DOORNAIL_CHARGE_TICKS, 0.0F, 1.0F);
         }
 
-        pose.translate(side * Mth.lerp(charge, 0.48F, 0.30F),
-                Mth.lerp(charge, -0.34F, -0.18F) + floatBob - equipProcess * 0.35F,
-                Mth.lerp(charge, -0.78F, -0.92F));
+        // 上提握持高度，让宝塔穹顶、透空圆窗与底部翻涌卷曲的动态墨边绿云在第一人称视野内完整呈现！
+        pose.translate(side * Mth.lerp(charge, 0.50F, 0.32F),
+                Mth.lerp(charge, -0.10F, 0.02F) + floatBob - equipProcess * 0.35F,
+                Mth.lerp(charge, -0.88F, -0.98F));
 
         if (swingProcess > 0.001F) {
             float s = Mth.sin(swingProcess * Mth.PI);
@@ -115,9 +117,9 @@ public class SanZhenMingZiSwordRenderer extends BlockEntityWithoutLevelRenderer 
             pose.mulPose(Axis.ZP.rotationDegrees(side * 38.0F * s));
             pose.mulPose(Axis.XP.rotationDegrees(-44.0F * s));
         } else {
-            pose.mulPose(Axis.YP.rotationDegrees(side * Mth.lerp(charge, -12.0F, -4.0F)));
-            pose.mulPose(Axis.ZP.rotationDegrees(side * Mth.lerp(charge, -8.0F, 0.0F)));
-            pose.mulPose(Axis.XP.rotationDegrees(Mth.lerp(charge, 6.0F, -4.0F)));
+            pose.mulPose(Axis.YP.rotationDegrees(side * Mth.lerp(charge, -14.0F, -5.0F)));
+            pose.mulPose(Axis.ZP.rotationDegrees(side * Mth.lerp(charge, -6.0F, 0.0F)));
+            pose.mulPose(Axis.XP.rotationDegrees(Mth.lerp(charge, 4.0F, -4.0F)));
         }
         return true;
     }

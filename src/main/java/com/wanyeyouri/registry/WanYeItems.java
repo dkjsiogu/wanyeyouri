@@ -60,7 +60,7 @@ public final class WanYeItems {
                     .fireResistant()
                     .stacksTo(1)));
 
-    /** 三真明子剑（常世明子剑）：当世仅显宝塔剑柄与青云切面，跨三千年天降 92 格「万业尸仙的门钉」巨刃！ */
+    /** 三真明子剑（常世明子剑）：当世仅显宝塔剑柄与青云切面，跨三千年天降 68 格「万业尸仙的门钉」巨刃！ */
     public static final DeferredItem<SanZhenMingZiSwordItem> SAN_ZHEN_MING_ZI_JIAN = ITEMS.register("san_zhen_ming_zi_jian",
             () -> new SanZhenMingZiSwordItem(new Item.Properties()
                     .rarity(Rarity.EPIC)
