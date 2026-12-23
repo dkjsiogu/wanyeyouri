@@ -38,6 +38,14 @@ public record NirvanaEffectPayload(
     public static final byte TYPE_PREFETCH_WORLD_RIPPLE = 17;
     public static final byte TYPE_CONDEMNED_MARK_PULSE = 18;
     public static final byte TYPE_NIRVANA_THRUST = 19;
+    /** 常世明子 · 跨时空 92 格「三真明子剑 · 门钉巨刃」天降演出（sx/sy/sz=施法者悬柄坐标, ex/ey/ez=跨时空落剑点, param1=雷罚道数, param2=持续tick）。 */
+    public static final byte TYPE_MINGZI_DOORNAIL_DESCENT = 20;
+    /** 常世明子 · 燃枝借法时间线投射流光弧（sx/sy/sz=燃烧枝桠法宝坐标, ex/ey/ez=受赐凡器/生灵坐标, param1=时代跨度归一化, param2=法宝槽序号）。 */
+    public static final byte TYPE_MINGZI_BRANCH_PROJECTION = 21;
+    /** 常世明子 · 十二法宝流光斩击/乞丐破碗神通金青大爆（sx/sy/sz=起点, ex/ey/ez=命中点, param1=槽位/类型, param2=威力倍率）。 */
+    public static final byte TYPE_MINGZI_RELIC_BURST = 22;
+    /** 常世明子 · 原漫水墨横幅演出（param1=0「本命神通 · 常世明子」, param1=1「三真明子剑 · 跨世门钉」, param1=2「燃枝借法 · 万法同流」）。 */
+    public static final byte TYPE_MINGZI_TITLE_BANNER = 23;
 
     public static final Type<NirvanaEffectPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "nirvana_effect"));

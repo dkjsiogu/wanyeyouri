@@ -153,6 +153,30 @@ public final class WanYeCommands {
                             FalseWorldSavedData.get(ctx.getSource().getServer()).setCheatDeathReady(sp.getUUID(), 0L);
                             ctx.getSource().sendSuccess(() -> Component.literal("已重置假世与替死冷却。").withStyle(ChatFormatting.GRAY), true);
                             return 1;
+                        })))
+                .then(Commands.literal("mingzi")
+                        .then(Commands.literal("toggle").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            boolean on = com.wanyeyouri.mingzi.ChangShiMingZiEngine.toggleSession(sp);
+                            ctx.getSource().sendSuccess(() -> Component.literal(on ? "已展开「本命神通 · 常世明子」青焰神树！" : "已收拢「常世明子」。")
+                                    .withStyle(on ? ChatFormatting.AQUA : ChatFormatting.GRAY), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("project").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            boolean ok = com.wanyeyouri.mingzi.ChangShiMingZiEngine.projectTreasureOntoTimeline(sp);
+                            return ok ? 1 : 0;
+                        }))
+                        .then(Commands.literal("doornail").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            com.wanyeyouri.mingzi.ChangShiMingZiEngine.executeDoorNailStrike(sp, -1, sp.getEyePosition(), sp.getLookAngle());
+                            return 1;
+                        }))
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            com.wanyeyouri.mingzi.ChangShiMingZiEngine.deactivateSession(sp, false);
+                            ctx.getSource().sendSuccess(() -> Component.literal("已清空常世明子状态。").withStyle(ChatFormatting.GRAY), true);
+                            return 1;
                         }))));
     }
 }

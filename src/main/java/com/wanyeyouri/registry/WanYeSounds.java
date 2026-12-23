@@ -9,7 +9,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 「万业有日涅槃无枝」定制业火与爆裂音效注册表（v3.2）。
+ * 「万业有日涅槃无枝」定制业火、假世与常世万法仙君音效注册表。
  */
 public final class WanYeSounds {
     public static final DeferredRegister<SoundEvent> SOUNDS =
@@ -33,6 +33,9 @@ public final class WanYeSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> POMI_RETREAT = register("pomi_retreat");
     public static final DeferredHolder<SoundEvent, SoundEvent> FALSE_WORLD_ENTER = register("false_world_enter");
     public static final DeferredHolder<SoundEvent, SoundEvent> PREFETCH_EXTRACT = register("prefetch_extract");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MINGZI_MANIFEST = register("mingzi_manifest");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MINGZI_PROJECT = register("mingzi_project");
+    public static final DeferredHolder<SoundEvent, SoundEvent> MINGZI_DOORNAIL = register("mingzi_doornail");
 
     private WanYeSounds() {
     }

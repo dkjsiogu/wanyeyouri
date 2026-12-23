@@ -9,7 +9,7 @@
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-4ea832?style=flat-square)
 ![NeoForge](https://img.shields.io/badge/NeoForge-21.1.233%2B-d86a27?style=flat-square)
 ![Java](https://img.shields.io/badge/Java-21-5382a1?style=flat-square)
-![Version](https://img.shields.io/badge/Release-v2.0.0-d4621a?style=flat-square)
+![Version](https://img.shields.io/badge/Release-v2.2.0-16b89a?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-6c757d?style=flat-square)
 
 一个面向 **Minecraft 1.21.1（NeoForge）** 的非盈利同人二创武器 Mod，灵感源自漫画《日月同错》。  
@@ -55,6 +55,43 @@
   - 按住 **`Left Alt`** 或 **鼠标中键** 释放光标，点一下左屏（下界）或右屏（末地）**零阻塞无延迟秒传**进入所见真实世界。
 
 ---
+
+
+---
+
+## 🌿 v2.2 常世万法仙君 · 「常世明子」与「三真明子剑（92 格跨世门钉）」
+
+- **本命神通 · 常世明子（`K` 键 / `wanyeyouri:chang_shi_ming_zi`）**
+  - **穿盔甲史蒂夫 × 青焰仙袍覆层**：100% 保留史蒂夫穿戴的钻石 / 下界合金等盔甲，在盔甲双肩、胸背与四肢盘绕洒金漆黑枯枝、墨边青绿灵焰叶与素白鎏金三真仙袍飘带，背后升起水彩绯红暖阳。
+  - **9.2 格分形洒金黑墨青焰神树 & 白青金瞳元神史蒂夫**：背后拔地展开 16 枝分形黑墨青焰法树，树冠嵌纯黑金边日蚀圆轮，轮前浮空金瞳金纹的白青元神史蒂夫；神通运转期间**元神依附、肉身因果剥离**（免疫一切致命重创与常规伤害，正面硬顶因果律雷罚）。
+- **燃枝借法 · 跨六千年时间线法宝投射（`M` 键 / 潜行右键）**
+  - 将自身法宝挂上燃烧的青焰枝桠（最高演化 **12 件 3D 流光法宝** 环绕青焰树冠自动索敌追猎），顺着生前身后 6000 年时间线将法宝本源投射至尘世凡器（优先点化副手 / 背包 / 地面 / 村民手中的**破木碗 `minecraft:bowl`** 等凡物），令一只乞丐破碗瞬间蜕变为 **「常世投射法宝」**（左键 280 点因果真伤 + 范围青焰震击，右键唤落十二仙兵轰炸与金钟护体）。
+- **三真明子剑 / 常世明子剑（`wanyeyouri:san_zhen_ming_zi_jian`）**
+  - **本代悬剑柄**：平时手持与挥击仅显化巍峨水墨飞白宝塔剑柄与翻涌青云因果切面；短按右键展开背后巨型鎏金三真法符印与半截强光剑根（忘川威慑 · 破隐压制）。
+  - **远古落门钉（右键蓄力松手）**：正面硬抗多道因果律分形雷罚，跨越三千年时间轴在锁定目标或百格远空撕开 **64 格墨边青云漩涡**，垂直贯落 **92 格通天「万业尸仙的门钉」巨刃**（穿透一切护甲、无敌帧与不死图腾，并留下 10 秒门钉因果封镇领域）。
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src=".github/assets/mingzi-sacred-tree.png" alt="常世明子青焰神树与盔甲史蒂夫" />
+      <p align="center"><sub>穿盔甲史蒂夫展开 9.2 格青焰黑墨神树、绯红暖阳、枝头流光法宝与黑蚀金瞳元神史蒂夫</sub></p>
+    </td>
+    <td width="50%">
+      <img src=".github/assets/mingzi-colossal-doornail.png" alt="92格三真明子剑门钉巨刃" />
+      <p align="center"><sub>本代高空悬宝塔剑柄，跨三千年自 64 格青云漩涡贯落 92 格「万业尸仙的门钉」巨刃</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src=".github/assets/mingzi-branch-projection.png" alt="燃枝借法点化乞丐破碗" />
+      <p align="center"><sub>燃枝借法：将法宝挂上燃烧青焰枝桠，跨越千年时间线把普通木碗点化为绝世仙器</sub></p>
+    </td>
+    <td width="50%">
+      <img src=".github/assets/mingzi-pagoda-hilt.png" alt="三真明子剑第一人称宝塔悬柄" />
+      <p align="center"><sub>第一人称手持三真明子剑水墨宝塔剑柄、青云因果切面与仙君状态铭牌</sub></p>
+    </td>
+  </tr>
+</table>
 
 ## 🎮 招式与操作
 

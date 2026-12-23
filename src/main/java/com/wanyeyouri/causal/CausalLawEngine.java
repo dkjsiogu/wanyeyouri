@@ -644,6 +644,7 @@ public final class CausalLawEngine {
     }
 
     private static void stopDestruction(MinecraftServer server, ServerPlayer sp, PlayerCausalState st) {
+        com.wanyeyouri.mingzi.ChangShiMingZiEngine.deactivateSession(sp, false);
         FalseWorldEngine.abortIfActive(sp);
         TriRealmEngine.forceDeactivate(sp);
         NirvanaDomainHandler.deactivateDomain(sp);

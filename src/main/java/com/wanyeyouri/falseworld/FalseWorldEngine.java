@@ -391,6 +391,7 @@ public final class FalseWorldEngine {
         if (SESSIONS.containsKey(id)) return true;
 
         // 严格双向互斥：先干净收尾三界同观、溯往模式与大日领域，再记录原始飞行基线！
+        com.wanyeyouri.mingzi.ChangShiMingZiEngine.deactivateSession(sp, false);
         TriRealmEngine.forceDeactivate(sp);
         if (TemporalEchoEngine.isPastModeEnabled(id)) {
             TemporalEchoEngine.setPastMode(sp, false);

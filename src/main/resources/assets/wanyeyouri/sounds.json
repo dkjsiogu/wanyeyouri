@@ -107,5 +107,23 @@
     "sounds": [
       { "name": "wanyeyouri:prefetch_extract", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 64 }
     ]
+  },
+  "mingzi_manifest": {
+    "subtitle": "subtitle.wanyeyouri.mingzi_manifest",
+    "sounds": [
+      { "name": "wanyeyouri:mingzi_manifest", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 64 }
+    ]
+  },
+  "mingzi_project": {
+    "subtitle": "subtitle.wanyeyouri.mingzi_project",
+    "sounds": [
+      { "name": "wanyeyouri:mingzi_project", "volume": 0.90, "pitch": 1.0, "attenuation_distance": 48 }
+    ]
+  },
+  "mingzi_doornail": {
+    "subtitle": "subtitle.wanyeyouri.mingzi_doornail",
+    "sounds": [
+      { "name": "wanyeyouri:mingzi_doornail", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 128 }
+    ]
   }
 }

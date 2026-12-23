@@ -262,6 +262,10 @@ public final class NirvanaWorldEffects {
                  NirvanaEffectPayload.TYPE_PREFETCH_WORLD_RIPPLE,
                  NirvanaEffectPayload.TYPE_CONDEMNED_MARK_PULSE,
                  NirvanaEffectPayload.TYPE_PREFETCH_EXTRACT_BURST -> PrefetchBodyRenderer.onEffectPayload(p);
+            case NirvanaEffectPayload.TYPE_MINGZI_DOORNAIL_DESCENT,
+                 NirvanaEffectPayload.TYPE_MINGZI_BRANCH_PROJECTION,
+                 NirvanaEffectPayload.TYPE_MINGZI_RELIC_BURST,
+                 NirvanaEffectPayload.TYPE_MINGZI_TITLE_BANNER -> ChangShiMingZiRenderer.onEffectPayload(p);
             default -> {}
         }
     }

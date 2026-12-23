@@ -29,11 +29,7 @@ import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 
 /**
- * 客户端接线：把自定义渲染器挂到物品上，并把 7 个图层模型注册为需要烘焙的独立模型。
- *
- * <p>为什么必须显式注册图层模型：它们不是 blockstate 也不是 item 顶层模型，
- * 不注册的话 {@code ModelManager.getModel(standalone(...))} 只会拿到 missing model
- * （实机表现就是"手里什么都没有"，而日志不会报错 —— 这是最容易被忽略的坑）。</p>
+ * 客户端接线：挂接万业有日、破迷除信剑与三真明子剑（常世明子剑）自定义 3D 渲染器与快捷键。
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class WanYeClient {
@@ -86,6 +82,20 @@ public final class WanYeClient {
             GLFW.GLFW_KEY_B,
             "key.categories.wanyeyouri");
 
+    /** 常世万法仙君 · 展开/收拢「本命神通 · 常世明子」青焰神树与元神剥离热键（默认 K）。 */
+    public static final KeyMapping TOGGLE_MINGZI_KEY = new KeyMapping(
+            "key.wanyeyouri.toggle_mingzi",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_K,
+            "key.categories.wanyeyouri");
+
+    /** 常世万法仙君 · 「燃枝借法 · 跨六千年时间线投射」热键（默认 M：把法宝挂上燃烧枝桠，点化破碗为仙器！）。 */
+    public static final KeyMapping MINGZI_PROJECT_KEY = new KeyMapping(
+            "key.wanyeyouri.mingzi_project",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_M,
+            "key.categories.wanyeyouri");
+
     private WanYeClient() {
     }
 
@@ -98,6 +108,8 @@ public final class WanYeClient {
         event.register(TOGGLE_FALSE_WORLD_KEY);
         event.register(PREFETCH_EXTRACT_KEY);
         event.register(CYCLE_POWER_SCALE_KEY);
+        event.register(TOGGLE_MINGZI_KEY);
+        event.register(MINGZI_PROJECT_KEY);
     }
 
     @SubscribeEvent
@@ -106,6 +118,7 @@ public final class WanYeClient {
         WanYeNetworking.setTemporalHandler(TemporalEchoRenderer::onPayload);
         WanYeNetworking.setTriRealmHandler(TriRealmViewportRenderer::onPayload);
         WanYeNetworking.setFalseWorldHandler(PrefetchBodyRenderer::onSyncPayload);
+        WanYeNetworking.setMingZiSyncHandler(ChangShiMingZiRenderer::onSyncPayload);
         WanYeNetworking.setMirageStrikeDispatcher(() -> {
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             if (mc.player != null) {
@@ -124,6 +137,30 @@ public final class WanYeClient {
                 NirvanaTargeter.dispatchSealUse(mc.player, sneaking);
             }
         });
+        WanYeNetworking.setMingZiSealUseDispatcher(sneaking -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchMingZiSealUse(mc.player, sneaking);
+            }
+        });
+        WanYeNetworking.setMingZiProjectDispatcher(() -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchMingZiProject(mc.player);
+            }
+        });
+        WanYeNetworking.setMingZiDeterrenceDispatcher(() -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchMingZiDeterrence(mc.player);
+            }
+        });
+        WanYeNetworking.setMingZiDoorNailDispatcher(usedTicks -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null) {
+                NirvanaTargeter.dispatchMingZiDoorNail(mc.player);
+            }
+        });
     }
 
     @SubscribeEvent
@@ -134,7 +171,6 @@ public final class WanYeClient {
                 return BladeItemRenderer.INSTANCE;
             }
 
-            /** 第一人称重刃自然持刀势、三段连斩挥砍与右键蓄力身法（完全接管原版僵硬变换）。 */
             @Override
             public boolean applyForgeHandTransform(PoseStack pose, LocalPlayer player, HumanoidArm arm,
                                                    ItemStack stack, float partialTick, float equipProcess,
@@ -142,7 +178,6 @@ public final class WanYeClient {
                 return BladeFirstPersonAnimator.apply(pose, player, arm, stack, partialTick, equipProcess, swingProcess);
             }
 
-            /** 第三人称由 GeckoLib 关键帧 + PlayerBladeAnimator 全接管（刺剑式/连斩/唤日），屏蔽原版僵硬三叉戟举手。 */
             @Override
             public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
                 return HumanoidModel.ArmPose.ITEM;
@@ -167,6 +202,26 @@ public final class WanYeClient {
                 return HumanoidModel.ArmPose.ITEM;
             }
         }, WanYeItems.PO_MI_CHU_XIN);
+
+        event.registerItem(new IClientItemExtensions() {
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                return SanZhenMingZiSwordRenderer.INSTANCE;
+            }
+
+            @Override
+            public boolean applyForgeHandTransform(PoseStack pose, LocalPlayer player, HumanoidArm arm,
+                                                   ItemStack stack, float partialTick, float equipProcess,
+                                                   float swingProcess) {
+                return SanZhenMingZiSwordRenderer.applyFirstPersonTransform(
+                        pose, player, arm, stack, partialTick, equipProcess, swingProcess);
+            }
+
+            @Override
+            public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
+                return HumanoidModel.ArmPose.ITEM;
+            }
+        }, WanYeItems.SAN_ZHEN_MING_ZI_JIAN);
     }
 
     @SubscribeEvent
@@ -182,19 +237,11 @@ public final class WanYeClient {
         event.register(ModelResourceLocation.standalone(BladeItemRenderer.ICON_MODEL));
     }
 
-    /** v55：unlit 实体着色器（去方向漫射/去雾，保留光照图）—— 见 {@link BladeShaders}。 */
     @SubscribeEvent
     public static void registerShaders(RegisterShadersEvent event) {
         BladeShaders.onRegisterShaders(event);
     }
 
-    /**
-     * v56：每帧开始清空实例探针/矩阵诊断。
-     *
-     * <p>不清空的话，"本帧没渲染的实例"会留下上一帧的读数（v55 的 FIXED 探针就是这样在
-     * art-02/art-03 上给出完全相同的值）—— 那会让"探针有位置"变成假证据，也会让按实例归属像素的
-     * 判据张冠李戴。见 {@link BladeItemRenderer#clearFrameProbes()}。</p>
-     */
     @SubscribeEvent
     public static void onRenderFramePre(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) {
         BladeItemRenderer.clearFrameProbes();
@@ -205,6 +252,7 @@ public final class WanYeClient {
         BladeItemRenderer.clearAllErrors();
         BladeScaleController.resetState();
         PrefetchBodyRenderer.clearAll();
+        ChangShiMingZiRenderer.clearAll();
         PoMiFirstPersonAnimator.resetState();
     }
 }

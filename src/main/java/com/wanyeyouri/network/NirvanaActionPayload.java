@@ -35,6 +35,14 @@ public record NirvanaActionPayload(
     public static final byte ACTION_TOGGLE_FALSE_WORLD = 8;
     public static final byte ACTION_PREFETCH_EXTRACT = 9;
     public static final byte ACTION_CYCLE_POWER_SCALE = 11;
+    /** 常世万法仙君 · 展开/收拢「本命神通 · 常世明子」（K 键或常世明子法印右键）。 */
+    public static final byte ACTION_TOGGLE_CHANG_SHI_MING_ZI = 12;
+    /** 常世万法仙君 · 「燃枝借法 · 跨六千年时间线投射」（M 键或潜行右键：把手里/快捷栏的法宝挂上燃烧青焰枝桠，投射化凡为仙！）。 */
+    public static final byte ACTION_MINGZI_PROJECT_TREASURE = 13;
+    /** 三真明子剑 · 短按切换背后三真法符阵半显剑柄威慑态。 */
+    public static final byte ACTION_MINGZI_SWORD_DETERRENCE = 14;
+    /** 三真明子剑 · 蓄力释放跨三千年天降 92 格「万业尸仙的门钉」因果镇压巨刃！ */
+    public static final byte ACTION_MINGZI_DOORNAIL_STRIKE = 15;
 
     /** 兼容无过去虚影 UUID 的便捷构造器。 */
     public NirvanaActionPayload(byte actionType, int targetEntityId,

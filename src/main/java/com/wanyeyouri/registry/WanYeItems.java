@@ -1,9 +1,11 @@
 package com.wanyeyouri.registry;
 
 import com.wanyeyouri.WanYeYouRi;
+import com.wanyeyouri.item.ChangShiMingZiSealItem;
 import com.wanyeyouri.item.FalseWorldSealItem;
 import com.wanyeyouri.item.NirvanaBladeItem;
 import com.wanyeyouri.item.PoMiBladeItem;
+import com.wanyeyouri.item.SanZhenMingZiSwordItem;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
@@ -28,7 +30,6 @@ public final class WanYeItems {
 
     /**
      * 万业有日涅磐无枝：重刃，基础 11 点伤害、1.0 攻速（净下界合金档再加重），稀有度史诗、抗火。
-     * 美术交付的第一优先级是模型/贴图/发光，因此数值只做「拿在手上配得上这把巨刃」的量级。
      */
     public static final DeferredItem<NirvanaBladeItem> WAN_YE_YOU_RI = ITEMS.register("wan_ye_you_ri",
             () -> new NirvanaBladeItem(new Item.Properties()
@@ -52,6 +53,21 @@ public final class WanYeItems {
                     .fireResistant()
                     .stacksTo(1)));
 
+    /** 本命神通 · 常世明子：常世万法仙君姜明子本命神通，展开燃烧青焰墨树、元神剥离与跨六千年燃枝法宝投射。 */
+    public static final DeferredItem<ChangShiMingZiSealItem> CHANG_SHI_MING_ZI = ITEMS.register("chang_shi_ming_zi",
+            () -> new ChangShiMingZiSealItem(new Item.Properties()
+                    .rarity(Rarity.EPIC)
+                    .fireResistant()
+                    .stacksTo(1)));
+
+    /** 三真明子剑（常世明子剑）：当世仅显宝塔剑柄与青云切面，跨三千年天降 92 格「万业尸仙的门钉」巨刃！ */
+    public static final DeferredItem<SanZhenMingZiSwordItem> SAN_ZHEN_MING_ZI_JIAN = ITEMS.register("san_zhen_ming_zi_jian",
+            () -> new SanZhenMingZiSwordItem(new Item.Properties()
+                    .rarity(Rarity.EPIC)
+                    .fireResistant()
+                    .stacksTo(1)
+                    .attributes(SanZhenMingZiSwordItem.createBladeAttributes())));
+
     public static final Supplier<CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup." + WanYeYouRi.MOD_ID))
             .icon(() -> new ItemStack(WAN_YE_YOU_RI.get()))
@@ -59,6 +75,8 @@ public final class WanYeItems {
                 output.accept(WAN_YE_YOU_RI.get());
                 output.accept(PO_MI_CHU_XIN.get());
                 output.accept(FALSE_WORLD_BODY.get());
+                output.accept(CHANG_SHI_MING_ZI.get());
+                output.accept(SAN_ZHEN_MING_ZI_JIAN.get());
             })
             .build());
 
@@ -80,8 +98,15 @@ public final class WanYeItems {
         return FALSE_WORLD_BODY.get();
     }
 
+    public static Item changShiMingZi() {
+        return CHANG_SHI_MING_ZI.get();
+    }
+
+    public static Item sanZhenMingZiJian() {
+        return SAN_ZHEN_MING_ZI_JIAN.get();
+    }
+
     static {
-        // 触类加载一次，避免某些环境下 Tiers 静态初始化顺序造成属性为空。
         assert Tiers.NETHERITE != null;
     }
 }

@@ -87,7 +87,7 @@ public final class WanYeArtShot {
     private static final double CX = 0.5, CY = 100.0, CZ = 0.5;
     private static final int DEFAULT_FOV = 70;
 
-    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, FALSE_WORLD, INFINITE_APOCALYPSE, VERIFY, DONE }
+    private enum Stage { BOOT, WORLD, SETUP, SETTLE, SHOTS, HAND_AND_UI, NIGHT, SKILLS, V4_SHOWCASE, FALSE_WORLD, INFINITE_APOCALYPSE, CHANG_SHI_MING_ZI, VERIFY, DONE }
 
     private record Shot(String name, double x, double y, double z, float yaw, float pitch,
                         boolean hold, int fov, boolean hideGui) {
@@ -121,6 +121,11 @@ public final class WanYeArtShot {
     private static boolean titanBladeScaleVerified;
     private static boolean futurePrefetchVerified;
     private static boolean geckoAndPreloadVerified;
+    private static boolean mingZiAstralDetachmentVerified;
+    private static boolean mingZiBeggarBowlProjectionVerified;
+    private static boolean mingZiDoorNailColossalVerified;
+    private static java.util.UUID mingZiBowlGolemUuid;
+    private static java.util.UUID mingZiDoorNailTargetUuid;
     private static boolean fwWorldPrefetchOk;
     private static boolean fwSelfPrefetchOk;
     private static boolean titanStageCycleOk;
@@ -548,6 +553,9 @@ public final class WanYeArtShot {
                                 }
                                 leftClickVerified = carvedByLeft >= 12;
                             }
+                            for (int tz : new int[]{32, 64, 96, 128}) {
+                                level.getChunk(-15 >> 4, tz >> 4);
+                            }
                             // 释放视距级超级大蓄「涤空」：直接清空面向 +Z 方向所有已加载区块（底穿基岩、顶清天际）！
                             long t0 = System.nanoTime();
                             NirvanaTerrainSculptor.carveHorizonAnnihilation(
@@ -599,6 +607,9 @@ public final class WanYeArtShot {
             case INFINITE_APOCALYPSE -> {
                 tickInfiniteApocalypseShowcase(mc);
             }
+            case CHANG_SHI_MING_ZI -> {
+                tickChangShiMingZiShowcase(mc);
+            }
             case VERIFY -> {
                 runFinalChecks(mc);
                 ArtShotSupport.complete(mc, SCENARIO, "Redesigned Nirvana Blade multi-angle studio capture");
@@ -611,6 +622,7 @@ public final class WanYeArtShot {
     private static void buildStudio(Minecraft mc) {
         // 清理验收世界里的教程气泡与指令刷屏，保证 HUD 与三界铭文无遮挡
         mc.options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
+        ArtShotSupport.serverCommand(mc, "gamerule announceAdvancements false");
         mc.getTutorial().stop();
         ArtShotSupport.serverCommand(mc, "gamerule sendCommandFeedback false");
         ArtShotSupport.serverCommand(mc, "gamerule doDaylightCycle false");
@@ -721,6 +733,18 @@ public final class WanYeArtShot {
                 "textures/item/pomi/false_world_left_frame.png",
                 "textures/item/pomi/ink_slice_strata.png",
                 "textures/item/pomi/spirit_spark.png",
+                "textures/item/chang_shi_ming_zi.png",
+                "textures/item/san_zhen_ming_zi_jian.png",
+                "textures/item/mingzi/mingzi_ink_bark.png",
+                "textures/item/mingzi/mingzi_cyan_flame_leaf.png",
+                "textures/item/mingzi/mingzi_black_eclipse.png",
+                "textures/item/mingzi/mingzi_crimson_sun.png",
+                "textures/item/mingzi/mingzi_astral_skin.png",
+                "textures/item/mingzi/mingzi_robe_ribbon.png",
+                "textures/item/mingzi/sanzhen_seal_array.png",
+                "textures/item/mingzi/mingzi_pagoda_hilt.png",
+                "textures/item/mingzi/mingzi_colossal_blade.png",
+                "textures/item/mingzi/mingzi_cyan_cloud.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();
@@ -807,6 +831,12 @@ public final class WanYeArtShot {
                 "B-key cycled 3-tier Giant/Titan scale with anti-spoof gate and Stage 2 slash shattered wide obsidian flank=" + titanBladeScaleVerified);
         ArtShotSupport.check(SCENARIO, "future_prefetch_ok", futurePrefetchVerified,
                 "Future Prefetch matured wheat->bread, ate food to full, deducted regen ticks to full HP, and cleansed poison/fire=" + futurePrefetchVerified);
+        ArtShotSupport.check(SCENARIO, "mingzi_astral_tree_and_detachment_ok", mingZiAstralDetachmentVerified,
+                "Armored Steve manifested 3D Cyan-Flame Ink Tree + Astral Immortal Steve and detached mortal body from lethal damage=" + mingZiAstralDetachmentVerified);
+        ArtShotSupport.check(SCENARIO, "mingzi_beggar_bowl_timeline_projection_ok", mingZiBeggarBowlProjectionVerified,
+                "Placed treasure onto burning cyan branch, projected across 6,000-year timeline into humble wooden bowl, and defeated Iron Golem=" + mingZiBeggarBowlProjectionVerified);
+        ArtShotSupport.check(SCENARIO, "mingzi_92m_doornail_colossal_sword_ok", mingZiDoorNailColossalVerified,
+                "San Zhen Ming Zi Pagoda Hilt tanked Causal Retribution bolts and dropped 92-block Door-Nail Greatsword defeating totem-protected foe=" + mingZiDoorNailColossalVerified);
         ArtShotSupport.check(SCENARIO, "geckolib_and_trirealm_preload_ok", geckoAndPreloadVerified,
                 "GeckoLib 4.9.6 animations loaded, Nirvana thrust & PoMi right-slash verified, and Tri-Realm mirror tickets preloaded on hold=" + geckoAndPreloadVerified);
         ArtShotSupport.check(SCENARIO, "render_no_errors", BladeItemRenderer.INSTANCE_ERRORS.isEmpty(),
@@ -2202,6 +2232,161 @@ public final class WanYeArtShot {
                 }
             });
             NirvanaWorldEffects.clearAll();
+            next(Stage.CHANG_SHI_MING_ZI);
+        }
+    }
+
+    private static void tickChangShiMingZiShowcase(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return;
+
+        if (stageTicks == 1) {
+            NirvanaWorldEffects.clearAll();
+            com.wanyeyouri.client.ChangShiMingZiRenderer.clearAll();
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            setFov(mc, 74);
+            ArtShotSupport.serverCommand(mc, "gamerule announceAdvancements false");
+            ArtShotSupport.serverCommand(mc, "time set 13800");
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 180.0 -12.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                com.wanyeyouri.mingzi.ChangShiMingZiEngine.clearAll();
+                for (Entity old : lvl.getEntities(null, new AABB(-48, 80, -48, 64, 180, 96))) {
+                    if (!(old instanceof net.minecraft.world.entity.player.Player)) old.discard();
+                }
+                for (int x = -28; x <= 28; x++) {
+                    for (int z = -28; z <= 48; z++) {
+                        lvl.setBlock(new BlockPos(x, 99, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+                        lvl.setBlock(new BlockPos(x, 100, z), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(net.minecraft.world.item.Items.GOLDEN_HELMET));
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.DIAMOND_CHESTPLATE));
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(net.minecraft.world.item.Items.DIAMOND_LEGGINGS));
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new ItemStack(net.minecraft.world.item.Items.DIAMOND_BOOTS));
+
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.sanZhenMingZiJian()));
+                sp.getInventory().setItem(1, new ItemStack(WanYeItems.changShiMingZi()));
+                sp.getInventory().setItem(2, new ItemStack(WanYeItems.poMiBlade()));
+                sp.getInventory().setItem(3, new ItemStack(WanYeItems.blade()));
+                sp.getInventory().selected = 0;
+                sp.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(net.minecraft.world.item.Items.BOWL));
+
+                boolean entered = com.wanyeyouri.mingzi.ChangShiMingZiEngine.activateSession(sp, 1200);
+                com.wanyeyouri.mingzi.ChangShiMingZiEngine.toggleSwordDeterrence(sp);
+
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.setHealth(sp.getMaxHealth());
+                float hpBefore = sp.getHealth();
+                sp.hurt(lvl.damageSources().generic(), 500.0F);
+                boolean survivedStrike = sp.isAlive() && sp.getHealth() >= hpBefore - 0.01F;
+                sp.setGameMode(GameType.CREATIVE);
+
+                mingZiAstralDetachmentVerified = entered && survivedStrike
+                        && com.wanyeyouri.mingzi.ChangShiMingZiEngine.getBranchRelicCount(sp.getUUID()) >= 4;
+                sp.inventoryMenu.sendAllDataToRemote();
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 18) {
+            ArtShotSupport.grab(mc, "shot-40-mingzi-sacred-tree-armored-steve");
+        } else if (stageTicks == 24) {
+            mc.options.hideGui = false;
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            setFov(mc, 76);
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 0.0 -8.0");
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                IronGolem golem = EntityType.IRON_GOLEM.create(lvl);
+                if (golem != null) {
+                    golem.moveTo(0.5, 100.0, 4.2, 180.0F, 0.0F);
+                    golem.setNoAi(true);
+                    lvl.addFreshEntity(golem);
+                    mingZiBowlGolemUuid = golem.getUUID();
+                }
+                boolean projected = com.wanyeyouri.mingzi.ChangShiMingZiEngine.projectTreasureOntoTimeline(sp);
+                ItemStack offBowl = sp.getOffhandItem();
+                boolean bowlTransformed = offBowl.is(net.minecraft.world.item.Items.BOWL)
+                        && com.wanyeyouri.mingzi.ChangShiMingZiEngine.isProjectedTreasure(offBowl);
+                sp.setItemInHand(InteractionHand.MAIN_HAND, offBowl.copy());
+                sp.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(WanYeItems.sanZhenMingZiJian()));
+                Entity gEnt = mingZiBowlGolemUuid == null ? null : lvl.getEntity(mingZiBowlGolemUuid);
+                boolean golemDefeated = false;
+                if (gEnt instanceof IronGolem ig) {
+                    sp.attack(ig);
+                    golemDefeated = !ig.isAlive() || ig.getHealth() <= 0.01F;
+                }
+                mingZiBeggarBowlProjectionVerified = projected && bowlTransformed && golemDefeated;
+                sp.inventoryMenu.sendAllDataToRemote();
+            });
+            markServerFence(mc);
+        } else if (stageTicks == 31) {
+            mc.getToasts().clear();
+            mc.gui.getChat().clearMessages(false);
+            ArtShotSupport.grab(mc, "shot-41-mingzi-branch-beggar-bowl");
+        } else if (stageTicks == 37) {
+            mc.options.hideGui = false;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            setFov(mc, 72);
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                ItemStack bowl = sp.getMainHandItem().copy();
+                sp.getInventory().setItem(0, new ItemStack(WanYeItems.sanZhenMingZiJian()));
+                sp.getInventory().setItem(1, new ItemStack(WanYeItems.changShiMingZi()));
+                sp.getInventory().setItem(2, bowl);
+                sp.getInventory().selected = 0;
+                sp.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                sp.inventoryMenu.sendAllDataToRemote();
+            });
+            ArtShotSupport.serverCommand(mc, "tp @a 0.5 100.0 0.5 0.0 -6.0");
+            markServerFence(mc);
+        } else if (stageTicks == 52) {
+            mc.getToasts().clear();
+            mc.gui.getChat().clearMessages(false);
+            ArtShotSupport.grab(mc, "shot-42-mingzi-sword-first-person");
+        } else if (stageTicks == 58) {
+            mc.options.hideGui = true;
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            setFov(mc, 86);
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                var lvl = server.overworld();
+                IronGolem boss = EntityType.IRON_GOLEM.create(lvl);
+                if (boss != null) {
+                    boss.moveTo(0.5, 100.0, 30.5, 180.0F, 0.0F);
+                    boss.setNoAi(true);
+                    boss.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING));
+                    boss.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING));
+                    lvl.addFreshEntity(boss);
+                    mingZiDoorNailTargetUuid = boss.getUUID();
+                }
+                sp.teleportTo(lvl, 0.5, 100.0, -8.5, 0.0F, -18.0F);
+                Vec3 impact = com.wanyeyouri.mingzi.ChangShiMingZiEngine.executeDoorNailStrike(
+                        sp, -1, new Vec3(0.5, 101.6, -8.5), new Vec3(0.0, -0.25, 0.968).normalize());
+                Entity after = mingZiDoorNailTargetUuid == null ? null : lvl.getEntity(mingZiDoorNailTargetUuid);
+                boolean totemBypassed = (after instanceof net.minecraft.world.entity.LivingEntity le) && (!le.isAlive() || le.getHealth() <= 0.01F);
+                var sess = com.wanyeyouri.mingzi.ChangShiMingZiEngine.getSession(sp.getUUID());
+                boolean tankedPenalty = sess != null && sess.causalPenaltiesTanked >= 2 && sp.isAlive();
+                mingZiDoorNailColossalVerified = totemBypassed && tankedPenalty && impact.z > 20.0;
+            });
+            CausalOverlayRenderer.clearAll();
+            ApocalypseOverlayRenderer.clearAll();
+            ArtShotSupport.serverCommand(mc, "tp @a -22.5 106.0 -26.5 -24.0 -26.0");
+            markServerFence(mc);
+        } else if (stageTicks == 68) {
+            ArtShotSupport.grab(mc, "shot-43-mingzi-68m-doornail-colossal");
+        } else if (stageTicks >= 76 && ArtShotSupport.pendingShots() == 0) {
+            server.execute(() -> {
+                var sp = server.getPlayerList().getPlayers().get(0);
+                com.wanyeyouri.mingzi.ChangShiMingZiEngine.clearAll();
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, ItemStack.EMPTY);
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, ItemStack.EMPTY);
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, ItemStack.EMPTY);
+                sp.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, ItemStack.EMPTY);
+            });
+            com.wanyeyouri.client.ChangShiMingZiRenderer.clearAll();
             NirvanaCameraShake.setSuppressed(false);
             next(Stage.VERIFY);
         }

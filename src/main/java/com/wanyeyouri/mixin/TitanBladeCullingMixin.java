@@ -33,6 +33,11 @@ public abstract class TitanBladeCullingMixin<T extends Entity> {
         if (off.is(WanYeItems.blade())) {
             stage = Math.max(stage, NirvanaBladeItem.getPowerStage(off));
         }
+        if (com.wanyeyouri.client.ChangShiMingZiRenderer.isLocalActive()
+                || (entity instanceof net.minecraft.world.entity.player.Player
+                && com.wanyeyouri.client.ChangShiMingZiRenderer.getActiveDoorNailCount() > 0)) {
+            stage = Math.max(stage, 2);
+        }
         if (stage <= 0) {
             return;
         }

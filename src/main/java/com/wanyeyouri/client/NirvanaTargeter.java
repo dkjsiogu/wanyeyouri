@@ -142,6 +142,29 @@ public final class NirvanaTargeter {
                 PrefetchBodyRenderer.getLocalSessionId());
     }
 
+    public static void dispatchMingZiSealUse(LocalPlayer player, boolean sneaking) {
+        if (player == null) return;
+        sendSimpleAction(player, sneaking
+                ? NirvanaActionPayload.ACTION_MINGZI_PROJECT_TREASURE
+                : NirvanaActionPayload.ACTION_TOGGLE_CHANG_SHI_MING_ZI);
+    }
+
+    public static void dispatchMingZiProject(LocalPlayer player) {
+        if (player == null) return;
+        sendSimpleAction(player, NirvanaActionPayload.ACTION_MINGZI_PROJECT_TREASURE);
+    }
+
+    public static void dispatchMingZiDeterrence(LocalPlayer player) {
+        if (player == null) return;
+        sendSimpleAction(player, NirvanaActionPayload.ACTION_MINGZI_SWORD_DETERRENCE);
+    }
+
+    public static void dispatchMingZiDoorNail(LocalPlayer player) {
+        if (player == null) return;
+        updatePresentEntityLock(player);
+        sendSimpleAction(player, NirvanaActionPayload.ACTION_MINGZI_DOORNAIL_STRIKE, getLockedTargetId());
+    }
+
     @SubscribeEvent
     public static void onLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
@@ -287,6 +310,18 @@ public final class NirvanaTargeter {
             }
         }
 
+        boolean mzEligible = ChangShiMingZiRenderer.isLocalActive() || hasMingZiEligibility(player);
+        while (WanYeClient.TOGGLE_MINGZI_KEY.consumeClick()) {
+            if (mzEligible) {
+                sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_CHANG_SHI_MING_ZI);
+            }
+        }
+        while (WanYeClient.MINGZI_PROJECT_KEY.consumeClick()) {
+            if (mzEligible) {
+                sendSimpleAction(player, NirvanaActionPayload.ACTION_MINGZI_PROJECT_TREASURE);
+            }
+        }
+
         boolean holding = player.getMainHandItem().is(WanYeItems.blade())
                 || player.getOffhandItem().is(WanYeItems.blade());
         boolean holdingPoMi = player.getMainHandItem().is(WanYeItems.poMiBlade())
@@ -305,7 +340,9 @@ public final class NirvanaTargeter {
                     sendSimpleAction(player, NirvanaActionPayload.ACTION_TOGGLE_TRIREALM);
                 }
             }
-            if (holdingPoMi) {
+            boolean holdingMingZiSword = player.getMainHandItem().is(WanYeItems.sanZhenMingZiJian())
+                    || player.getOffhandItem().is(WanYeItems.sanZhenMingZiJian());
+            if (holdingPoMi || holdingMingZiSword) {
                 lockedPastEcho = null;
                 lockedPastUuid = null;
                 pastLockProgress = Math.max(0.0F, pastLockProgress - 0.25F);
@@ -346,6 +383,22 @@ public final class NirvanaTargeter {
         Vec3 look = player.getLookAngle().normalize();
         WanYeNetworking.sendToServer(new NirvanaActionPayload(
                 actionType, targetOrSessionId, eye.x, eye.y, eye.z, look.x, look.y, look.z));
+    }
+
+    private static boolean hasMingZiEligibility(LocalPlayer player) {
+        if (player.getMainHandItem().is(WanYeItems.changShiMingZi())
+                || player.getOffhandItem().is(WanYeItems.changShiMingZi())
+                || player.getMainHandItem().is(WanYeItems.sanZhenMingZiJian())
+                || player.getOffhandItem().is(WanYeItems.sanZhenMingZiJian())) {
+            return true;
+        }
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            var st = player.getInventory().getItem(i);
+            if (st.is(WanYeItems.changShiMingZi()) || st.is(WanYeItems.sanZhenMingZiJian())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasFalseWorldEligibility(LocalPlayer player) {
