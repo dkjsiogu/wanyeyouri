@@ -748,6 +748,11 @@ public final class WanYeArtShot {
                 "textures/item/mingzi/mingzi_cloud_tendril.png",
                 "textures/item/mingzi/mingzi_cloud_wisp.png",
                 "textures/item/mingzi/mingzi_air_ripple.png",
+                "textures/item/mingzi/mingzi_cyan_flame_atlas.png",
+                "textures/item/mingzi/mingzi_cyan_cloud_atlas.png",
+                "textures/item/mingzi/mingzi_cloud_wave.png",
+                "textures/item/mingzi/mingzi_cloud_scroll.png",
+                "textures/item/mingzi/mingzi_cloud_ribbon.png",
         };
         int missing = 0;
         List<String> missList = new ArrayList<>();

@@ -1,25 +1,88 @@
 #!/usr/bin/env python3
 """
-Procedural High-Res Manga Texture Suite (v2.3 Faithful Manga Visual Overhaul) for 常世万法仙君 · 姜明子:
-  - Strictly matches 《日月同错》 reference panels (ref_01..ref_10):
-    * ZERO unauthentic yellow rune magic circles!
-    * High-contrast sumi-ink bark with dense warm gold-ochre stippling & cyan firelight edge veins
-      so gnarled tree branches & bare twigs pop clearly against any sky.
-    * Sleek, sinuous black-outlined emerald-cyan spirit flame tongues.
-    * Multi-part dynamic emerald-green auspicious cloud suite:
-        - mingzi_cyan_cloud.png (billowing ink-outlined emerald cloud lobe)
-        - mingzi_cloud_tendril.png (upward-curling horned manga cloud wing, ref_01 / ref_08 / ref_09)
-        - mingzi_cloud_wisp.png (detached curling ink-outlined green cloud wisp, ref_09 / ref_10)
-        - mingzi_air_ripple.png (subtle ink-and-white air vortex ripple behind floating hilt, ref_08)
-        - sanzhen_crest.png (small solid three-comma San Zhen emblem embossed on crossguard block, ref_10)
+Painterly Hand-Crafted Manga Texture Suite (v2.4 Material & Brushwork Masterpiece Overhaul)
+for 常世万法仙君 · 姜明子 (《日月同错》):
+  - Processes bespoke AI-painted Chinese sumi-ink & mineral-gouache master sheets (tools/art/masters/)
+    with border-seeded flood-fill background segmentation, white-paper un-matting (zero white fringe),
+    foreground RGB dilation into alpha=0 texels (zero GL_LINEAR black soot smudge), seamless torus
+    edge crossfading, and cohesive malachite-jade color harmonization.
 """
 
 from pathlib import Path
 import math
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
+try:
+    import scipy.ndimage as ndi
+except ImportError:
+    ndi = None
+
+def _pure_numpy_ext_bg_and_dist(is_paper, lum, chroma):
+    from collections import deque
+    h, w = is_paper.shape
+    ext = np.zeros((h, w), dtype=bool)
+    q = deque()
+    for x in range(w):
+        if is_paper[0, x]: ext[0, x] = True; q.append((0, x))
+        if is_paper[h - 1, x] and not ext[h - 1, x]: ext[h - 1, x] = True; q.append((h - 1, x))
+    for y in range(h):
+        if is_paper[y, 0] and not ext[y, 0]: ext[y, 0] = True; q.append((y, 0))
+        if is_paper[y, w - 1] and not ext[y, w - 1]: ext[y, w - 1] = True; q.append((y, w - 1))
+    while q:
+        cy, cx = q.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < h and 0 <= nx < w and is_paper[ny, nx] and not ext[ny, nx]:
+                ext[ny, nx] = True
+                q.append((ny, nx))
+    rem = is_paper & (~ext)
+    ys, xs = np.where(rem)
+    visited = np.zeros((h, w), dtype=bool)
+    for sy, sx in zip(ys, xs):
+        if visited[sy, sx]: continue
+        comp = []
+        ring_pts = []
+        dq = deque([(sy, sx)])
+        visited[sy, sx] = True
+        while dq:
+            cy, cx = dq.popleft()
+            comp.append((cy, cx))
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < h and 0 <= nx < w:
+                    if rem[ny, nx] and not visited[ny, nx]:
+                        visited[ny, nx] = True
+                        dq.append((ny, nx))
+                    elif not rem[ny, nx]:
+                        ring_pts.append((ny, nx))
+        if len(comp) >= 10 and ring_pts:
+            ry = np.array([pt[0] for pt in ring_pts])
+            rx = np.array([pt[1] for pt in ring_pts])
+            if lum[ry, rx].mean() < 0.34 and chroma[ry, rx].mean() < 0.14:
+                for cy, cx in comp: ext[cy, cx] = True
+    fg = ~ext
+    dist = np.where(fg, 3.0, 0.0).astype(np.float32)
+    b1 = fg & (np.pad(ext, 1)[1:-1, :-2] | np.pad(ext, 1)[1:-1, 2:] | np.pad(ext, 1)[:-2, 1:-1] | np.pad(ext, 1)[2:, 1:-1])
+    dist[b1] = 1.0
+    e2 = ext | b1
+    b2 = fg & (~b1) & (np.pad(e2, 1)[1:-1, :-2] | np.pad(e2, 1)[1:-1, 2:] | np.pad(e2, 1)[:-2, 1:-1] | np.pad(e2, 1)[2:, 1:-1])
+    dist[b2] = 2.0
+    return ext, fg, dist
+
+def _dilate_rgb_into_transparent(rgb, valid_mask, iters=6):
+    out = rgb.copy()
+    v = valid_mask.copy()
+    for _ in range(iters):
+        if v.all(): break
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+            s_v = np.roll(np.roll(v, dy, axis=0), dx, axis=1)
+            s_rgb = np.roll(np.roll(out, dy, axis=0), dx, axis=1)
+            fill = (~v) & s_v
+            if fill.any():
+                out = np.where(fill[..., None], s_rgb, out)
+                v = v | fill
+    return out
 
 ROOT = Path(__file__).resolve().parents[2]
+MASTERS = Path(__file__).resolve().parent / "masters"
 TEX_ITEM = ROOT / "src/main/resources/assets/wanyeyouri/textures/item"
 TEX_MINGZI = TEX_ITEM / "mingzi"
 TEX_MINGZI.mkdir(parents=True, exist_ok=True)
@@ -63,129 +126,244 @@ def fbm(h, w, scales, weights, seed=0):
 
 def save_rgba(arr, path):
     out = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
-    Image.fromarray(out, mode="RGBA").save(path)
+    Image.fromarray(out, mode="RGBA").save(path, optimize=True)
     print(f"  wrote {path.relative_to(ROOT)} ({out.shape[1]}x{out.shape[0]})")
 
 
-# =============================================================================
-# 1. Charred Sumi-Ink Branch Bark with Rich Gold-Ochre Stippling & Cyan Rim Sheen
-#    Matches ref_02 / ref_03 / ref_06 / ref_07: unmistakable gnarly black-and-gold-dusted bark
-#    with emerald firelight reflected along bark ridges so branches NEVER vanish in dark skies!
-# =============================================================================
+def save_pil(pil_img, path):
+    pil_img.save(path, optimize=True)
+    print(f"  wrote {path.relative_to(ROOT)} ({pil_img.width}x{pil_img.height})")
+
+
+def make_seamless_tile(rgb_float, overlap_frac=0.14):
+    h, w, c = rgb_float.shape
+    ox = max(8, int(w * overlap_frac))
+    oy = max(8, int(h * overlap_frac))
+
+    rolled_x = np.roll(rgb_float, w // 2, axis=1)
+    cx = w // 2
+    band_x = np.abs(np.arange(w, dtype=np.float32) - cx) / ox
+    mask_x = np.clip(1.0 - band_x, 0.0, 1.0)
+    mask_x = (mask_x * mask_x * (3.0 - 2.0 * mask_x))[None, :, None]
+    out = rolled_x * (1.0 - mask_x) + rgb_float * mask_x
+
+    rolled_y = np.roll(out, h // 2, axis=0)
+    cy = h // 2
+    band_y = np.abs(np.arange(h, dtype=np.float32) - cy) / oy
+    mask_y = np.clip(1.0 - band_y, 0.0, 1.0)
+    mask_y = (mask_y * mask_y * (3.0 - 2.0 * mask_y))[:, None, None]
+    out = rolled_y * (1.0 - mask_y) + out * mask_y
+    return out
+
+
+def _scale_box(img_rgb_u8, box1024):
+    H, W = img_rgb_u8.shape[:2]
+    return (int(round(box1024[0] * W / 1024)), int(round(box1024[1] * H / 1024)),
+            int(round(box1024[2] * W / 1024)), int(round(box1024[3] * H / 1024)))
+
+def extract_painterly_sprite(img_rgb_u8, box, out_size=512, align_bottom=False,
+                             vibrance=1.18, shift_to_emerald=0.0, pad_frac=0.90):
+    box = _scale_box(img_rgb_u8, box)
+    crop = img_rgb_u8[box[1]:box[3], box[0]:box[2]].astype(np.float32) / 255.0
+    h, w, _ = crop.shape
+    max_c = crop.max(axis=-1)
+    min_c = crop.min(axis=-1)
+    chroma = max_c - min_c
+    lum = 0.299 * crop[..., 0] + 0.587 * crop[..., 1] + 0.114 * crop[..., 2]
+
+    is_paper = (lum > 0.922) & (chroma < 0.068)
+    if ndi is not None:
+        labeled, ncomp = ndi.label(is_paper)
+        border_labels = (
+            set(np.unique(labeled[0, :]))
+            | set(np.unique(labeled[-1, :]))
+            | set(np.unique(labeled[:, 0]))
+            | set(np.unique(labeled[:, -1]))
+        )
+        border_labels.discard(0)
+        ext_bg = np.isin(labeled, list(border_labels))
+        for lbl in range(1, ncomp + 1):
+            if lbl in border_labels:
+                continue
+            mask = labeled == lbl
+            if mask.sum() < 10:
+                continue
+            ring = ndi.binary_dilation(mask, iterations=2) & (~mask)
+            if ring.any():
+                if lum[ring].mean() < 0.34 and chroma[ring].mean() < 0.14:
+                    ext_bg |= mask
+        fg = ~ext_bg
+        dist_in = ndi.distance_transform_edt(fg)
+    else:
+        ext_bg, fg, dist_in = _pure_numpy_ext_bg_and_dist(is_paper, lum, chroma)
+
+    alpha = np.where(ext_bg, 0.0, 1.0).astype(np.float32)
+    edge_band = fg & (dist_in <= 2.6)
+    aa_cov = np.clip(np.maximum((1.0 - lum) * 1.50, chroma * 2.75), 0.0, 1.0)
+    alpha = np.where(edge_band, np.minimum(1.0, np.maximum(aa_cov, smoothstep(0.45, 2.35, dist_in))), alpha)
+    alpha = np.where(alpha < 0.16, 0.0, alpha)
+
+    rgb = crop.copy()
+    unmatte = (alpha > 0.0) & (alpha < 0.99)
+    a_safe = np.maximum(alpha[..., None], 0.16)
+    rgb = np.where(unmatte[..., None], np.clip((crop - (1.0 - alpha[..., None])) / a_safe, 0.0, 1.0), rgb)
+
+    if shift_to_emerald > 0.0:
+        blue_excess = np.maximum(0.0, rgb[..., 2] - rgb[..., 0])
+        rgb[..., 1] = np.clip(rgb[..., 1] + blue_excess * 0.18 * shift_to_emerald, 0.0, 1.0)
+        rgb[..., 2] = np.clip(rgb[..., 2] - blue_excess * 0.28 * shift_to_emerald, 0.0, 1.0)
+
+    mean_l = rgb.mean(axis=-1, keepdims=True)
+    rgb = np.clip(mean_l + (rgb - mean_l) * vibrance, 0.0, 1.0)
+
+    ys, xs = np.where(alpha > 0.06)
+    y0, y1 = max(0, int(ys.min()) - 4), min(h, int(ys.max()) + 5)
+    x0, x1 = max(0, int(xs.min()) - 4), min(w, int(xs.max()) + 5)
+    sub_rgb = rgb[y0:y1, x0:x1]
+    sub_a = alpha[y0:y1, x0:x1]
+
+    valid = sub_a > 0.30
+    if valid.any():
+        if ndi is not None:
+            _, inds = ndi.distance_transform_edt(~valid, return_indices=True)
+            sub_rgb = np.where((sub_a > 0.06)[..., None], sub_rgb, sub_rgb[inds[0], inds[1]])
+        else:
+            sub_rgb = _dilate_rgb_into_transparent(sub_rgb, sub_a > 0.06, iters=6)
+
+    sub_u8 = np.clip(np.dstack([sub_rgb, sub_a]) * 255.0, 0, 255).astype(np.uint8)
+    pil_sub = Image.fromarray(sub_u8, mode="RGBA")
+
+    scale = min((out_size * pad_frac) / pil_sub.width, (out_size * pad_frac) / pil_sub.height)
+    nw = max(1, int(round(pil_sub.width * scale)))
+    nh = max(1, int(round(pil_sub.height * scale)))
+    pil_res = pil_sub.resize((nw, nh), Image.Resampling.LANCZOS)
+
+    canvas_arr = np.zeros((out_size, out_size, 4), dtype=np.uint8)
+    canvas_arr[..., 0] = 24
+    canvas_arr[..., 1] = 148
+    canvas_arr[..., 2] = 108
+    canvas_arr[..., 3] = 0
+    canvas = Image.fromarray(canvas_arr, mode="RGBA")
+    ox = (out_size - nw) // 2
+    oy = (out_size - nh - int(out_size * 0.015)) if align_bottom else (out_size - nh) // 2
+    canvas.paste(pil_res, (ox, oy))
+
+    c_np = np.asarray(canvas).astype(np.float32) / 255.0
+    c_valid = c_np[..., 3] > 0.25
+    if c_valid.any():
+        if ndi is not None:
+            _, inds = ndi.distance_transform_edt(~c_valid, return_indices=True)
+            c_rgb = c_np[..., :3]
+            c_np[..., :3] = np.where((c_np[..., 3] > 0.04)[..., None], c_rgb, c_rgb[inds[0], inds[1]])
+        else:
+            c_np[..., :3] = _dilate_rgb_into_transparent(c_np[..., :3], c_np[..., 3] > 0.04, iters=6)
+    return Image.fromarray(np.clip(c_np * 255.0, 0, 255).astype(np.uint8), mode="RGBA")
+
+
 def gen_mingzi_ink_bark():
-    H, W = 512, 512
-    n_grain = fbm(H, W, [64, 24, 9], [0.50, 0.32, 0.18], seed=101)
-    n_fiber = fbm(H, W // 4, [96, 28, 8], [0.52, 0.32, 0.16], seed=113)
-    n_fiber = np.repeat(n_fiber, 4, axis=1)
-    rng = np.random.default_rng(127)
-    speck = rng.random((H, W), dtype=np.float32)
+    src = Image.open(MASTERS / "master_ink_bark.webp").convert("RGB").resize((512, 512), Image.Resampling.LANCZOS)
+    rgb = np.asarray(src, dtype=np.float32) / 255.0
+    rgb = make_seamless_tile(rgb, overlap_frac=0.14)
 
-    xx = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
-    # Cylindrical U wrap illumination: brighter warm-ochre & cyan-lit bark ridges along cylinder sides
-    side_sheen = 0.5 + 0.5 * np.cos((xx - 0.28) * 2.0 * math.pi)
+    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    gold_mask = smoothstep(0.08, 0.24, rgb[..., 0] - rgb[..., 2]) * smoothstep(0.28, 0.62, lum)
+    cyan_mask = smoothstep(0.08, 0.25, rgb[..., 1] - rgb[..., 0]) * smoothstep(0.25, 0.65, rgb[..., 1])
 
-    img = np.zeros((H, W, 4), dtype=np.float32)
-    # Rich charcoal-sumi base with dry-brush wood grain fibers (ref_07 / ref_03)
-    base = 0.045 + 0.11 * smoothstep(0.32, 0.84, n_fiber)
-    img[..., 0] = base * 1.08
-    img[..., 1] = base * 1.02
-    img[..., 2] = base * 0.92
+    rgb_curved = np.power(np.clip(rgb, 0.0, 1.0), 1.28) * 0.88
+    rgb_out = np.clip(
+        rgb_curved
+        + gold_mask[..., None] * np.array([0.28, 0.20, 0.03], dtype=np.float32)
+        + cyan_mask[..., None] * np.array([0.04, 0.26, 0.20], dtype=np.float32),
+        0.0,
+        1.0,
+    )
+    rng = np.random.default_rng(2026)
+    speck = rng.random((512, 512), dtype=np.float32)
+    fine_gold = ((speck > 0.992) & (lum < 0.35)).astype(np.float32)
+    rgb_out = rgb_out * (1.0 - fine_gold[..., None]) + np.array([1.00, 0.88, 0.42], dtype=np.float32) * fine_gold[..., None]
 
-    # Warm bronze-ochre dry-brush washes along trunk fibers (exact ref_02 / ref_03 golden-brown bark dust!)
-    warm = smoothstep(0.42, 0.82, n_grain) * (0.35 + 0.65 * smoothstep(0.38, 0.80, n_fiber))
-    img[..., 0] += warm * 0.38
-    img[..., 1] += warm * 0.25
-    img[..., 2] += warm * 0.06
-
-    # Dense fine golden-sand stipple clusters (ref_02 gold dust sprinkled across black branches!)
-    gm_fine = (speck > 0.968).astype(np.float32) * (0.45 + 0.55 * warm)
-    gm_bright = (speck > 0.991).astype(np.float32)
-    c_gold = np.array([0.98, 0.80, 0.32], dtype=np.float32)
-    c_gold_hi = np.array([1.00, 0.94, 0.62], dtype=np.float32)
-    img[..., :3] = img[..., :3] * (1.0 - gm_fine[..., None]) + c_gold * gm_fine[..., None]
-    img[..., :3] = img[..., :3] * (1.0 - gm_bright[..., None]) + c_gold_hi * gm_bright[..., None]
-
-    # Emerald-cyan flame-reflection sheen grazing one side of the bark & sap crevices
-    cyan_rim = smoothstep(0.62, 0.95, side_sheen) * smoothstep(0.45, 0.82, n_fiber) * 0.42
-    cyan_vein = (1.0 - smoothstep(0.0, 0.032, np.abs(n_fiber - 0.64))) * smoothstep(0.55, 0.86, n_grain) * 0.48
-    c_cyan = np.array([0.14, 0.92, 0.72], dtype=np.float32)
-    img[..., :3] = np.clip(img[..., :3] + (cyan_rim + cyan_vein)[..., None] * c_cyan, 0.0, 1.0)
-    img[..., 3] = 1.0
-    save_rgba(img, TEX_MINGZI / "mingzi_ink_bark.png")
+    save_rgba(np.dstack([rgb_out, np.ones((512, 512), dtype=np.float32)]), TEX_MINGZI / "mingzi_ink_bark.png")
 
 
-# =============================================================================
-# 2. Sinuous Manga Emerald-Cyan Flame Tongue with Bold Sumi-Ink Outline (512x512)
-#    Matches ref_02 / ref_03 / ref_06: sleeker, sharper, S-curved licking flame tongue
-#    so branches remain exposed and crisp black ink twigs pierce through the flames!
-# =============================================================================
-def gen_mingzi_cyan_flame_leaf():
-    S = 512
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
-    u = (xx / (S - 1)) * 2.0 - 1.0
-    v = 1.0 - (yy / (S - 1))  # 0 at branch attachment base -> 1 at sharp upper flame tip
-
-    n1 = fbm(S, S, [52, 22, 9], [0.55, 0.30, 0.15], seed=211)
-    n2 = fbm(S, S, [30, 12], [0.65, 0.35], seed=241)
-
-    # S-curved calligraphic flame spine
-    sway = 0.20 * np.sin(v * 5.2 - 0.4) + (n1 - 0.5) * 0.22 * (0.25 + 0.75 * v)
-    ux = u - sway
-
-    # Sleeker tapered flame silhouette (0.54 max width instead of bloated 0.74 balloon!)
-    envelope = np.sin(np.clip(v, 0.0, 1.0) ** 0.65 * math.pi) * 0.52 * (1.0 - 0.28 * v)
-    licks = 0.15 * np.sin(v * 17.0 + (n2 - 0.5) * 2.8) * smoothstep(0.10, 0.88, v)
-    half_w = np.maximum(0.008, envelope + licks)
-
-    dist = np.abs(ux) / (half_w + 1e-5)
-    vert_gate = smoothstep(0.005, 0.055, v) * (1.0 - smoothstep(0.92, 0.995, v))
-    outer_ink = (1.0 - smoothstep(0.95, 1.07, dist)) * vert_gate
-
-    coreness = np.clip((1.0 - dist) * (0.80 + 0.32 * (1.0 - v * 0.50)) + (n1 - 0.5) * 0.24, 0.0, 1.0)
-    c_deep = np.array([0.01, 0.38, 0.30], dtype=np.float32)
-    c_jade = np.array([0.08, 0.84, 0.64], dtype=np.float32)
-    c_mint = np.array([0.52, 0.99, 0.85], dtype=np.float32)
-    c_white = np.array([0.94, 1.00, 0.98], dtype=np.float32)
-    c_ink = np.array([0.02, 0.04, 0.04], dtype=np.float32)
-
-    m1 = smoothstep(0.04, 0.36, coreness)
-    m2 = smoothstep(0.36, 0.70, coreness)
-    m3 = smoothstep(0.70, 0.94, coreness)
-
-    rgb = c_deep * (1.0 - m1[..., None]) + c_jade * m1[..., None]
-    rgb = rgb * (1.0 - m2[..., None]) + c_mint * m2[..., None]
-    rgb = rgb * (1.0 - m3[..., None]) + c_white * m3[..., None]
-
-    # Bold sumi-black hand-inked border (exact ref_02 / ref_06 style!)
-    ink_strength = smoothstep(0.74, 0.89, dist)
-    rgb = rgb * (1.0 - ink_strength[..., None]) + c_ink * ink_strength[..., None]
-
-    pil = Image.fromarray(np.clip(np.dstack([rgb, outer_ink]) * 255.0, 0, 255).astype(np.uint8), mode="RGBA")
-    draw = ImageDraw.Draw(pil, "RGBA")
-    # Crisp central black ink twig & forked vein inside the lower-mid flame leaf (ref_02!)
-    pts_stem = []
-    for step in range(30):
-        tv = 0.01 + step * 0.025
-        sx = (0.5 + 0.5 * (0.20 * math.sin(tv * 5.2 - 0.4))) * (S - 1)
-        sy = (1.0 - tv) * (S - 1)
-        pts_stem.append((sx, sy))
-    for i in range(len(pts_stem) - 1):
-        w_px = max(2, int(11 * (1.0 - i / len(pts_stem))))
-        draw.line([pts_stem[i], pts_stem[i + 1]], fill=(8, 12, 11, 252), width=w_px)
-        if i in (4, 9, 14, 19, 23):
-            side = 1 if (i % 2 == 0) else -1
-            bx = pts_stem[i][0] + side * (46 - i * 1.1)
-            by = pts_stem[i][1] - 38
-            draw.line([pts_stem[i], (bx, by)], fill=(10, 15, 14, 240), width=max(2, w_px - 2))
-
-    pil.save(TEX_MINGZI / "mingzi_cyan_flame_leaf.png")
-    print(f"  wrote {(TEX_MINGZI / 'mingzi_cyan_flame_leaf.png').relative_to(ROOT)} ({S}x{S})")
+def gen_mingzi_pagoda_hilt():
+    raw = Image.open(MASTERS / "master_pagoda_stone.webp").convert("RGB")
+    band = raw.crop((0, int(raw.height * 0.386), raw.width, int(raw.height * 0.496))).resize((512, 512), Image.Resampling.LANCZOS)
+    rgb = np.asarray(band, dtype=np.float32) / 255.0
+    rgb = make_seamless_tile(rgb, overlap_frac=0.14)
+    yy = np.linspace(0.0, 1.0, 512, dtype=np.float32)[:, None]
+    streak = fbm(32, 512, [4, 2], [0.65, 0.35], seed=881)
+    streak = np.repeat(streak, 16, axis=0)
+    feibai = smoothstep(0.66, 0.86, streak) * (0.25 + 0.75 * np.power(1.0 - np.abs(yy - 0.5) * 1.6, 0.8))
+    rgb = np.power(np.clip(rgb, 0.0, 1.0), 1.45) * 0.72
+    rgb = np.clip(rgb + feibai[..., None] * np.array([0.78, 0.82, 0.85], dtype=np.float32), 0.0, 1.0)
+    save_rgba(np.dstack([rgb, np.ones((512, 512), dtype=np.float32)]), TEX_MINGZI / "mingzi_pagoda_hilt.png")
 
 
-# =============================================================================
-# 3. Black-Sun Eclipse Halo & Crimson-Orange Sun Halo (512x512)
-#    Pure manga discs from ref_02 / ref_03 / ref_06 / ref_07 (NO rune markings!)
-# =============================================================================
+def gen_mingzi_cloud_suite():
+    sheet_a = np.asarray(Image.open(MASTERS / "master_cloud_sheet_a.webp").convert("RGB"))
+    sheet_b = np.asarray(Image.open(MASTERS / "master_cloud_sheet_b.webp").convert("RGB"))
+
+    sp_cluster = extract_painterly_sprite(sheet_a, (0, 512, 530, 1024), 512, vibrance=1.24, pad_frac=0.92)
+    save_pil(sp_cluster, TEX_MINGZI / "mingzi_cyan_cloud.png")
+
+    sp_tendril = extract_painterly_sprite(sheet_a, (542, 0, 1024, 512), 512, vibrance=1.24, pad_frac=0.92)
+    save_pil(sp_tendril, TEX_MINGZI / "mingzi_cloud_tendril.png")
+
+    sp_wave = extract_painterly_sprite(sheet_b, (512, 0, 1024, 512), 512, vibrance=1.26, pad_frac=0.92)
+    save_pil(sp_wave, TEX_MINGZI / "mingzi_cloud_wave.png")
+
+    sp_scroll = extract_painterly_sprite(sheet_b, (512, 512, 1024, 1024), 512, vibrance=1.26, pad_frac=0.92)
+    save_pil(sp_scroll, TEX_MINGZI / "mingzi_cloud_scroll.png")
+
+    sp_wisp = extract_painterly_sprite(sheet_a, (540, 512, 1024, 1024), 512, vibrance=1.25, pad_frac=0.88)
+    save_pil(sp_wisp, TEX_MINGZI / "mingzi_cloud_wisp.png")
+
+    sp_ribbon = extract_painterly_sprite(sheet_b, (0, 512, 512, 1024), 512, vibrance=1.25, pad_frac=0.90)
+    save_pil(sp_ribbon, TEX_MINGZI / "mingzi_cloud_ribbon.png")
+
+    c_atlas_arr = np.zeros((1024, 1024, 4), dtype=np.uint8)
+    c_atlas_arr[..., 0] = 24
+    c_atlas_arr[..., 1] = 148
+    c_atlas_arr[..., 2] = 108
+    c_atlas = Image.fromarray(c_atlas_arr, mode="RGBA")
+    for sp, (ox, oy) in zip([sp_cluster, sp_tendril, sp_wave, sp_scroll], [(0, 0), (512, 0), (0, 512), (512, 512)]):
+        c_atlas.paste(sp, (ox, oy))
+    save_pil(c_atlas, TEX_MINGZI / "mingzi_cyan_cloud_atlas.png")
+
+    return sp_cluster, sp_tendril
+
+
+def gen_mingzi_cyan_flame_suite():
+    sheet_f = np.asarray(Image.open(MASTERS / "master_flame_sheet.webp").convert("RGB"))
+    boxes = [
+        (0, 0, 512, 512),
+        (512, 0, 1024, 512),
+        (0, 512, 512, 1024),
+        (512, 512, 1024, 1024),
+    ]
+    shifts = [0.65, 0.0, 0.85, 0.0]
+
+    flames = []
+    for box, sh in zip(boxes, shifts):
+        sp = extract_painterly_sprite(
+            sheet_f, box, out_size=512, align_bottom=True, vibrance=1.20, shift_to_emerald=sh, pad_frac=0.93
+        )
+        flames.append(sp)
+
+    atlas_arr = np.zeros((1024, 1024, 4), dtype=np.uint8)
+    atlas_arr[..., 0] = 24
+    atlas_arr[..., 1] = 165
+    atlas_arr[..., 2] = 122
+    atlas = Image.fromarray(atlas_arr, mode="RGBA")
+    coords = [(0, 0), (512, 0), (0, 512), (512, 512)]
+    for sp, (ox, oy) in zip(flames, coords):
+        atlas.paste(sp, (ox, oy))
+    save_pil(atlas, TEX_MINGZI / "mingzi_cyan_flame_atlas.png")
+
+    save_pil(flames[0], TEX_MINGZI / "mingzi_cyan_flame_leaf.png")
+    return flames[0], flames[1]
+
+
 def gen_mingzi_black_eclipse():
     S = 512
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
@@ -246,9 +424,6 @@ def gen_mingzi_crimson_sun():
     save_rgba(img, TEX_MINGZI / "mingzi_crimson_sun.png")
 
 
-# =============================================================================
-# 4. Astral Steve UV & Flowing Immortal Robe Ribbon (512x512)
-# =============================================================================
 def gen_mingzi_astral_skin():
     S = 512
     k = 8
@@ -323,12 +498,10 @@ def gen_mingzi_astral_skin():
     draw.rectangle([160, 217, 224, 221], fill=(255, 246, 198, 255))
     draw.line([(186, 224), (178, 255)], fill=(242, 192, 62, 240), width=4)
     draw.line([(198, 224), (206, 255)], fill=(242, 192, 62, 240), width=4)
-
     draw.rectangle([40*k, 29*k, 56*k, 31*k], fill=(244, 198, 72, 240))
     draw.rectangle([32*k, 61*k, 48*k, 63*k], fill=(244, 198, 72, 240))
 
-    pil.save(TEX_MINGZI / "mingzi_astral_skin.png")
-    print(f"  wrote {(TEX_MINGZI / 'mingzi_astral_skin.png').relative_to(ROOT)} ({S}x{S})")
+    save_pil(pil, TEX_MINGZI / "mingzi_astral_skin.png")
 
 
 def gen_mingzi_robe_ribbon():
@@ -357,30 +530,19 @@ def gen_mingzi_robe_ribbon():
     d_end = np.abs(u - (end_cut - 0.06))
     gold_trim = np.maximum(
         1.0 - smoothstep(0.008, 0.020, np.minimum(d_top, d_bot)),
-        (1.0 - smoothstep(0.008, 0.022, d_end)) * inside
+        (1.0 - smoothstep(0.008, 0.022, d_end)) * inside,
     )
     rgb = rgb * (1.0 - gold_trim[..., None]) + c_gold * gold_trim[..., None]
-
-    img = np.dstack([rgb, inside * 0.92])
-    save_rgba(img, TEX_MINGZI / "mingzi_robe_ribbon.png")
+    save_rgba(np.dstack([rgb, inside * 0.92]), TEX_MINGZI / "mingzi_robe_ribbon.png")
 
 
-# =============================================================================
-# 5. Embossed Three-Comma San Zhen Crest ONLY (for Crossguard Block Center, ref_10!)
-#    NO hexagrams, NO magic circle rings! Plus ref_08 Monochrome Air-Vortex Ripple!
-# =============================================================================
 def gen_sanzhen_seal_array():
-    """Replaces old yellow rune circle with ONLY a clean, small Three-Comma San Zhen crest (ref_10 bottom-right)
-    so no yellow magic circle rings ever appear!"""
     S = 256
     pil = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     draw = ImageDraw.Draw(pil, "RGBA")
     c = S // 2
-
     gold_main = (232, 182, 62, 235)
     ink_dark = (12, 16, 18, 255)
-
-    # Subtle dark stone medallion recess on the crossguard block + 3 swirling San Zhen talons (ref_10!)
     draw.ellipse([c - 64, c - 64, c + 64, c + 64], fill=(16, 20, 22, 210), outline=(180, 142, 48, 190), width=3)
     for i in range(3):
         a0 = math.radians(i * 120.0 - 30.0)
@@ -395,23 +557,16 @@ def gen_sanzhen_seal_array():
             prev = pt
     draw.ellipse([c - 15, c - 15, c + 15, c + 15], fill=gold_main, outline=ink_dark, width=3)
     draw.ellipse([c - 6, c - 6, c + 6, c + 6], fill=ink_dark)
-
-    pil.save(TEX_MINGZI / "sanzhen_seal_array.png")
-    print(f"  wrote {(TEX_MINGZI / 'sanzhen_seal_array.png').relative_to(ROOT)} ({S}x{S})")
+    save_pil(pil, TEX_MINGZI / "sanzhen_seal_array.png")
 
 
 def gen_mingzi_air_ripple():
-    """Matches ref_08! Subtle translucent white-mist & sumi-ink concentric brush air-vortex behind floating hilt!"""
     S = 512
-    pil = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(pil, "RGBA")
     c = S // 2
     rng = np.random.default_rng(701)
-
-    # Soft pale blue-white air compression glow
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
     r = np.sqrt(((xx - c) / c) ** 2 + ((yy - c) / c) ** 2)
-    mist = np.exp(-((r - 0.52) / 0.26) ** 2) * (1.0 - smoothstep(0.84, 0.98, r)) * 0.34
+    mist = np.exp(-((r - 0.52) / 0.26) ** 2) * (1.0 - smoothstep(0.84, 0.98, r)) * 0.26
     base_arr = np.zeros((S, S, 4), dtype=np.float32)
     base_arr[..., 0] = 0.84
     base_arr[..., 1] = 0.94
@@ -419,50 +574,15 @@ def gen_mingzi_air_ripple():
     base_arr[..., 3] = mist
     pil = Image.fromarray(np.clip(base_arr * 255.0, 0, 255).astype(np.uint8), mode="RGBA")
     draw = ImageDraw.Draw(pil, "RGBA")
-
-    # Broken sumi-ink & pale-white swirling brush arcs (exact ref_08 air swirl behind hilt!)
     for arc_i in range(28):
         rad = int(rng.uniform(54, 224))
         a_start = float(rng.uniform(0, 360))
         a_span = float(rng.uniform(28, 95))
-        is_ink = (arc_i % 3 != 0)
-        col = (14, 20, 24, int(rng.uniform(130, 220))) if is_ink else (240, 252, 255, int(rng.uniform(120, 190)))
+        is_ink = arc_i % 3 != 0
+        col = (14, 20, 24, int(rng.uniform(135, 225))) if is_ink else (240, 252, 255, int(rng.uniform(120, 190)))
         w = int(rng.uniform(2, 5))
-        bbox = [c - rad, c - rad, c + rad, c + rad]
-        draw.arc(bbox, start=a_start, end=a_start + a_span, fill=col, width=w)
-
-    pil.save(TEX_MINGZI / "mingzi_air_ripple.png")
-    print(f"  wrote {(TEX_MINGZI / 'mingzi_air_ripple.png').relative_to(ROOT)} ({S}x{S})")
-
-
-# =============================================================================
-# 6. Pagoda Hilt & Colossal Door-Nail Blade Textures
-# =============================================================================
-def gen_mingzi_pagoda_hilt():
-    H, W = 512, 512
-    n_hatch = fbm(H // 8, W, [6, 3], [0.65, 0.35], seed=809)
-    n_hatch = np.repeat(n_hatch, 8, axis=0)
-    n_coarse = fbm(H, W, [48, 16], [0.65, 0.35], seed=821)
-
-    yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
-    xx = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
-
-    band = np.abs(np.sin(yy * 8.0 * math.pi))
-    molding_hi = (1.0 - smoothstep(0.0, 0.14, band)) * 0.75
-
-    edge_hi = smoothstep(0.32, 0.48, np.abs(xx - 0.5))
-    hatch_val = smoothstep(0.54, 0.76, n_hatch + edge_hi * 0.25 + molding_hi * 0.35 - n_coarse * 0.18)
-
-    c_black = np.array([0.04, 0.05, 0.06], dtype=np.float32)
-    c_slate = np.array([0.16, 0.20, 0.23], dtype=np.float32)
-    c_ivory = np.array([0.92, 0.96, 0.98], dtype=np.float32)
-
-    rgb = c_black * (1.0 - smoothstep(0.15, 0.55, hatch_val)[..., None]) + c_slate * smoothstep(0.15, 0.55, hatch_val)[..., None]
-    hi_mask = smoothstep(0.68, 0.90, hatch_val)
-    rgb = rgb * (1.0 - hi_mask[..., None]) + c_ivory * hi_mask[..., None]
-
-    img = np.dstack([rgb, np.ones((H, W), dtype=np.float32)])
-    save_rgba(img, TEX_MINGZI / "mingzi_pagoda_hilt.png")
+        draw.arc([c - rad, c - rad, c + rad, c + rad], start=a_start, end=a_start + a_span, fill=col, width=w)
+    save_pil(pil, TEX_MINGZI / "mingzi_air_ripple.png")
 
 
 def gen_mingzi_colossal_blade():
@@ -503,208 +623,59 @@ def gen_mingzi_colossal_blade():
     star_core = np.exp(-(sr / 0.11) ** 2)
     star = np.clip(star_core + star_rays + star_diag, 0.0, 1.0)
     rgb = np.clip(rgb + star[..., None] * c_pure_white, 0.0, 1.0)
-
     rgb = rgb * (1.0 - ink_outline[..., None]) + c_ink_edge * ink_outline[..., None]
-
-    img = np.dstack([rgb, inside])
-    save_rgba(img, TEX_MINGZI / "mingzi_colossal_blade.png")
+    save_rgba(np.dstack([rgb, inside]), TEX_MINGZI / "mingzi_colossal_blade.png")
 
 
-# =============================================================================
-# 7. Dynamic Emerald-Green Auspicious Cloud Suite (ref_01, ref_08, ref_09, ref_10!)
-#    - mingzi_cyan_cloud.png: Multi-lobed billowing emerald cloud mass with bold black brush curls
-#    - mingzi_cloud_tendril.png: Upward-curling horned auspicious cloud wing (云翼卷须)
-#    - mingzi_cloud_wisp.png: Detached curling black-outlined green cloud wisp (游离青云朵)
-# =============================================================================
-def gen_mingzi_cyan_cloud():
-    S = 512
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
-    cx = (xx - S * 0.5) / (S * 0.5)
-    cy = (yy - S * 0.5) / (S * 0.5)
-    r = np.sqrt(cx * cx + cy * cy)
-    ang = np.arctan2(cy, cx)
-
-    n1 = fbm(S, S, [72, 32, 14], [0.55, 0.30, 0.15], seed=907)
-    n2 = fbm(S, S, [42, 18, 8], [0.55, 0.30, 0.15], seed=929)
-
-    # Smooth center (multiply angular lobes by radial ramp so zero pinch at center!)
-    rad_ramp = smoothstep(0.05, 0.42, r)
-    scallop = rad_ramp * (0.15 * np.cos(ang * 5.0 + 0.4) + 0.09 * np.sin(ang * 8.0 - r * 3.2)) + (n1 - 0.5) * 0.25
-    swirl = r + scallop
-    alpha = 1.0 - smoothstep(0.71, 0.81, swirl)
-
-    # Bold organic sumi-ink brush border & inner hand-inked scroll folds (ref_01 / ref_09!)
-    outer_ink = smoothstep(0.60, 0.70, swirl) * alpha
-    fold_field = n2 + 0.28 * np.sin(ang * 3.0 + r * 6.5) * rad_ramp
-    inner_curl_ink = (
-        (1.0 - smoothstep(0.0, 0.036, np.abs(fold_field - 0.54)))
-        * smoothstep(0.18, 0.32, swirl)
-        * (1.0 - smoothstep(0.54, 0.66, swirl))
-        * 0.90
-    )
-
-    # Gouache emerald lighting: top-center sunlit mint-white, lower-outer rich forest-emerald shadow (ref_01!)
-    sun_bias = np.clip(-cy * 0.28 + (1.0 - swirl * 1.12) + (n2 - 0.5) * 0.30, 0.0, 1.0)
-    c_deep  = np.array([0.07, 0.44, 0.30], dtype=np.float32)
-    c_jade  = np.array([0.20, 0.82, 0.56], dtype=np.float32)
-    c_mint  = np.array([0.66, 0.98, 0.83], dtype=np.float32)
-    c_white = np.array([0.97, 1.00, 0.98], dtype=np.float32)
-    c_ink   = np.array([0.03, 0.06, 0.05], dtype=np.float32)
-
-    m1 = smoothstep(0.06, 0.38, sun_bias)
-    m2 = smoothstep(0.38, 0.72, sun_bias)
-    m3 = smoothstep(0.72, 0.94, sun_bias)
-    rgb = c_deep * (1.0 - m1[..., None]) + c_jade * m1[..., None]
-    rgb = rgb * (1.0 - m2[..., None]) + c_mint * m2[..., None]
-    rgb = rgb * (1.0 - m3[..., None]) + c_white * m3[..., None]
-
-    ink_total = np.clip(outer_ink + inner_curl_ink, 0.0, 1.0)
-    rgb = rgb * (1.0 - ink_total[..., None]) + c_ink * ink_total[..., None]
-
-    img = np.dstack([rgb, alpha])
-    save_rgba(img, TEX_MINGZI / "mingzi_cyan_cloud.png")
-
-
-def _paint_gouache_cloud_from_norm_dist(norm_dist, yy_norm, n_tex, n_detail, out_path):
-    """Normalized distance (0 at spine center -> 1 at cloud boundary) so both thick cloud body and
-    delicate curling horn tips get a crisp uniform sumi-ink border + bright mint-white gouache core!"""
-    warped = norm_dist + (n_tex - 0.5) * 0.24 + (n_detail - 0.5) * 0.08
-    alpha = 1.0 - smoothstep(0.92, 1.04, warped)
-    outer_ink = smoothstep(0.76, 0.90, warped) * alpha
-
-    # Crisp hand-inked internal scroll curls (ref_01 / ref_09!)
-    scroll = np.sin(warped * 9.5 + n_tex * 4.2)
-    inner_ink = (
-        (1.0 - smoothstep(0.0, 0.14, np.abs(scroll)))
-        * smoothstep(0.24, 0.38, warped)
-        * (1.0 - smoothstep(0.62, 0.74, warped))
-        * 0.85
-    )
-    ink_total = np.clip(outer_ink + inner_ink, 0.0, 1.0)
-
-    # Top-lit gouache shading: sunlit white-mint upper ridge, vivid emerald middle, deep jade lower shadow
-    core = np.clip((1.0 - warped * 0.95) + (0.48 - yy_norm) * 0.26 + (n_tex - 0.5) * 0.22, 0.0, 1.0)
-    c_deep  = np.array([0.07, 0.45, 0.31], dtype=np.float32)
-    c_jade  = np.array([0.20, 0.84, 0.58], dtype=np.float32)
-    c_mint  = np.array([0.66, 0.99, 0.84], dtype=np.float32)
-    c_white = np.array([0.97, 1.00, 0.99], dtype=np.float32)
-    c_ink   = np.array([0.03, 0.05, 0.05], dtype=np.float32)
-
-    m1 = smoothstep(0.06, 0.36, core)
-    m2 = smoothstep(0.36, 0.68, core)
-    m3 = smoothstep(0.68, 0.92, core)
-    rgb = c_deep * (1.0 - m1[..., None]) + c_jade * m1[..., None]
-    rgb = rgb * (1.0 - m2[..., None]) + c_mint * m2[..., None]
-    rgb = rgb * (1.0 - m3[..., None]) + c_white * m3[..., None]
-    rgb = rgb * (1.0 - ink_total[..., None]) + c_ink * ink_total[..., None]
-    save_rgba(np.dstack([rgb, alpha]), out_path)
-
-
-def _smooth_min_norm_dist(xx, yy, blobs, k=7.5):
-    acc = np.zeros_like(xx)
-    for bx, by, br in blobs:
-        nd = np.sqrt((xx - bx) ** 2 + (yy - by) ** 2) / br
-        acc += np.exp(np.clip(-k * nd, -30.0, 30.0))
-    return -np.log(np.maximum(acc, 1e-12)) / k
-
-
-def gen_mingzi_cloud_tendril():
-    """1:1 ref_01 / ref_08 / ref_09 smooth gouache + sumi-ink upward-curling auspicious cloud wing!"""
-    S = 512
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / (S - 1)
-    n_tex = fbm(S, S, [64, 28, 12], [0.55, 0.30, 0.15], seed=941)
-    n_det = fbm(S, S, [28, 12], [0.65, 0.35], seed=953)
-
-    blobs = [
-        (0.14, 0.72, 0.21), (0.30, 0.70, 0.22), (0.46, 0.64, 0.20),
-        (0.60, 0.54, 0.175), (0.72, 0.42, 0.145), (0.81, 0.29, 0.115),
-        (0.84, 0.18, 0.088), (0.77, 0.12, 0.068), (0.69, 0.16, 0.052),
-        (0.38, 0.78, 0.15), (0.55, 0.69, 0.14), (0.58, 0.37, 0.095), (0.53, 0.28, 0.068),
-    ]
-    nd = _smooth_min_norm_dist(xx, yy, blobs, k=6.8)
-    _paint_gouache_cloud_from_norm_dist(nd, yy, n_tex, n_det, TEX_MINGZI / "mingzi_cloud_tendril.png")
-
-
-def gen_mingzi_cloud_wisp():
-    """Detached floating gouache + sumi-ink green cloud wisp (ref_08 / ref_09 / ref_10!)."""
-    S = 256
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / (S - 1)
-    n_tex = fbm(S, S, [42, 18, 8], [0.55, 0.30, 0.15], seed=971)
-    n_det = fbm(S, S, [20, 8], [0.65, 0.35], seed=983)
-
-    blobs = [
-        (0.34, 0.60, 0.22), (0.52, 0.52, 0.19), (0.68, 0.39, 0.145),
-        (0.75, 0.26, 0.100), (0.65, 0.20, 0.075), (0.21, 0.52, 0.14),
-    ]
-    nd = _smooth_min_norm_dist(xx, yy, blobs, k=6.8)
-    _paint_gouache_cloud_from_norm_dist(nd, yy, n_tex, n_det, TEX_MINGZI / "mingzi_cloud_wisp.png")
-
-
-# =============================================================================
-# 8. 128x128 High-Res Manga Item Icons (NO yellow circles!)
-# =============================================================================
-def gen_item_icons():
+def gen_item_icons(hero_flame, crown_flame, hero_cloud, hero_tendril):
     S = 128
     pil = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     draw = ImageDraw.Draw(pil, "RGBA")
 
-    # Black eclipse sun halo at top-center
     for rr in range(42, 33, -1):
         a = int(185 * (1.0 - (rr - 33) / 9.0))
         draw.ellipse([64 - rr, 44 - rr, 64 + rr, 44 + rr], fill=(255, 192, 54, a))
     draw.ellipse([64 - 32, 44 - 32, 64 + 32, 44 + 32], fill=(8, 9, 13, 255), outline=(255, 218, 92, 255), width=2)
-
-    # Crimson sun halo at bottom root
     draw.ellipse([64 - 18, 102 - 18, 64 + 18, 102 + 18], fill=(235, 86, 36, 235), outline=(255, 198, 78, 240), width=2)
 
-    leaf_spots = [(22, 68, 15), (18, 40, 14), (34, 20, 12), (106, 68, 15), (110, 40, 14), (94, 20, 12),
-                  (42, 86, 12), (86, 86, 12), (64, 112, 13)]
-    for lx, ly, lr in leaf_spots:
-        pts = [(lx, ly - lr - 5), (lx + lr, ly - 2), (lx + lr * 0.7, ly + lr),
-               (lx, ly + lr * 0.8), (lx - lr * 0.7, ly + lr), (lx - lr, ly - 2)]
-        draw.polygon(pts, fill=(24, 218, 162, 245), outline=(8, 14, 12, 255))
-        pts_in = [(lx, ly - lr), (lx + lr * 0.5, ly), (lx, ly + lr * 0.5), (lx - lr * 0.5, ly)]
-        draw.polygon(pts_in, fill=(184, 255, 230, 250))
+    f_small = hero_flame.resize((42, 42), Image.Resampling.LANCZOS)
+    f_crown = crown_flame.resize((48, 48), Image.Resampling.LANCZOS)
+    for ox, oy in [(2, 46), (84, 46), (10, 12), (76, 12), (40, 82)]:
+        pil.alpha_composite(f_small, (ox, oy))
+    pil.alpha_composite(f_crown, (40, 74))
 
-    # Bold prominent gnarled black-gold branches & sharp twigs
     branches = [
-        [(64, 118), (44, 94), (24, 70), (16, 40), (30, 16)],
-        [(64, 118), (84, 94), (104, 70), (112, 40), (98, 16)],
-        [(44, 94), (38, 62), (44, 42)],
-        [(84, 94), (90, 62), (84, 42)],
-        [(24, 70), (8, 56)],
-        [(104, 70), (120, 56)],
+        [(64, 118), (42, 96), (22, 74), (16, 44), (30, 18)],
+        [(64, 118), (86, 96), (106, 74), (112, 44), (98, 18)],
+        [(42, 96), (36, 62), (46, 40)],
+        [(86, 96), (92, 62), (82, 40)],
+        [(22, 74), (6, 58)],
+        [(106, 74), (122, 58)],
     ]
     for br in branches:
         for i in range(len(br) - 1):
-            draw.line([br[i], br[i + 1]], fill=(10, 12, 12, 255), width=max(3, 8 - i))
+            draw.line([br[i], br[i + 1]], fill=(10, 12, 12, 255), width=max(2, 7 - i))
 
     draw.polygon([(64, 34), (86, 56), (78, 82), (50, 82), (42, 56)],
                  fill=(228, 252, 255, 248), outline=(250, 202, 76, 255))
     draw.rectangle([56, 22, 72, 38], fill=(246, 255, 255, 255), outline=(248, 198, 68, 255), width=2)
     draw.rectangle([59, 29, 62, 31], fill=(255, 196, 36, 255))
     draw.rectangle([66, 29, 69, 31], fill=(255, 196, 36, 255))
+    save_pil(pil, TEX_ITEM / "chang_shi_ming_zi.png")
 
-    pil.save(TEX_ITEM / "chang_shi_ming_zi.png")
-    print(f"  wrote {(TEX_ITEM / 'chang_shi_ming_zi.png').relative_to(ROOT)} (128x128)")
-
-    # --- Icon B: 三真明子剑 (NO yellow circle! Pure Pagoda Hilt + Dynamic Green Clouds + Door-Nail Blade!) ---
     pil2 = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d2 = ImageDraw.Draw(pil2, "RGBA")
 
-    # Diagonal crystalline Door-Nail colossal blade shooting toward bottom-left
     blade_pts = [(66, 48), (80, 62), (26, 118), (10, 118), (10, 102)]
     d2.polygon(blade_pts, fill=(214, 248, 255, 255), outline=(12, 22, 26, 255))
     d2.line([(73, 55), (16, 112)], fill=(38, 86, 104, 245), width=4)
     d2.line([(69, 51), (14, 106)], fill=(255, 255, 255, 255), width=2)
-    d2.line([(12, 110), (28, 110)], fill=(255, 255, 255, 255), width=2)
-    d2.line([(20, 102), (20, 118)], fill=(255, 255, 255, 255), width=2)
 
-    # Billowing emerald-green ink-outlined auspicious clouds with curling side horns!
-    for cx, cy, cr in [(66, 56, 21), (46, 44, 15), (34, 34, 9), (84, 72, 15), (96, 84, 9), (56, 66, 14)]:
-        d2.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(42, 218, 152, 255), outline=(8, 14, 12, 255), width=3)
-    for cx, cy, cr in [(66, 55, 12), (48, 44, 8), (83, 71, 8)]:
-        d2.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(196, 255, 230, 252))
+    cl_mid = hero_cloud.resize((68, 68), Image.Resampling.LANCZOS)
+    cl_horn = hero_tendril.resize((54, 54), Image.Resampling.LANCZOS)
+    pil2.alpha_composite(cl_horn.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (18, 16))
+    pil2.alpha_composite(cl_horn, (58, 44))
+    pil2.alpha_composite(cl_mid, (30, 26))
 
     hilt_grip = [(98, 14), (114, 30), (88, 56), (72, 40)]
     d2.polygon(hilt_grip, fill=(18, 22, 26, 255), outline=(238, 248, 255, 255))
@@ -712,25 +683,21 @@ def gen_item_icons():
     d2.polygon(guard_pts, fill=(14, 18, 22, 255), outline=(230, 244, 252, 255))
     d2.ellipse([100, 8, 120, 28], fill=(20, 24, 28, 255), outline=(245, 250, 255, 255), width=2)
     d2.ellipse([72, 50, 80, 58], fill=(232, 184, 62, 255), outline=(12, 14, 16, 255), width=1)
-
-    pil2.save(TEX_ITEM / "san_zhen_ming_zi_jian.png")
-    print(f"  wrote {(TEX_ITEM / 'san_zhen_ming_zi_jian.png').relative_to(ROOT)} (128x128)")
+    save_pil(pil2, TEX_ITEM / "san_zhen_ming_zi_jian.png")
 
 
 if __name__ == "__main__":
-    print("Generating v2.3 Faithful Manga Visual Suite for 常世明子 & 三真明子剑...")
+    print("Generating v2.4 Masterpiece Painterly Manga Texture Suite for 常世明子 & 三真明子剑...")
     gen_mingzi_ink_bark()
-    gen_mingzi_cyan_flame_leaf()
+    gen_mingzi_pagoda_hilt()
+    hero_cloud, hero_tendril = gen_mingzi_cloud_suite()
+    hero_flame, crown_flame = gen_mingzi_cyan_flame_suite()
     gen_mingzi_black_eclipse()
     gen_mingzi_crimson_sun()
     gen_mingzi_astral_skin()
     gen_mingzi_robe_ribbon()
     gen_sanzhen_seal_array()
     gen_mingzi_air_ripple()
-    gen_mingzi_pagoda_hilt()
     gen_mingzi_colossal_blade()
-    gen_mingzi_cyan_cloud()
-    gen_mingzi_cloud_tendril()
-    gen_mingzi_cloud_wisp()
-    gen_item_icons()
-    print("ALL 15 MINGZI v2.3 TEXTURES GENERATED.")
+    gen_item_icons(hero_flame, crown_flame, hero_cloud, hero_tendril)
+    print("ALL 20 MINGZI v2.4 MASTERPIECE TEXTURES GENERATED.")

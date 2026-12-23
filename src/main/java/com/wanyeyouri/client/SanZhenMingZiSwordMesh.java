@@ -1,8 +1,8 @@
 package com.wanyeyouri.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import com.wanyeyouri.WanYeYouRi;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -10,21 +10,29 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 /**
- * 「三真明子剑（常世明子剑）」v2.3 原漫级双体跨时空 3D 实模与动态翻涌墨边青绿流云构建器：
+ * 「三真明子剑（常世明子剑）」v2.4 水墨重彩精修 3D 实模与多层景深手绘青绿流云构建器：
  * <ul>
- *   <li>彻底剔除一切非原漫的黄色圆圈法阵；</li>
- *   <li>当世悬宝塔剑柄底部与九天 92 格门钉巨刃顶端均采用多层 3D 涌动卷云团 + 逐顶点波浪翻卷祥云翼 + 循环飘升游离墨边绿云朵！</li>
+ *   <li>竖向枯笔飞白浓墨石塔剑柄（{@code mingzi_pagoda_hilt.png}，1:1 还原原漫第 131 回楼阁剑柄石雕笔触）；</li>
+ *   <li>单通道视空间精确景深排序（Back-to-Front Eye-Z Painter's Sort）手绘四形态青绿重彩祥云图集（{@code mingzi_cyan_cloud_atlas.png}）：
+ *       彻底摒弃多边形球与柱状触手角，以饱满瓷白顶光团云、多峰翻浪青云、外扬如意水汽云翼与漩涡卷云层层包裹剑口，
+ *       360° 任意仰视/平视/第一人称皆如原漫手绘重彩画卷般立体翻涌，零黑雾脏边、零交叉纸片黑线；</li>
+ *   <li>连续焊接 Catmull-Rom 曲铁盘龙古梅虬枝网格（带树节鼓包与逐顶点焦墨×洒金×青火圆柱体立体光照）。</li>
  * </ul>
  */
 public final class SanZhenMingZiSwordMesh {
     public static final ResourceLocation TEX_PAGODA_HILT = mingziTex("mingzi_pagoda_hilt.png");
-    public static final ResourceLocation TEX_CYAN_CLOUD = mingziTex("mingzi_cyan_cloud.png");
-    public static final ResourceLocation TEX_CLOUD_TENDRIL = mingziTex("mingzi_cloud_tendril.png");
+    public static final ResourceLocation TEX_CYAN_CLOUD_ATLAS = mingziTex("mingzi_cyan_cloud_atlas.png");
     public static final ResourceLocation TEX_CLOUD_WISP = mingziTex("mingzi_cloud_wisp.png");
+    public static final ResourceLocation TEX_CLOUD_RIBBON = mingziTex("mingzi_cloud_ribbon.png");
     public static final ResourceLocation TEX_AIR_RIPPLE = mingziTex("mingzi_air_ripple.png");
     public static final ResourceLocation TEX_SEAL_ARRAY = mingziTex("sanzhen_seal_array.png");
     public static final ResourceLocation TEX_COLOSSAL_BLADE = mingziTex("mingzi_colossal_blade.png");
@@ -42,8 +50,40 @@ public final class SanZhenMingZiSwordMesh {
         return ResourceLocation.fromNamespaceAndPath(WanYeYouRi.MOD_ID, "textures/item/blade/" + name);
     }
 
+    private static final class CloudLayerSprite {
+        final float cx, cy, cz;
+        final float eyeX, eyeZ;
+        final float halfW, halfH;
+        final int variant; // 0=cluster, 1=tendril_wing, 2=wave, 3=scroll
+        final int forceFlip; // -1=auto by eyeX, 0=no flip, 1=flip
+        final float rollRad;
+        final float waveAmp;
+        final float phase;
+        final int alpha;
+        final float shade; // 0.72 (deep pine back layer) .. 1.0 (bright sunlit foreground crest)
+
+        CloudLayerSprite(float cx, float cy, float cz, float eyeX, float eyeZ,
+                         float halfW, float halfH, int variant, int forceFlip,
+                         float rollRad, float waveAmp, float phase, int alpha, float shade) {
+            this.cx = cx;
+            this.cy = cy;
+            this.cz = cz;
+            this.eyeX = eyeX;
+            this.eyeZ = eyeZ;
+            this.halfW = halfW;
+            this.halfH = halfH;
+            this.variant = variant;
+            this.forceFlip = forceFlip;
+            this.rollRad = rollRad;
+            this.waveAmp = waveAmp;
+            this.phase = phase;
+            this.alpha = alpha;
+            this.shade = shade;
+        }
+    }
+
     /**
-     * 渲染手持 / 背后悬浮的「三真明子剑 · 宝塔剑柄 + 动态翻涌青绿流云切面」（无任何黄色圆圈法阵！）。
+     * 渲染手持 / 背后悬浮 / 高空悬停的「三真明子剑 · 竖向枯笔飞白石塔剑柄 + 多层景深动态手绘青绿祥云海」。
      */
     public static void renderPagodaHilt(PoseStack pose, MultiBufferSource buffer,
                                         float time, float charge, boolean showAirVortex, float stubGlowLen) {
@@ -51,166 +91,179 @@ public final class SanZhenMingZiSwordMesh {
         try {
             pose.scale(1.0F / 16.0F, 1.0F / 16.0F, 1.0F / 16.0F);
             Matrix4f m = pose.last().pose();
+            float speed = 1.0F + 0.80F * charge;
+            float t = time * speed;
+            float cScale = 1.0F + 0.34F * charge;
 
-            // Pass 1: 巍峨黑墨飞白宝塔剑柄（圆顶宝刹 + 飞檐挑台 + 透空圆窗四立柱 + 十字城阙护手）
+            // Pass 1: 竖向枯笔飞白浓墨石塔剑柄实体（圆顶宝刹 + 飞檐挑台 + 透空圆窗四立柱 + 城阙护手）
             VertexConsumer hiltVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_PAGODA_HILT));
             emitArchitecturalPagodaHilt(hiltVc, m, false);
 
-            // Pass 2: 国漫粗黑墨外翻轮廓壳（Inverted Hull）
+            // Pass 2: 国漫浓墨外翻轮廓壳（Inverted Hull）
             VertexConsumer outVc = buffer.getBuffer(BladeRenderTypes.outlineUnlit(TEX_OUTLINE));
             emitArchitecturalPagodaHilt(outVc, m, true);
 
-            // Pass 3: 仅在十字护手正反石面上镶嵌小巧古朴的三真三勾玉徽纹（参考图 8 / 图 10，绝不画黄色大法阵圆圈！）
+            // Pass 3: 护手石座正反面暗金三真三勾玉浮雕徽记（参考图 10）
             VertexConsumer crestVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_crest", TEX_SEAL_ARRAY));
             int crestCol = FastColor.ARGB32.color(235, 245, 215, 135);
-            emitZQuad(crestVc, m, 0.0F, -5.75F,  1.82F, 1.55F, 1.55F, crestCol);
-            emitZQuad(crestVc, m, 0.0F, -5.75F, -1.82F, 1.55F, 1.55F, crestCol);
+            emitZQuad(crestVc, m, 0.0F, -5.75F,  1.83F, 1.48F, 1.48F, crestCol);
+            emitZQuad(crestVc, m, 0.0F, -5.75F, -1.83F, 1.48F, 1.48F, crestCol);
 
-            // Pass 4: 参考图 8 悬柄背后的水墨气旋涟漪（无黄色法阵，纯黑白青气浪涡流！）
+            // Pass 4: 悬空剑柄背后的水墨破风气旋涟漪（参考图 8）
             if (showAirVortex || charge > 0.02F) {
                 VertexConsumer airVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_air_ripple", TEX_AIR_RIPPLE));
-                float airR = (showAirVortex ? 13.5F : 8.5F) + 6.5F * charge;
-                int airAlpha = showAirVortex ? 205 : (int) (190 * Mth.clamp(charge * 1.5F, 0.25F, 1.0F));
-                emitRotatedZDisc(airVc, m, 2.2F, 0.8F, -2.1F, airR, -time * 0.055F,
-                        FastColor.ARGB32.color(airAlpha, 235, 250, 252));
-                emitRotatedZDisc(airVc, m, 2.2F, 0.8F, -2.3F, airR * 0.74F, time * 0.085F + 1.1F,
-                        FastColor.ARGB32.color((int) (airAlpha * 0.8F), 210, 248, 240));
+                float airR = (showAirVortex ? 13.0F : 8.2F) + 6.0F * charge;
+                int airAlpha = showAirVortex ? 195 : (int) (180 * Mth.clamp(charge * 1.5F, 0.25F, 1.0F));
+                emitRotatedZDisc(airVc, m, 2.0F, 0.9F, -2.2F, airR, -time * 0.055F,
+                        FastColor.ARGB32.color(airAlpha, 238, 252, 252));
+                emitRotatedZDisc(airVc, m, 2.0F, 0.9F, -2.4F, airR * 0.72F, time * 0.082F + 1.1F,
+                        FastColor.ARGB32.color((int) (airAlpha * 0.78F), 214, 248, 242));
             }
 
-            // Pass 5: 青云切面下方探出的半截冰白青金剑根（常态微露吞口，威慑态/蓄力态探出半截寒芒）
+            // Pass 5: 青云断口下方探出的半截冰白青钢剑根寒芒
             if (stubGlowLen > 0.2F) {
                 VertexConsumer bladeVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_stub_blade", TEX_COLOSSAL_BLADE));
-                float len = stubGlowLen * (1.0F + 0.45F * charge);
-                float hw = 3.2F + 0.6F * charge;
-                int stubCol = FastColor.ARGB32.color(242, 236, 255, 255);
-                emitVerticalCrossBlade(bladeVc, m, -8.2F, -8.2F - len, hw, stubCol, 0.0F, 0.58F);
+                float len = stubGlowLen * (1.0F + 0.42F * charge);
+                float hw = 3.1F + 0.55F * charge;
+                int stubCol = FastColor.ARGB32.color(244, 240, 255, 255);
+                emitVerticalCrossBlade(bladeVc, m, -8.2F, -8.2F - len, hw, stubCol, 0.0F, 0.56F);
             }
 
-            // Pass 6: 剧烈翻涌、波浪卷曲、持续飘散游离云朵的动态墨边青绿流云切面（1:1 参考图 8 / 图 9 / 图 10！）
-            emitDynamicHiltClouds(pose, buffer, time, charge);
+            // Pass 6: 视空间精确景深排序（Back-to-Front）的多层手绘水墨青绿祥云海（18 层立体沸腾团云 + 左右翻卷如意水汽云翼 + 翻浪青云！）
+            emitDepthSortedHiltClouds(m, buffer, t, cScale);
 
-            // Pass 7: 清冽克制的翡翠青灵辉光（绝无黄光污染）
+            // Pass 7: 7 朵围绕楼阁圆窗持续飘升消散的手绘螺旋小青云（TEX_CLOUD_WISP）
+            emitViewAlignedHiltWisps(m, buffer, t, cScale);
+
+            // Pass 8: 清冽克制的翡翠灵辉光
             VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("mingzi_hilt_glow", TEX_SOFT_GLOW));
-            int cyanGlow = FastColor.ARGB32.color((int) (95 + 85 * charge), 72, 245, 186);
-            emitCrossedGlow(glowVc, pose.last().pose(), 0.0F, -9.0F, 0.0F,
-                    7.2F + 3.5F * charge, 3.8F + 1.8F * charge, cyanGlow);
+            int cyanGlow = FastColor.ARGB32.color((int) (68 + 65 * charge), 76, 242, 184);
+            emitCrossedGlow(glowVc, m, 0.0F, -8.8F, 0.0F,
+                    6.8F + 3.0F * charge, 3.2F + 1.5F * charge, cyanGlow);
             if (stubGlowLen > 4.0F) {
-                int whiteCyan = FastColor.ARGB32.color(145, 200, 255, 245);
-                emitCrossedGlow(glowVc, pose.last().pose(), 0.0F, -11.8F, 0.0F,
-                        5.4F, stubGlowLen * 0.58F, whiteCyan);
+                int whiteCyan = FastColor.ARGB32.color(125, 205, 255, 246);
+                emitCrossedGlow(glowVc, m, 0.0F, -11.6F, 0.0F,
+                        4.8F, stubGlowLen * 0.54F, whiteCyan);
             }
         } finally {
             pose.popPose();
         }
     }
 
-    /** 1:1 复刻参考图 8 & 图 9 的黑墨飞白宝塔巨型剑柄拓扑（总高约 23 单位）。 */
-    private static void emitArchitecturalPagodaHilt(VertexConsumer vc, Matrix4f m, boolean outline) {
-        float p = outline ? 0.28F : 0.0F;
-        int col = outline ? FastColor.ARGB32.color(255, 8, 11, 13) : FastColor.ARGB32.color(255, 255, 255, 255);
-        int darkCol = outline ? col : FastColor.ARGB32.color(255, 195, 210, 220);
+    /**
+     * 护手底部 18 层三维分布、按相机视空间深度严格由远及近绘制的手绘青绿重彩云簇（1:1 还原 ref_08 / ref_09 / ref_10！）。
+     */
+    private static void emitDepthSortedHiltClouds(Matrix4f m, MultiBufferSource buffer, float t, float scale) {
+        Matrix4f viewMat = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(m);
+        Vector3f axisRight = new Vector3f();
+        Vector3f axisUp = new Vector3f();
+        Vector3f axisFwd = new Vector3f();
+        computeLocalBillboardBasis(viewMat, 0.25F, axisRight, axisUp, axisFwd);
 
-        // 1) 顶部宝珠穹顶剑首
-        emitOctPrism(vc, m, 0.0F, 9.4F - p * 0.3F, 0.0F, 0.0F, 12.2F, 0.0F,
-                2.55F + p, 2.55F + p, 2.35F + p, 2.35F + p, col, outline);
-        emitOctPrism(vc, m, 0.0F, 12.2F, 0.0F, 0.0F, 13.9F + p, 0.0F,
-                2.35F + p, 2.35F + p, 0.95F + p, 0.95F + p, col, outline);
+        List<CloudLayerSprite> layers = new ArrayList<>(20);
 
-        // 2) 宽挑檐宝塔台座
-        emitTaperedBox(vc, m, 7.4F - p, 3.35F + p, 2.25F + p, 9.4F + p, 3.85F + p, 2.55F + p, col, outline);
+        float[][] coreOffsets = {
+                { 0.0F, -8.55F, -2.15F, 6.2F, 4.1F, 0.84F},
+                {-1.8F, -8.75F,  0.25F, 5.6F, 3.8F, 0.94F},
+                { 1.8F, -8.70F,  0.35F, 5.6F, 3.8F, 0.95F},
+                { 0.0F, -8.85F,  2.10F, 5.9F, 3.9F, 1.00F},
+        };
+        for (int i = 0; i < coreOffsets.length; i++) {
+            float[] c = coreOffsets[i];
+            float pulse = 0.94F + 0.09F * Mth.sin(t * 0.15F + i * 1.3F);
+            float cx = c[0] * scale + 0.35F * Mth.sin(t * 0.11F + i);
+            float cy = c[1] + 0.32F * Mth.cos(t * 0.14F + i * 0.9F);
+            float cz = c[2] * scale;
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    c[3] * pulse * scale, c[4] * pulse * scale,
+                    0, i % 2, 0.05F * Mth.sin(t * 0.10F + i), 0.34F * scale, i * 1.2F, 250, c[5]));
+        }
 
-        // 3) 上段握柱与雕花节箍
-        emitBox(vc, m, -2.15F - p, 2.2F - p, -1.55F - p, 2.15F + p, 7.4F + p, 1.55F + p, col, outline);
-        emitBox(vc, m, -2.55F - p, 4.5F - p, -1.78F - p, 2.55F + p, 5.25F + p, 1.78F + p, darkCol, outline);
+        for (int i = 0; i < 8; i++) {
+            float life = fract(t * 0.022F + i / 8.0F);
+            float env = Mth.sin(life * Mth.PI);
+            float ang = i * (Mth.TWO_PI / 8.0F) + t * 0.024F;
+            float rad = Mth.lerp(life, 1.8F, 6.2F) * scale;
+            float cx = Mth.cos(ang) * rad;
+            float cz = Mth.sin(ang) * rad * 0.75F;
+            float cy = -9.15F + 1.55F * life + 0.35F * Mth.sin(t * 0.17F + i);
+            float hw = (3.4F + 2.2F * env) * scale;
+            float hh = hw * 0.72F;
+            int variant = (i % 3 == 0) ? 2 : ((i % 3 == 1) ? 0 : 3);
+            int alpha = Mth.clamp((int) (248 * Math.pow(env, 0.65)), 0, 250);
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    hw, hh, variant, -1, 0.09F * Mth.sin(t * 0.13F + i),
+                    0.42F * scale, i * 0.95F, alpha, 0.88F + 0.12F * env));
+        }
 
-        // 4) 中下段透空圆窗宝塔阁 + 悬浮墨珠（参考图 9 标志性结构！）
-        emitBox(vc, m, -2.45F - p, -3.4F - p, -1.65F - p, -1.05F + p * 0.35F, 2.2F + p, 1.65F + p, col, outline);
-        emitBox(vc, m,  1.05F - p * 0.35F, -3.4F - p, -1.65F - p,  2.45F + p, 2.2F + p, 1.65F + p, col, outline);
-        emitOctPrism(vc, m, 0.0F, -2.1F - p, 0.0F, 0.0F, -0.5F + p, 0.0F,
-                0.78F + p * 0.7F, 0.78F + p * 0.7F, 0.72F + p * 0.7F, 0.72F + p * 0.7F, darkCol, outline);
+        for (int w = 0; w < 4; w++) {
+            float side = (w < 2) ? (w == 0 ? -1.0F : 1.0F) : (w == 2 ? -0.78F : 0.78F);
+            float zOff = (w < 2) ? 0.65F : -1.55F;
+            float cx = (side * 6.4F + 0.45F * Mth.sin(t * 0.12F + w)) * scale;
+            float cy = -7.35F + (w < 2 ? 0.45F : 0.15F) + 0.42F * Mth.sin(t * 0.15F + w * 1.4F);
+            float cz = zOff * scale;
+            float hw = (w < 2 ? 5.6F : 4.6F) * scale;
+            float hh = (w < 2 ? 4.4F : 3.7F) * scale;
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            int flip = (side < 0.0F) ? 1 : 0;
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    hw, hh, 1, flip, side * 0.08F * Mth.sin(t * 0.11F + w),
+                    0.58F * scale, w * 1.57F, 250, w < 2 ? 1.0F : 0.88F));
+        }
 
-        // 5) 宝塔基座叠涩阶
-        emitTaperedBox(vc, m, -4.3F - p, 3.30F + p, 1.95F + p, -3.4F + p, 2.75F + p, 1.75F + p, darkCol, outline);
+        layers.sort(Comparator.comparingDouble(s -> s.eyeZ));
 
-        // 6) 城阙十字重剑格与城垛双耳
-        emitBox(vc, m, -6.85F - p, -7.25F - p, -1.76F - p, 6.85F + p, -4.30F + p, 1.76F + p, col, outline);
-        emitBox(vc, m, -6.95F - p, -4.30F - p, -1.62F - p, -4.85F + p, -2.85F + p, 1.62F + p, darkCol, outline);
-        emitBox(vc, m,  4.85F - p, -4.30F - p, -1.62F - p,  6.95F + p, -2.85F + p, 1.62F + p, darkCol, outline);
-        emitTaperedBox(vc, m, -9.0F - p, 2.85F + p, 1.32F + p, -7.25F + p, 3.55F + p, 1.58F + p, col, outline);
+        VertexConsumer atlasVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_hilt_cloud_atlas", TEX_CYAN_CLOUD_ATLAS));
+        for (CloudLayerSprite sp : layers) {
+            emitCurvedAtlasCloudSprite(atlasVc, m, sp, axisRight, axisUp, axisFwd, t);
+        }
     }
 
-    /**
-     * 护手底部动态翻涌的三层墨边青绿流云系统：
-     * 1) 8 团由剑口向外沸腾涌出、呼吸缩放的 3D 墨边绿云团；
-     * 2) 4 翼逐顶点正弦波浪翻卷的向上弯钩祥云翼（参考图 8 / 图 9 两侧翻卷云浪！）；
-     * 3) 8 朵从主云海剥离、盘旋上升消散的游离小墨边绿云朵！
-     */
-    private static void emitDynamicHiltClouds(PoseStack pose, MultiBufferSource buffer, float time, float charge) {
-        float speed = 1.0F + 0.85F * charge;
-        float t = time * speed;
-        float scale = 1.0F + 0.38F * charge;
+    private static void emitViewAlignedHiltWisps(Matrix4f m, MultiBufferSource buffer, float t, float scale) {
+        Matrix4f viewMat = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(m);
+        Vector3f axisRight = new Vector3f();
+        Vector3f axisUp = new Vector3f();
+        Vector3f axisFwd = new Vector3f();
+        computeLocalBillboardBasis(viewMat, 0.20F, axisRight, axisUp, axisFwd);
 
-        // A) 核心沸腾涌动云海（多层起伏 + 8 团径向翻滚沸腾云包）
-        VertexConsumer cloudVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_hilt_cloud", TEX_CYAN_CLOUD));
-        emitUndulatingCloudCanopy(cloudVc, pose.last().pose(), -8.55F, 8.2F * scale, 0.85F * scale, t * 0.18F, 248);
-        emitUndulatingCloudCanopy(cloudVc, pose.last().pose(), -9.45F, 6.4F * scale, 0.70F * scale, -t * 0.24F + 1.4F, 232);
-
-        for (int i = 0; i < 8; i++) {
-            float life = fract(t * 0.026F + i * 0.125F);
-            float env = Mth.sin(life * Mth.PI);
-            float ang = i * (Mth.TWO_PI / 8.0F) + t * 0.032F;
-            float rad = Mth.lerp(life, 1.2F, 6.6F) * scale;
-            float py = -9.1F + 1.65F * life + 0.45F * Mth.sin(t * 0.19F + i * 1.3F);
-            float puffR = (2.8F + 2.4F * env) * scale;
-            int col = FastColor.ARGB32.color(Mth.clamp((int) (245 * env), 0, 250), 255, 255, 255);
-
-            pose.pushPose();
-            pose.translate(Mth.cos(ang) * rad, py, Mth.sin(ang) * rad * 0.68F);
-            pose.mulPose(Axis.YP.rotationDegrees(-ang * Mth.RAD_TO_DEG + 90.0F));
-            pose.mulPose(Axis.ZP.rotationDegrees(18.0F * Mth.sin(t * 0.15F + i)));
-            emitZQuad(cloudVc, pose.last().pose(), 0.0F, 0.0F, 0.0F, puffR, puffR * 0.74F, col);
-            pose.popPose();
-        }
-
-        // B) 4 翼逐顶点动态波浪翻卷的墨边青绿祥云卷翼（左右主云角高高上扬翻卷，1:1 参考图 8 & 图 9！）
-        VertexConsumer wingVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_hilt_tendril", TEX_CLOUD_TENDRIL));
-        float[] wingYaws = {0.0F, 180.0F, 52.0F, -128.0F};
-        float[] wingLengths = {11.2F, 11.2F, 8.2F, 8.2F};
-        for (int w = 0; w < 4; w++) {
-            boolean mirror = (w == 1 || w == 3);
-            pose.pushPose();
-            pose.translate(0.0F, -9.1F, 0.0F);
-            pose.mulPose(Axis.YP.rotationDegrees(wingYaws[w] + 6.0F * Mth.sin(t * 0.10F + w)));
-            emitWaveAnimatedCloudWing(wingVc, pose.last().pose(),
-                    1.6F * scale, wingLengths[w] * scale, 6.8F * scale,
-                    t, w * 1.57F, 0.95F * scale, mirror, 250);
-            pose.popPose();
-        }
-
-        // C) 8 朵向上飘散游离的墨边小绿云朵（参考图 9 / 图 10 剑柄四周飘飞的墨线小青云！）
         VertexConsumer wispVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_hilt_wisp", TEX_CLOUD_WISP));
-        for (int i = 0; i < 8; i++) {
-            float life = fract(t * 0.022F + i * 0.125F);
-            float fade = life < 0.2F ? (life / 0.2F) : (1.0F - (life - 0.2F) / 0.8F);
-            float ang = i * (Mth.TWO_PI / 8.0F) + life * 1.4F + t * 0.02F;
-            float rad = (3.4F + 6.8F * life) * scale;
-            float wy = -8.6F + 12.5F * life;
-            float wr = (1.15F + 1.10F * Mth.sin(life * Mth.PI)) * scale;
-            int wCol = FastColor.ARGB32.color(Mth.clamp((int) (242 * fade), 0, 248), 255, 255, 255);
+        for (int i = 0; i < 7; i++) {
+            float life = fract(t * 0.019F + i / 7.0F);
+            float fade = life < 0.18F ? (life / 0.18F) : (1.0F - (life - 0.18F) / 0.82F);
+            float ang = i * (Mth.TWO_PI / 7.0F) + life * 1.15F + t * 0.018F;
+            float rad = (5.2F + 5.6F * life) * scale;
+            float cx = Mth.cos(ang) * rad;
+            float cy = -8.0F + 13.5F * life;
+            float cz = Mth.sin(ang) * rad * 0.72F;
+            float wr = (1.50F + 0.90F * Mth.sin(life * Mth.PI)) * scale;
+            int alpha = Mth.clamp((int) (244 * fade), 0, 248);
+            emitSingleViewAlignedSprite(wispVc, m, cx, cy, cz, wr * 1.25F, wr,
+                    axisRight, axisUp, axisFwd, t, i * 0.9F, 0.22F * scale, (i % 2 == 1), alpha);
+        }
 
-            pose.pushPose();
-            pose.translate(Mth.cos(ang) * rad, wy, Mth.sin(ang) * rad * 0.65F);
-            pose.mulPose(Axis.YP.rotationDegrees(-ang * Mth.RAD_TO_DEG));
-            pose.mulPose(Axis.ZP.rotationDegrees(life * 42.0F * (i % 2 == 0 ? 1 : -1)));
-            emitZQuad(wispVc, pose.last().pose(), 0.0F, 0.0F, 0.0F, wr * 1.25F, wr, wCol);
-            pose.popPose();
+        VertexConsumer ribVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_hilt_ribbon", TEX_CLOUD_RIBBON));
+        for (int i = 0; i < 3; i++) {
+            float life = fract(t * 0.014F + i / 3.0F + 0.19F);
+            float env = Mth.sin(life * Mth.PI);
+            float ang = i * (Mth.TWO_PI / 3.0F) - t * 0.022F;
+            float rad = (6.0F + 3.8F * life) * scale;
+            float cx = Mth.cos(ang) * rad;
+            float cy = -6.5F + 11.5F * life;
+            float cz = Mth.sin(ang) * rad * 0.74F;
+            float rr = (2.05F + 0.85F * env) * scale;
+            int alpha = Mth.clamp((int) (235 * env), 0, 244);
+            emitSingleViewAlignedSprite(ribVc, m, cx, cy, cz, rr, rr,
+                    axisRight, axisUp, axisFwd, t, i * 1.4F, 0.28F * scale, (i % 2 == 0), alpha);
         }
     }
 
     // =========================================================================
-    // 跨三千年天降 92 格通天「万业尸仙的门钉」巨刃 + 68 格动态翻涌青绿云海！（零黄色法阵！）
+    // 跨三千年天降 92 格通天「万业尸仙的门钉」巨刃 + 64 格宽幅多层景深手绘青绿祥云冠！（1:1 还原 ref_01！）
     // =========================================================================
     public static void renderColossalDoorNailBlade(PoseStack pose, MultiBufferSource buffer,
+                                                   Vec3 impactWorldPos,
                                                    float age, float maxAge, float worldTime) {
         float dropProgress = Mth.clamp(age / 5.5F, 0.0F, 1.0F);
         float easeDrop = 1.0F - (1.0F - dropProgress) * (1.0F - dropProgress) * (1.0F - dropProgress);
@@ -225,192 +278,506 @@ public final class SanZhenMingZiSwordMesh {
         try {
             Matrix4f m = pose.last().pose();
             int aSolid = Mth.clamp((int) (255 * fadeOut), 12, 255);
+            boolean opaquePhase = fadeOut > 0.86F;
 
-            // Pass 1: 92 格立体四斜面冰白×青钢巨型实体门钉剑体
             VertexConsumer solidBlade = buffer.getBuffer(
-                    fadeOut > 0.92F ? BladeRenderTypes.solidUnlit(TEX_COLOSSAL_BLADE)
+                    opaquePhase ? BladeRenderTypes.solidUnlit(TEX_COLOSSAL_BLADE)
                             : BladeRenderTypes.translucentLayer("mingzi_doornail_body", TEX_COLOSSAL_BLADE));
             emitMonumental3DDoorNailCore(solidBlade, m, tipY, bladeHeight, 7.6F, 3.10F, aSolid, false);
 
-            // Pass 2: 92 格巨剑粗犷国漫黑墨外翻轮廓壳
-            if (fadeOut > 0.85F) {
+            if (opaquePhase) {
                 VertexConsumer outVc = buffer.getBuffer(BladeRenderTypes.outlineUnlit(TEX_OUTLINE));
                 emitMonumental3DDoorNailCore(outVc, m, tipY, bladeHeight, 7.6F, 3.10F, 255, true);
             }
 
-            // Pass 3: 剑尖十字星芒折射宽幅画片
             VertexConsumer artBlade = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_doornail_art", TEX_COLOSSAL_BLADE));
             int artCol = FastColor.ARGB32.color(Mth.clamp((int) (238 * fadeOut), 0, 245), 245, 255, 255);
             emitVerticalCrossBlade(artBlade, m, cloudY, tipY, 8.4F, artCol, 0.0F, 1.0F);
 
-            // Pass 4: 九天之上直径 68 格的 3D 波浪翻滚墨边青绿云海漩涡（1:1 参考图 1，彻底无黄色圆圈法阵！）
-            VertexConsumer cloudVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_sky_cloud", TEX_CYAN_CLOUD));
-            int skyAlpha = Mth.clamp((int) (250 * fadeOut), 0, 252);
-            emitUndulatingCloudCanopy(cloudVc, m, cloudY + 1.8F, 34.0F, 3.4F, worldTime * 0.16F, skyAlpha);
-            emitUndulatingCloudCanopy(cloudVc, m, cloudY - 1.6F, 26.5F, 2.8F, -worldTime * 0.22F + 1.3F, (int) (skyAlpha * 0.92F));
-            emitUndulatingCloudCanopy(cloudVc, m, cloudY - 4.4F, 18.5F, 2.2F, worldTime * 0.28F + 2.5F, skyAlpha);
+            Matrix4f viewMat = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(m);
+            Vector3f axisRight = new Vector3f();
+            Vector3f axisUp = new Vector3f();
+            Vector3f axisFwd = new Vector3f();
+            computeLocalBillboardBasis(viewMat, 0.42F, axisRight, axisUp, axisFwd);
 
-            // 12 团围绕巨刃出云口剧烈沸腾翻滚的 3D 立体青绿云团（从地面平视/仰视饱满立体！）
-            for (int i = 0; i < 12; i++) {
-                float life = fract(worldTime * 0.018F + i / 12.0F);
+            emitDepthSortedSkyAndGroundClouds(m, viewMat, buffer, cloudY, dropProgress, age, worldTime, fadeOut,
+                    axisRight, axisUp, axisFwd);
+
+            VertexConsumer ribVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_sky_ribbon", TEX_CLOUD_RIBBON));
+            for (int i = 0; i < 10; i++) {
+                float life = fract(worldTime * 0.014F + i / 10.0F);
                 float env = Mth.sin(life * Mth.PI);
-                float ang = i * (Mth.TWO_PI / 12.0F) + worldTime * 0.014F;
-                float rad = Mth.lerp(life, 5.5F, 26.0F);
-                float py = cloudY - 3.5F + 4.8F * Mth.sin(life * Mth.PI + i);
-                float pr = 8.5F + 6.5F * env;
-                int pCol = FastColor.ARGB32.color(Mth.clamp((int) (242 * env * fadeOut), 0, 248), 255, 255, 255);
-
-                pose.pushPose();
-                pose.translate(Mth.cos(ang) * rad, py, Mth.sin(ang) * rad);
-                pose.mulPose(Axis.YP.rotationDegrees(-ang * Mth.RAD_TO_DEG + 90.0F));
-                pose.mulPose(Axis.ZP.rotationDegrees(15.0F * Mth.sin(worldTime * 0.12F + i)));
-                emitZQuad(cloudVc, pose.last().pose(), 0.0F, 0.0F, 0.0F, pr, pr * 0.68F, pCol);
-                pose.popPose();
+                float ang = i * 2.39996F - worldTime * 0.015F;
+                float rad = 11.2F + 9.5F * ((i % 4) / 3.0F) + 2.2F * Mth.sin(worldTime * 0.09F + i);
+                float wy = Mth.lerp(life, cloudY - 4.0F, Math.max(4.0F, tipY + 8.0F));
+                float sz = 3.5F + 2.1F * env;
+                int rAlpha = Mth.clamp((int) (236 * env * fadeOut), 0, 245);
+                emitSingleViewAlignedSprite(ribVc, m,
+                        Mth.cos(ang) * rad, wy, Mth.sin(ang) * rad, sz, sz,
+                        axisRight, axisUp, axisFwd, worldTime, i * 0.9F, 0.42F, (i % 2 == 1), rAlpha);
             }
 
-            if (dropProgress >= 0.85F) {
-                float groundShock = Mth.clamp((age - 4.5F) / 16.0F, 0.0F, 1.0F);
-                float ringR = Mth.lerp(groundShock, 6.5F, 19.5F);
-                int gAlpha = Mth.clamp((int) (225 * (1.0F - 0.30F * groundShock) * fadeOut), 0, 235);
-                emitUndulatingCloudCanopy(cloudVc, m, 0.45F, ringR, 1.35F, -worldTime * 0.25F, gAlpha);
-            }
-
-            // Pass 5: 6 翼高空巨型波浪翻卷墨边青绿祥云角 + 地面翻卷青云浪（同一 wingVc 连续写入！）
-            VertexConsumer wingVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_sky_tendril", TEX_CLOUD_TENDRIL));
-            for (int w = 0; w < 6; w++) {
-                pose.pushPose();
-                pose.translate(0.0F, cloudY - 2.5F, 0.0F);
-                pose.mulPose(Axis.YP.rotationDegrees(w * 60.0F + worldTime * 0.28F));
-                emitWaveAnimatedCloudWing(wingVc, pose.last().pose(),
-                        8.0F, 28.0F, 16.5F, worldTime, w * 1.05F, 2.8F, (w % 2 == 1), skyAlpha);
-                pose.popPose();
-            }
-            if (dropProgress >= 0.85F) {
-                float groundShock = Mth.clamp((age - 4.5F) / 16.0F, 0.0F, 1.0F);
-                float ringR = Mth.lerp(groundShock, 6.5F, 19.5F);
-                int gAlpha = Mth.clamp((int) (225 * (1.0F - 0.30F * groundShock) * fadeOut), 0, 235);
-                for (int w = 0; w < 6; w++) {
-                    pose.pushPose();
-                    pose.translate(0.0F, 0.25F, 0.0F);
-                    pose.mulPose(Axis.YP.rotationDegrees(w * 60.0F - worldTime * 0.45F));
-                    emitWaveAnimatedCloudWing(wingVc, pose.last().pose(),
-                            ringR * 0.45F, ringR * 0.65F, 4.2F, worldTime * 1.3F, w * 1.1F, 0.75F, (w % 2 == 0), gAlpha);
-                    pose.popPose();
-                }
-            }
-
-            // Pass 6: 沿 92 格巨剑两侧飘散倾泻的 24 朵游离青绿墨云与飞散青墨灵尘（1:1 参考图 1 剑身两侧漫天青绿飞散微粒！）
             VertexConsumer wispVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_sky_wisp", TEX_CLOUD_WISP));
             for (int i = 0; i < 24; i++) {
-                float life = fract(worldTime * 0.020F + i / 24.0F);
+                float life = fract(worldTime * 0.019F + i / 24.0F);
                 float env = Mth.sin(life * Mth.PI);
-                float ang = i * 2.39996F + worldTime * 0.022F;
-                float rad = 9.2F + 14.5F * ((i % 5) / 4.0F) + 3.0F * Mth.sin(worldTime * 0.11F + i);
-                float wy = Mth.lerp(life, cloudY - 2.0F, Math.max(1.5F, tipY + 4.0F));
-                float wr = 1.6F + 2.2F * ((i % 3) * 0.5F) * env;
-                int wCol = FastColor.ARGB32.color(Mth.clamp((int) (235 * env * fadeOut), 0, 245), 255, 255, 255);
-
-                pose.pushPose();
-                pose.translate(Mth.cos(ang) * rad, wy, Mth.sin(ang) * rad);
-                pose.mulPose(Axis.YP.rotationDegrees(-ang * Mth.RAD_TO_DEG + worldTime * 1.2F));
-                emitZQuad(wispVc, pose.last().pose(), 0.0F, 0.0F, 0.0F, wr * 1.3F, wr, wCol);
-                pose.popPose();
+                float ang = i * 2.39996F + worldTime * 0.018F;
+                float rad = 9.4F + 15.5F * ((i % 5) / 4.0F) + 2.5F * Mth.sin(worldTime * 0.11F + i);
+                float wy = Mth.lerp(life, cloudY - 2.0F, Math.max(1.8F, tipY + 3.5F));
+                float wr = 1.75F + 2.3F * ((i % 3) * 0.5F) * env;
+                int wAlpha = Mth.clamp((int) (242 * env * fadeOut), 0, 248);
+                emitSingleViewAlignedSprite(wispVc, m,
+                        Mth.cos(ang) * rad, wy, Mth.sin(ang) * rad, wr * 1.25F, wr,
+                        axisRight, axisUp, axisFwd, worldTime * 1.2F, i * 0.7F, 0.25F, (i % 2 == 0), wAlpha);
             }
 
-            // Pass 7: 清冽冰青白通天剑罡辉光（Additive soft_glow.png）
             VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("mingzi_doornail_glow", TEX_SOFT_GLOW));
             float flash = age < 14.0F ? (1.0F - age / 14.0F) : 0.0F;
             int pillarGlow = FastColor.ARGB32.color(
-                    Mth.clamp((int) ((105 + 115 * flash) * fadeOut), 0, 240), 145, 255, 232);
+                    Mth.clamp((int) ((88 + 100 * flash) * fadeOut), 0, 220), 145, 255, 232);
             emitCrossedGlow(glowVc, m, 0.0F, tipY + bladeHeight * 0.45F, 0.0F,
-                    11.0F + 5.5F * flash, bladeHeight * 0.50F, pillarGlow);
+                    10.2F + 4.8F * flash, bladeHeight * 0.48F, pillarGlow);
             int tipStarCol = FastColor.ARGB32.color(
-                    Mth.clamp((int) ((160 + 90 * flash) * fadeOut), 0, 255), 230, 255, 250);
+                    Mth.clamp((int) ((148 + 85 * flash) * fadeOut), 0, 246), 230, 255, 250);
             emitCrossedGlow(glowVc, m, 0.0F, Math.max(1.2F, tipY + 6.5F), 0.0F,
-                    10.0F + 7.5F * flash, 9.0F + 5.5F * flash, tipStarCol);
+                    9.2F + 6.5F * flash, 8.2F + 4.8F * flash, tipStarCol);
         } finally {
             pose.popPose();
         }
     }
 
-    /**
-     * 3D 波浪起伏青云华盖网格（16 扇区 × 2 径向环，每个顶点实时随行波上下起伏翻涌，彻底告别死板平面圆盘！）。
-     */
-    private static void emitUndulatingCloudCanopy(VertexConsumer vc, Matrix4f m,
-                                                  float baseY, float radius, float waveAmp,
-                                                  float phaseTime, int alpha) {
-        int sectors = 16;
-        int colCenter = FastColor.ARGB32.color(alpha, 255, 255, 255);
-        int colMid = FastColor.ARGB32.color(alpha, 245, 255, 250);
-        int colRim = FastColor.ARGB32.color(alpha, 235, 255, 246);
+    private static void emitDepthSortedSkyAndGroundClouds(Matrix4f m, Matrix4f viewMat, MultiBufferSource buffer,
+                                                          float cloudY, float dropProgress, float age,
+                                                          float worldTime, float fadeOut,
+                                                          Vector3f axisRight, Vector3f axisUp, Vector3f axisFwd) {
+        List<CloudLayerSprite> layers = new ArrayList<>(44);
+        int maxAlpha = Mth.clamp((int) (252 * fadeOut), 0, 252);
 
-        float cy0 = baseY + waveAmp * 0.35F * Mth.sin(phaseTime * 1.1F);
-        float rMid = radius * 0.54F;
+        for (int i = 0; i < 6; i++) {
+            float ang = i * (Mth.TWO_PI / 6.0F) + worldTime * 0.008F;
+            float rad = 6.8F + 1.4F * Mth.sin(worldTime * 0.10F + i * 1.3F);
+            float cx = Mth.cos(ang) * rad;
+            float cz = Mth.sin(ang) * rad;
+            float cy = cloudY + 0.8F + 1.2F * Mth.sin(worldTime * 0.12F + i);
+            float pulse = 0.94F + 0.09F * Mth.cos(worldTime * 0.13F + i);
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            float shade = (i % 2 == 0) ? 1.0F : 0.92F;
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    15.5F * pulse, 10.2F * pulse, 0, i % 2,
+                    0.04F * Mth.sin(worldTime * 0.09F + i), 0.85F, i * 1.1F, maxAlpha, shade));
+        }
 
-        for (int i = 0; i < sectors; i++) {
-            float a0 = (i / (float) sectors) * Mth.TWO_PI + phaseTime * 0.08F;
-            float a1 = ((i + 1) / (float) sectors) * Mth.TWO_PI + phaseTime * 0.08F;
+        for (int i = 0; i < 8; i++) {
+            float life = fract(worldTime * 0.015F + i / 8.0F);
+            float env = Mth.sin(life * Mth.PI);
+            float ang = i * (Mth.TWO_PI / 8.0F) - worldTime * 0.012F;
+            float rad = Mth.lerp(life, 5.5F, 17.5F);
+            float cx = Mth.cos(ang) * rad;
+            float cz = Mth.sin(ang) * rad;
+            float cy = cloudY - 3.6F + 2.4F * life + 0.9F * Mth.sin(worldTime * 0.14F + i);
+            float hw = 9.5F + 4.8F * env;
+            float hh = hw * 0.72F;
+            int variant = (i % 2 == 0) ? 2 : 3;
+            int alpha = Mth.clamp((int) (246 * Math.pow(env, 0.55) * fadeOut), 0, 250);
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    hw, hh, variant, -1, 0.07F * Mth.sin(worldTime * 0.11F + i),
+                    0.95F, i * 0.85F, alpha, 0.82F + 0.16F * env));
+        }
 
-            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
-            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+        for (int i = 0; i < 8; i++) {
+            float ang = i * (Mth.TWO_PI / 8.0F) + 0.22F + worldTime * 0.006F;
+            float rad = (i % 2 == 0) ? 21.5F : 16.2F;
+            float cx = Mth.cos(ang) * rad;
+            float cz = Mth.sin(ang) * rad;
+            float cy = cloudY + ((i % 2 == 0) ? 2.8F : 0.6F) + 1.3F * Mth.sin(worldTime * 0.11F + i * 1.2F);
+            int variant = (i % 2 == 0) ? 1 : 0;
+            float hw = (i % 2 == 0) ? 14.2F : 13.0F;
+            float hh = (i % 2 == 0) ? 10.4F : 8.8F;
+            Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+            layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                    hw, hh, variant, -1, 0.06F * Mth.cos(worldTime * 0.10F + i),
+                    1.18F, i * 1.35F, maxAlpha, 0.96F));
+        }
 
-            // UV coordinates rotate gently inside [0..1] disk
-            float ua0 = (i / (float) sectors) * Mth.TWO_PI;
-            float ua1 = ((i + 1) / (float) sectors) * Mth.TWO_PI;
-            float uc0 = Mth.cos(ua0), us0 = Mth.sin(ua0);
-            float uc1 = Mth.cos(ua1), us1 = Mth.sin(ua1);
+        if (dropProgress >= 0.85F) {
+            float groundShock = Mth.clamp((age - 4.5F) / 16.0F, 0.0F, 1.0F);
+            float ringR = Mth.lerp(groundShock, 6.0F, 16.5F);
+            int gAlpha = Mth.clamp((int) (238 * (1.0F - 0.24F * groundShock) * fadeOut), 0, 244);
+            for (int i = 0; i < 10; i++) {
+                float ang = i * (Mth.TWO_PI / 10.0F) - worldTime * 0.024F;
+                float r = ringR * (0.86F + 0.22F * (i % 2));
+                float cx = Mth.cos(ang) * r;
+                float cz = Mth.sin(ang) * r;
+                float cy = 2.35F + 0.45F * Mth.sin(worldTime * 0.18F + i);
+                int variant = (i % 3 == 0) ? 1 : ((i % 3 == 1) ? 2 : 0);
+                Vector3f ep = viewMat.transformPosition(new Vector3f(cx, cy, cz));
+                layers.add(new CloudLayerSprite(cx, cy, cz, ep.x, ep.z,
+                        4.8F, 3.4F, variant, -1, 0.05F * Mth.sin(worldTime * 0.16F + i),
+                        0.42F, i * 0.9F, gAlpha, 0.95F));
+            }
+        }
 
-            float ym0 = baseY + waveAmp * Mth.sin(a0 * 3.0F - phaseTime * 1.35F);
-            float ym1 = baseY + waveAmp * Mth.sin(a1 * 3.0F - phaseTime * 1.35F);
-            float yr0 = baseY + waveAmp * 1.35F * Mth.sin(a0 * 4.0F - phaseTime * 1.75F + 0.9F);
-            float yr1 = baseY + waveAmp * 1.35F * Mth.sin(a1 * 4.0F - phaseTime * 1.75F + 0.9F);
+        layers.sort(Comparator.comparingDouble(s -> s.eyeZ));
 
-            // Inner ring quad (degenerate triangle fan via center repeated)
-            addV(vc, m, 0.0F, cy0, 0.0F, 0.5F, 0.5F, colCenter);
-            addV(vc, m, c0 * rMid, ym0, s0 * rMid, 0.5F + uc0 * 0.27F, 0.5F + us0 * 0.27F, colMid);
-            addV(vc, m, c1 * rMid, ym1, s1 * rMid, 0.5F + uc1 * 0.27F, 0.5F + us1 * 0.27F, colMid);
-            addV(vc, m, 0.0F, cy0, 0.0F, 0.5F, 0.5F, colCenter);
-
-            // Outer billowing ring quad
-            addV(vc, m, c0 * rMid, ym0, s0 * rMid, 0.5F + uc0 * 0.27F, 0.5F + us0 * 0.27F, colMid);
-            addV(vc, m, c0 * radius, yr0, s0 * radius, 0.5F + uc0 * 0.50F, 0.5F + us0 * 0.50F, colRim);
-            addV(vc, m, c1 * radius, yr1, s1 * radius, 0.5F + uc1 * 0.50F, 0.5F + us1 * 0.50F, colRim);
-            addV(vc, m, c1 * rMid, ym1, s1 * rMid, 0.5F + uc1 * 0.27F, 0.5F + us1 * 0.27F, colMid);
+        VertexConsumer atlasVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_sky_cloud_atlas", TEX_CYAN_CLOUD_ATLAS));
+        for (CloudLayerSprite sp : layers) {
+            emitCurvedAtlasCloudSprite(atlasVc, m, sp, axisRight, axisUp, axisFwd, worldTime);
         }
     }
 
-    /**
-     * 6 段逐顶点正弦行波变形的动态卷云翼：让向上弯卷的墨边青绿祥云角在空中如活物般翻涌舒展！
-     */
-    public static void emitWaveAnimatedCloudWing(VertexConsumer vc, Matrix4f m,
-                                                 float startX, float spanX, float heightY,
-                                                 float time, float phase, float waveAmp,
-                                                 boolean flipU, int alpha) {
-        int segs = 6;
-        int col = FastColor.ARGB32.color(alpha, 255, 255, 255);
+    private static void computeLocalBillboardBasis(Matrix4f viewMat, float screenUpBlend,
+                                                   Vector3f outRight, Vector3f outUp, Vector3f outFwd) {
+        Vector3f col0 = new Vector3f(viewMat.m00(), viewMat.m01(), viewMat.m02());
+        Vector3f col1 = new Vector3f(viewMat.m10(), viewMat.m11(), viewMat.m12());
+        Vector3f col2 = new Vector3f(viewMat.m20(), viewMat.m21(), viewMat.m22());
+        float s0 = Math.max(1e-6F, col0.lengthSquared());
+        float s1 = Math.max(1e-6F, col1.lengthSquared());
+        float s2 = Math.max(1e-6F, col2.lengthSquared());
+
+        Vector3f screenRight = new Vector3f(viewMat.m00() / s0, viewMat.m10() / s1, viewMat.m20() / s2);
+        Vector3f screenUp = new Vector3f(viewMat.m01() / s0, viewMat.m11() / s1, viewMat.m21() / s2);
+        Vector3f screenFwd = new Vector3f(viewMat.m02() / s0, viewMat.m12() / s1, viewMat.m22() / s2);
+
+        if (screenRight.lengthSquared() < 1e-6F) screenRight.set(1, 0, 0);
+        else screenRight.normalize();
+        if (screenUp.lengthSquared() < 1e-6F) screenUp.set(0, 1, 0);
+        else screenUp.normalize();
+        if (screenFwd.lengthSquared() < 1e-6F) screenFwd.set(0, 0, 1);
+        else screenFwd.normalize();
+
+        Vector3f blendedUp = new Vector3f(
+                screenUp.x * screenUpBlend,
+                (1.0F - screenUpBlend) + screenUp.y * screenUpBlend,
+                screenUp.z * screenUpBlend);
+        float dot = blendedUp.dot(screenRight);
+        blendedUp.sub(screenRight.x * dot, screenRight.y * dot, screenRight.z * dot);
+        if (blendedUp.lengthSquared() < 1e-5F) blendedUp.set(screenUp);
+        else blendedUp.normalize();
+
+        outRight.set(screenRight);
+        outUp.set(blendedUp);
+        outFwd.set(screenFwd);
+    }
+
+    private static void emitCurvedAtlasCloudSprite(VertexConsumer vc, Matrix4f m,
+                                                   CloudLayerSprite sp,
+                                                   Vector3f baseRight, Vector3f baseUp, Vector3f baseFwd,
+                                                   float time) {
+        if (sp.alpha <= 2) return;
+        boolean flipU = (sp.forceFlip == -1) ? (sp.eyeX < 0.0F) : (sp.forceFlip == 1);
+
+        float uMin = ((sp.variant & 1) == 0 ? 0.005F : 0.505F);
+        float uMax = ((sp.variant & 1) == 0 ? 0.495F : 0.995F);
+        float vMin = ((sp.variant >> 1) == 0 ? 0.005F : 0.505F);
+        float vMax = ((sp.variant >> 1) == 0 ? 0.495F : 0.995F);
+
+        float cosR = Mth.cos(sp.rollRad);
+        float sinR = Mth.sin(sp.rollRad);
+        float rx = baseRight.x * cosR + baseUp.x * sinR;
+        float ry = baseRight.y * cosR + baseUp.y * sinR;
+        float rz = baseRight.z * cosR + baseUp.z * sinR;
+        float ux = -baseRight.x * sinR + baseUp.x * cosR;
+        float uy = -baseRight.y * sinR + baseUp.y * cosR;
+        float uz = -baseRight.z * sinR + baseUp.z * cosR;
+
+        int rCol = Mth.clamp((int) (255 * (0.68F + 0.32F * sp.shade)), 150, 255);
+        int gCol = Mth.clamp((int) (255 * (0.85F + 0.15F * sp.shade)), 200, 255);
+        int bCol = Mth.clamp((int) (255 * (0.80F + 0.20F * sp.shade)), 185, 255);
+        int col = FastColor.ARGB32.color(sp.alpha, rCol, gCol, bCol);
+
+        int segs = 5;
+        float bulgeAmp = sp.halfW * 0.18F;
         for (int s = 0; s < segs; s++) {
-            float t0 = s / (float) segs;
-            float t1 = (s + 1) / (float) segs;
+            float f0 = s / (float) segs;
+            float f1 = (s + 1) / (float) segs;
+            float x0 = Mth.lerp(f0, -sp.halfW, sp.halfW);
+            float x1 = Mth.lerp(f1, -sp.halfW, sp.halfW);
 
-            float x0 = startX + spanX * t0;
-            float x1 = startX + spanX * t1;
+            float wy0 = sp.waveAmp * Mth.sin(f0 * 3.8F - time * 0.17F + sp.phase);
+            float wy1 = sp.waveAmp * Mth.sin(f1 * 3.8F - time * 0.17F + sp.phase);
 
-            float wy0 = waveAmp * t0 * Mth.sin(t0 * 4.2F - time * 0.22F + phase);
-            float wy1 = waveAmp * t1 * Mth.sin(t1 * 4.2F - time * 0.22F + phase);
-            float wz0 = waveAmp * 0.75F * t0 * Mth.cos(t0 * 3.4F - time * 0.18F + phase);
-            float wz1 = waveAmp * 0.75F * t1 * Mth.cos(t1 * 3.4F - time * 0.18F + phase);
+            float b0 = bulgeAmp * Mth.sin(f0 * Mth.PI);
+            float b1 = bulgeAmp * Mth.sin(f1 * Mth.PI);
 
-            float u0 = flipU ? (1.0F - t0) : t0;
-            float u1 = flipU ? (1.0F - t1) : t1;
-            float dir = flipU ? -1.0F : 1.0F;
+            float tu0 = flipU ? Mth.lerp(f0, uMax, uMin) : Mth.lerp(f0, uMin, uMax);
+            float tu1 = flipU ? Mth.lerp(f1, uMax, uMin) : Mth.lerp(f1, uMin, uMax);
+
+            float c0x = sp.cx + rx * x0 + ux * wy0 + baseFwd.x * b0;
+            float c0y = sp.cy + ry * x0 + uy * wy0 + baseFwd.y * b0;
+            float c0z = sp.cz + rz * x0 + uz * wy0 + baseFwd.z * b0;
+
+            float c1x = sp.cx + rx * x1 + ux * wy1 + baseFwd.x * b1;
+            float c1y = sp.cy + ry * x1 + uy * wy1 + baseFwd.y * b1;
+            float c1z = sp.cz + rz * x1 + uz * wy1 + baseFwd.z * b1;
+
+            float hUx = ux * sp.halfH;
+            float hUy = uy * sp.halfH;
+            float hUz = uz * sp.halfH;
 
             emitRawQuad(vc, m,
-                    dir * x0, -heightY * 0.22F + wy0, wz0, flipU ? (1.0F - u0) : t0, 1.0F,
-                    dir * x1, -heightY * 0.22F + wy1, wz1, flipU ? (1.0F - u1) : t1, 1.0F,
-                    dir * x1,  heightY * 0.78F + wy1, wz1, flipU ? (1.0F - u1) : t1, 0.0F,
-                    dir * x0,  heightY * 0.78F + wy0, wz0, flipU ? (1.0F - u0) : t0, 0.0F,
+                    c0x - hUx, c0y - hUy, c0z - hUz, tu0, vMax,
+                    c1x - hUx, c1y - hUy, c1z - hUz, tu1, vMax,
+                    c1x + hUx, c1y + hUy, c1z + hUz, tu1, vMin,
+                    c0x + hUx, c0y + hUy, c0z + hUz, tu0, vMin,
                     col);
         }
+    }
+
+    private static void emitSingleViewAlignedSprite(VertexConsumer vc, Matrix4f m,
+                                                    float cx, float cy, float cz,
+                                                    float halfW, float halfH,
+                                                    Vector3f axisRight, Vector3f axisUp, Vector3f axisFwd,
+                                                    float time, float phase, float waveAmp,
+                                                    boolean flipU, int alpha) {
+        if (alpha <= 2) return;
+        int col = FastColor.ARGB32.color(alpha, 255, 255, 255);
+        int segs = 4;
+        float bulge = halfW * 0.14F;
+        for (int s = 0; s < segs; s++) {
+            float f0 = s / (float) segs;
+            float f1 = (s + 1) / (float) segs;
+            float x0 = Mth.lerp(f0, -halfW, halfW);
+            float x1 = Mth.lerp(f1, -halfW, halfW);
+            float wy0 = waveAmp * Mth.sin(f0 * 3.6F - time * 0.18F + phase);
+            float wy1 = waveAmp * Mth.sin(f1 * 3.6F - time * 0.18F + phase);
+            float b0 = bulge * Mth.sin(f0 * Mth.PI);
+            float b1 = bulge * Mth.sin(f1 * Mth.PI);
+            float u0 = flipU ? (1.0F - f0) : f0;
+            float u1 = flipU ? (1.0F - f1) : f1;
+
+            float c0x = cx + axisRight.x * x0 + axisUp.x * wy0 + axisFwd.x * b0;
+            float c0y = cy + axisRight.y * x0 + axisUp.y * wy0 + axisFwd.y * b0;
+            float c0z = cz + axisRight.z * x0 + axisUp.z * wy0 + axisFwd.z * b0;
+
+            float c1x = cx + axisRight.x * x1 + axisUp.x * wy1 + axisFwd.x * b1;
+            float c1y = cy + axisRight.y * x1 + axisUp.y * wy1 + axisFwd.y * b1;
+            float c1z = cz + axisRight.z * x1 + axisUp.z * wy1 + axisFwd.z * b1;
+
+            float hUx = axisUp.x * halfH;
+            float hUy = axisUp.y * halfH;
+            float hUz = axisUp.z * halfH;
+
+            emitRawQuad(vc, m,
+                    c0x - hUx, c0y - hUy, c0z - hUz, u0, 1.0F,
+                    c1x - hUx, c1y - hUy, c1z - hUz, u1, 1.0F,
+                    c1x + hUx, c1y + hUy, c1z + hUz, u1, 0.0F,
+                    c0x + hUx, c0y + hUy, c0z + hUz, u0, 0.0F,
+                    col);
+        }
+    }
+
+    public static void emitCameraFacingWaveSprite(VertexConsumer vc, Matrix4f m,
+                                                  float cx, float cy, float cz,
+                                                  float camX, float camY, float camZ,
+                                                  float halfW, float halfH,
+                                                  float time, float phase, float waveAmp,
+                                                  boolean flipU, int alpha) {
+        float dx = camX - cx;
+        float dz = camZ - cz;
+        float horizLen = Mth.sqrt(dx * dx + dz * dz);
+        float rx = horizLen < 1e-3F ? 1.0F : (-dz / horizLen);
+        float rz = horizLen < 1e-3F ? 0.0F : (dx / horizLen);
+
+        int segs = 4;
+        int col = FastColor.ARGB32.color(alpha, 255, 255, 255);
+        for (int s = 0; s < segs; s++) {
+            float f0 = s / (float) segs;
+            float f1 = (s + 1) / (float) segs;
+            float xOff0 = Mth.lerp(f0, -halfW, halfW);
+            float xOff1 = Mth.lerp(f1, -halfW, halfW);
+            float wy0 = waveAmp * Mth.sin(f0 * 3.8F - time * 0.18F + phase);
+            float wy1 = waveAmp * Mth.sin(f1 * 3.8F - time * 0.18F + phase);
+            float u0 = flipU ? (1.0F - f0) : f0;
+            float u1 = flipU ? (1.0F - f1) : f1;
+
+            emitRawQuad(vc, m,
+                    cx + rx * xOff0, cy - halfH + wy0, cz + rz * xOff0, u0, 1.0F,
+                    cx + rx * xOff1, cy - halfH + wy1, cz + rz * xOff1, u1, 1.0F,
+                    cx + rx * xOff1, cy + halfH + wy1, cz + rz * xOff1, u1, 0.0F,
+                    cx + rx * xOff0, cy + halfH + wy0, cz + rz * xOff0, u0, 0.0F,
+                    col);
+        }
+    }
+
+    public static void emitGnarledBoughSpline(VertexConsumer vc, Matrix4f m,
+                                              float[][] ctrlPts, float zOffset,
+                                              float baseR, float tipR,
+                                              int subdivPerSeg, float knotSwell,
+                                              boolean sharpTip, boolean rimPass) {
+        int nCtrl = ctrlPts.length;
+        if (nCtrl < 2) return;
+        int totalSteps = (nCtrl - 1) * Math.max(1, subdivPerSeg);
+        Vector3f[] centers = new Vector3f[totalSteps + 1];
+        float[] radii = new float[totalSteps + 1];
+
+        for (int step = 0; step <= totalSteps; step++) {
+            float globalT = step / (float) totalSteps;
+            float scaled = globalT * (nCtrl - 1);
+            int seg = Math.min(nCtrl - 2, (int) Math.floor(scaled));
+            float localT = scaled - seg;
+
+            float[] p0 = ctrlPts[Math.max(0, seg - 1)];
+            float[] p1 = ctrlPts[seg];
+            float[] p2 = ctrlPts[seg + 1];
+            float[] p3 = ctrlPts[Math.min(nCtrl - 1, seg + 2)];
+
+            float x = catmullRom(p0[0], p1[0], p2[0], p3[0], localT);
+            float y = catmullRom(p0[1], p1[1], p2[1], p3[1], localT);
+            float z = zOffset - catmullRom(p0[2], p1[2], p2[2], p3[2], localT);
+            centers[step] = new Vector3f(x, y, z);
+
+            float r = Mth.lerp((float) Math.pow(globalT, 0.85), baseR, tipR);
+            float jointDist = Math.abs(localT - Math.round(localT));
+            if (globalT > 0.06F && globalT < 0.88F) {
+                float knot = (float) Math.exp(-(jointDist / 0.16F) * (jointDist / 0.16F));
+                r *= (1.0F + knotSwell * knot + 0.07F * Mth.sin(globalT * 15.0F + p1[0] * 2.0F));
+            }
+            if (sharpTip && globalT > 0.82F) {
+                float kt = (globalT - 0.82F) / 0.18F;
+                r *= (1.0F - 0.68F * kt * kt);
+            }
+            radii[step] = Math.max(0.007F, r);
+        }
+
+        int sides = baseR >= 0.14F ? 10 : 8;
+        int inkSilhouette = FastColor.ARGB32.color(255, 8, 13, 12);
+        emitWeldedBarkTube(vc, m, centers, radii, sides, rimPass, inkSilhouette);
+    }
+
+    private static void emitWeldedBarkTube(VertexConsumer vc, Matrix4f m,
+                                           Vector3f[] centers, float[] radii,
+                                           int sides, boolean outline, int outlineCol) {
+        int n = centers.length;
+        float[][][] rings = new float[n][sides + 1][3];
+        int[][] ringCols = new int[n][sides + 1];
+        float[] vCoords = new float[n];
+
+        Vector3f right = new Vector3f();
+        Vector3f up = new Vector3f();
+        float arcLen = 0.0F;
+
+        for (int i = 0; i < n; i++) {
+            if (i > 0) {
+                arcLen += centers[i].distance(centers[i - 1]);
+            }
+            vCoords[i] = arcLen * 0.52F;
+
+            Vector3f tan = new Vector3f();
+            if (i == 0) {
+                centers[1].sub(centers[0], tan);
+            } else if (i == n - 1) {
+                centers[n - 1].sub(centers[n - 2], tan);
+            } else {
+                centers[i + 1].sub(centers[i - 1], tan);
+            }
+            if (tan.lengthSquared() < 1e-8F) tan.set(0, 1, 0);
+            else tan.normalize();
+
+            if (i == 0) {
+                Vector3f ref = Math.abs(tan.y) < 0.92F ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+                ref.cross(tan, right).normalize();
+                tan.cross(right, up).normalize();
+            } else {
+                float dot = right.dot(tan);
+                right.sub(tan.x * dot, tan.y * dot, tan.z * dot);
+                if (right.lengthSquared() < 1e-6F) {
+                    Vector3f ref = Math.abs(tan.y) < 0.92F ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+                    ref.cross(tan, right);
+                }
+                right.normalize();
+                tan.cross(right, up).normalize();
+            }
+
+            float rBase = radii[i];
+            float pad = outline ? Math.max(0.011F, rBase * 0.135F) : 0.0F;
+            float r = rBase + pad;
+            Vector3f c = centers[i];
+
+            for (int j = 0; j <= sides; j++) {
+                float ang = (j / (float) sides) * Mth.TWO_PI;
+                float ca = Mth.cos(ang);
+                float sa = Mth.sin(ang);
+                float asym = 1.0F + 0.07F * Mth.cos(ang * 2.0F + i * 0.35F);
+                float nx = right.x * ca + up.x * sa;
+                float ny = right.y * ca + up.y * sa;
+                float nz = right.z * ca + up.z * sa;
+
+                rings[i][j][0] = c.x + nx * r * asym;
+                rings[i][j][1] = c.y + ny * r * asym;
+                rings[i][j][2] = c.z + nz * r * asym;
+
+                ringCols[i][j] = outline ? outlineCol : computeInkBarkVertexColor(c.x, c.y, nx, ny, nz);
+            }
+        }
+
+        for (int i = 0; i < n - 1; i++) {
+            float v0 = vCoords[i];
+            float v1 = vCoords[i + 1];
+            for (int j = 0; j < sides; j++) {
+                float u0 = j / (float) sides;
+                float u1 = (j + 1) / (float) sides;
+                float[] p00 = rings[i][j];
+                float[] p01 = rings[i][j + 1];
+                float[] p11 = rings[i + 1][j + 1];
+                float[] p10 = rings[i + 1][j];
+
+                emitOrientedQuad(vc, m,
+                        p00[0], p00[1], p00[2], u0, v0, ringCols[i][j],
+                        p01[0], p01[1], p01[2], u1, v0, ringCols[i][j + 1],
+                        p11[0], p11[1], p11[2], u1, v1, ringCols[i + 1][j + 1],
+                        p10[0], p10[1], p10[2], u0, v1, ringCols[i + 1][j],
+                        outline);
+            }
+        }
+    }
+
+    private static int computeInkBarkVertexColor(float px, float py, float nx, float ny, float nz) {
+        float inward = px < -0.05F ? nx : (px > 0.05F ? -nx : 0.0F);
+        float cyanRim = Mth.clamp(0.42F * ny + 0.36F * inward + 0.32F * nz, 0.0F, 1.0F);
+        float warmSun = Mth.clamp((1.0F - Mth.clamp(py / 4.8F, 0.0F, 1.0F)) * (0.45F + 0.45F * nz), 0.0F, 1.0F);
+        float baseShade = 0.56F + 0.44F * Mth.clamp(0.5F + 0.35F * ny + 0.35F * nz, 0.0F, 1.0F);
+
+        float r = 235.0F * baseShade + 38.0F * warmSun - 18.0F * cyanRim;
+        float g = 232.0F * baseShade + 22.0F * warmSun + 42.0F * cyanRim;
+        float b = 228.0F * baseShade - 12.0F * warmSun + 34.0F * cyanRim;
+
+        return FastColor.ARGB32.color(255,
+                Mth.clamp((int) r, 95, 255),
+                Mth.clamp((int) g, 102, 255),
+                Mth.clamp((int) b, 98, 255));
+    }
+
+    private static float catmullRom(float p0, float p1, float p2, float p3, float t) {
+        float t2 = t * t;
+        float t3 = t2 * t;
+        return 0.5F * ((2.0F * p1)
+                + (-p0 + p2) * t
+                + (2.0F * p0 - 5.0F * p1 + 4.0F * p2 - p3) * t2
+                + (-p0 + 3.0F * p1 - 3.0F * p2 + p3) * t3);
+    }
+
+    private static void emitArchitecturalPagodaHilt(VertexConsumer vc, Matrix4f m, boolean outline) {
+        float p = outline ? 0.28F : 0.0F;
+        int col = outline ? FastColor.ARGB32.color(255, 8, 11, 13) : FastColor.ARGB32.color(255, 255, 255, 255);
+        int darkCol = outline ? col : FastColor.ARGB32.color(255, 195, 210, 220);
+
+        emitOctPrism(vc, m, 0.0F, 9.4F - p * 0.3F, 0.0F, 0.0F, 12.2F, 0.0F,
+                2.55F + p, 2.55F + p, 2.35F + p, 2.35F + p, col, outline);
+        emitOctPrism(vc, m, 0.0F, 12.2F, 0.0F, 0.0F, 13.9F + p, 0.0F,
+                2.35F + p, 2.35F + p, 0.95F + p, 0.95F + p, col, outline);
+        emitTaperedBox(vc, m, 7.4F - p, 3.35F + p, 2.25F + p, 9.4F + p, 3.85F + p, 2.55F + p, col, outline);
+        emitBox(vc, m, -2.15F - p, 2.2F - p, -1.55F - p, 2.15F + p, 7.4F + p, 1.55F + p, col, outline);
+        emitBox(vc, m, -2.55F - p, 4.5F - p, -1.78F - p, 2.55F + p, 5.25F + p, 1.78F + p, darkCol, outline);
+        emitBox(vc, m, -2.45F - p, -3.4F - p, -1.65F - p, -1.05F + p * 0.35F, 2.2F + p, 1.65F + p, col, outline);
+        emitBox(vc, m,  1.05F - p * 0.35F, -3.4F - p, -1.65F - p,  2.45F + p, 2.2F + p, 1.65F + p, col, outline);
+        emitOctPrism(vc, m, 0.0F, -2.1F - p, 0.0F, 0.0F, -0.5F + p, 0.0F,
+                0.78F + p * 0.7F, 0.78F + p * 0.7F, 0.72F + p * 0.7F, 0.72F + p * 0.7F, darkCol, outline);
+        emitTaperedBox(vc, m, -4.3F - p, 3.30F + p, 1.95F + p, -3.4F + p, 2.75F + p, 1.75F + p, darkCol, outline);
+        emitBox(vc, m, -6.85F - p, -7.25F - p, -1.76F - p, 6.85F + p, -4.30F + p, 1.76F + p, col, outline);
+        emitBox(vc, m, -6.95F - p, -4.30F - p, -1.62F - p, -4.85F + p, -2.85F + p, 1.62F + p, darkCol, outline);
+        emitBox(vc, m,  4.85F - p, -4.30F - p, -1.62F - p,  6.95F + p, -2.85F + p, 1.62F + p, darkCol, outline);
+        emitTaperedBox(vc, m, -9.0F - p, 2.85F + p, 1.32F + p, -7.25F + p, 3.55F + p, 1.58F + p, col, outline);
     }
 
     private static float fract(float v) {
@@ -471,17 +838,6 @@ public final class SanZhenMingZiSwordMesh {
                 0.0F, botY,  sideW, 1.0F, vBot,
                 0.0F, topY,  sideW, 1.0F, vTop,
                 0.0F, topY, -sideW, 0.0F, vTop, col);
-    }
-
-    public static void emitRotatedYDisc(VertexConsumer vc, Matrix4f m,
-                                        float cx, float cy, float cz, float r, float angleRad, int argb) {
-        float c = Mth.cos(angleRad) * r;
-        float s = Mth.sin(angleRad) * r;
-        emitRawQuad(vc, m,
-                cx - c + s, cy, cz - s - c, 0.0F, 0.0F,
-                cx + c + s, cy, cz + s - c, 1.0F, 0.0F,
-                cx + c - s, cy, cz + s + c, 1.0F, 1.0F,
-                cx - c - s, cy, cz - s + c, 0.0F, 1.0F, argb);
     }
 
     public static void emitRotatedZDisc(VertexConsumer vc, Matrix4f m,
@@ -585,22 +941,6 @@ public final class SanZhenMingZiSwordMesh {
                     px01, py01, pz01, tu1, 1.0F, col,
                     px11, py11, pz11, tu1, 0.0F, col,
                     px10, py10, pz10, tu0, 0.0F, col, invert);
-        }
-    }
-
-    /**
-     * 高辨识度国漫洒金青辉树枝段：主树皮八棱柱 + 外翻暖金/青火受光轮廓边（确保黑夜或任意天色下苍劲分叉枝桠皆清晰锐利！）。
-     */
-    public static void emitBranchSegment(VertexConsumer vc, Matrix4f m,
-                                         float x0, float y0, float z0,
-                                         float x1, float y1, float z1,
-                                         float r0, float r1, int col, boolean rimPass) {
-        if (!rimPass) {
-            emitOctPrism(vc, m, x0, y0, z0, x1, y1, z1, r0, r0, r1, r1, col, false);
-        } else {
-            float pad0 = Math.max(0.015F, r0 * 0.15F);
-            float pad1 = Math.max(0.011F, r1 * 0.19F);
-            emitOctPrism(vc, m, x0, y0, z0, x1, y1, z1, r0 + pad0, r0 + pad0, r1 + pad1, r1 + pad1, col, true);
         }
     }
 

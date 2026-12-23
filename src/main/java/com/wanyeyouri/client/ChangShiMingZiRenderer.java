@@ -44,18 +44,18 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 「常世万法仙君 · 常世明子」v2.3 原漫精修 3D 渲染总控器：
+ * 「常世万法仙君 · 常世明子」v2.4 水墨重彩质感精修 3D 渲染总控器：
  * <ul>
- *   <li>100% 剔除一切非原漫的黄色圆圈法阵；</li>
- *   <li>大幅强化苍劲曲折的三级分叉洒金黑墨枝桠与刺出青焰外的裸露枯枝尖刺（带暖金×青火受光轮廓线，昼夜皆纤毫毕现）；</li>
- *   <li>穿盔甲史蒂夫双肩、背甲与臂甲生长出鲜明立体分叉燃枝；</li>
- *   <li>逐顶点动态摇曳青焰舌与三真明子剑动态翻涌墨边绿云。</li>
+ *   <li>曲铁盘龙连续焊接 Catmull-Rom 古梅虬枝：横逸盘根、树节鼓包、焦墨外轮廓 + 洒金皴擦树皮 + 逐顶点青碧火光圆柱漫射；</li>
+ *   <li>四形态手绘水墨勾边青碧灵火图集（{@code mingzi_cyan_flame_atlas.png}）：顺枝蜿蜒舔舐斜火、托宝分叉火巢、修长 S 型冠火与簇拥根火，全程轴向正对相机波浪摇曳，彻底消除十字交叉纸片黑条纹；</li>
+ *   <li>穿盔甲史蒂夫双肩与双臂生长弯曲盘折古木燃枝，不覆盖原版盔甲；</li>
+ *   <li>三真明子剑多层景深手绘青绿重彩祥云海与游离丝云。</li>
  * </ul>
  */
 @EventBusSubscriber(modid = WanYeYouRi.MOD_ID, value = Dist.CLIENT)
 public final class ChangShiMingZiRenderer {
     private static final ResourceLocation TEX_INK_BARK = mingziTex("mingzi_ink_bark.png");
-    private static final ResourceLocation TEX_CYAN_LEAF = mingziTex("mingzi_cyan_flame_leaf.png");
+    private static final ResourceLocation TEX_CYAN_FLAME_ATLAS = mingziTex("mingzi_cyan_flame_atlas.png");
     private static final ResourceLocation TEX_BLACK_ECLIPSE = mingziTex("mingzi_black_eclipse.png");
     private static final ResourceLocation TEX_CRIMSON_SUN = mingziTex("mingzi_crimson_sun.png");
     private static final ResourceLocation TEX_ASTRAL_SKIN = mingziTex("mingzi_astral_skin.png");
@@ -143,86 +143,84 @@ public final class ChangShiMingZiRenderer {
     private static int bannerTotalTicks = 1;
     private static ClientLevel lastLevel;
 
-    /**
-     * 一级苍劲曲折老树主干（12 条粗壮主枝，带国漫狂草顿挫折角，把整个神树骨架清晰撑开！）。
-     */
-    private static final float[][][] PRIMARY_TRUNKS = {
-            // 左右外扩巨干 -> 第一、二层宽枝（参考图 6 / 图 7 底部向两侧斜横伸展的粗黑主干！）
-            {{-0.18F, 0.02F, 0.00F}, {-1.05F, 0.62F, -0.05F}, {-1.92F, 1.38F, -0.18F}, {-2.35F, 2.55F, -0.45F}},
-            {{ 0.18F, 0.02F, 0.00F}, { 1.05F, 0.62F, -0.05F}, { 1.92F, 1.38F, -0.18F}, { 2.35F, 2.55F, -0.45F}},
-            {{-1.05F, 0.62F, -0.05F}, {-2.10F, 1.52F,  0.10F}, {-2.98F, 2.65F,  0.20F}, {-3.45F, 3.85F,  0.25F}},
-            {{ 1.05F, 0.62F, -0.05F}, { 2.10F, 1.52F,  0.10F}, { 2.98F, 2.65F,  0.20F}, { 3.45F, 3.85F,  0.25F}},
-            // 中央内拱主干（向上穿行于绯红暖阳两侧，托起上方黑蚀日轮！参考图 7 核心构图！）
-            {{-0.42F, 0.25F, -0.02F}, {-0.98F, 1.45F, -0.26F}, {-1.42F, 2.95F, -0.64F}, {-1.85F, 4.75F, -1.05F}},
-            {{ 0.42F, 0.25F, -0.02F}, { 0.98F, 1.45F, -0.26F}, { 1.42F, 2.95F, -0.64F}, { 1.85F, 4.75F, -1.05F}},
-            // 腰部向外狂扫再内收的抱月大枝
-            {{-2.98F, 2.65F,  0.20F}, {-3.82F, 3.62F,  0.02F}, {-4.22F, 4.65F, -0.18F}, {-3.90F, 5.55F, -0.30F}},
-            {{ 2.98F, 2.65F,  0.20F}, { 3.82F, 3.62F,  0.02F}, { 4.22F, 4.65F, -0.18F}, { 3.90F, 5.55F, -0.30F}},
-            // 上冠合抱拱枝
-            {{-3.82F, 3.62F,  0.02F}, {-3.48F, 4.95F,  0.30F}, {-3.02F, 5.95F,  0.46F}, {-2.55F, 6.65F,  0.55F}},
-            {{ 3.82F, 3.62F,  0.02F}, { 3.48F, 4.95F,  0.30F}, { 3.02F, 5.95F,  0.46F}, { 2.55F, 6.65F,  0.55F}},
-            {{-3.02F, 5.95F,  0.46F}, {-2.32F, 6.72F,  0.14F}, {-1.72F, 7.18F, -0.15F}, {-1.25F, 7.45F, -0.35F}},
-            {{ 3.02F, 5.95F,  0.46F}, { 2.32F, 6.72F,  0.14F}, { 1.72F, 7.18F, -0.15F}, { 1.25F, 7.45F, -0.35F}},
+    private static final float[][][] GNARLED_DRAGON_ROOTS = {
+            {{-0.12F, 0.58F,  0.02F}, {-0.95F, 0.22F, -0.35F}, {-2.05F, 0.28F, -0.68F}, {-3.15F, 0.03F, -1.12F}},
+            {{ 0.12F, 0.58F,  0.02F}, { 0.98F, 0.20F, -0.32F}, { 2.12F, 0.26F, -0.72F}, { 3.22F, 0.03F, -1.08F}},
+            {{-0.20F, 0.46F, -0.05F}, {-1.25F, 0.16F,  0.22F}, {-2.42F, 0.19F,  0.55F}, {-3.48F, 0.02F,  0.72F}},
+            {{ 0.20F, 0.46F, -0.05F}, { 1.28F, 0.15F,  0.24F}, { 2.48F, 0.18F,  0.52F}, { 3.52F, 0.02F,  0.76F}},
+            {{-0.08F, 0.48F,  0.10F}, {-0.62F, 0.18F,  0.78F}, {-1.38F, 0.12F,  1.45F}, {-2.05F, 0.02F,  1.95F}},
+            {{ 0.08F, 0.48F,  0.10F}, { 0.65F, 0.18F,  0.80F}, { 1.42F, 0.12F,  1.48F}, { 2.10F, 0.02F,  1.92F}},
+            {{-0.10F, 0.42F, -0.14F}, {-0.55F, 0.16F, -0.88F}, {-0.95F, 0.03F, -1.68F}},
+            {{ 0.10F, 0.42F, -0.14F}, { 0.58F, 0.16F, -0.86F}, { 0.98F, 0.03F, -1.65F}},
     };
 
-    /**
-     * 二级分叉虬枝（16 条中段横向/斜向交叉侧枝，构成茂密鲜明的树冠分叉脉络！）。
-     */
-    private static final float[][][] SECONDARY_FORKS = {
-            {{-1.92F, 1.38F, -0.18F}, {-2.85F, 1.95F, -0.62F}, {-3.75F, 2.75F, -0.98F}, {-4.45F, 3.45F, -1.22F}},
-            {{ 1.92F, 1.38F, -0.18F}, { 2.85F, 1.95F, -0.62F}, { 3.75F, 2.75F, -0.98F}, { 4.45F, 3.45F, -1.22F}},
-            {{-2.10F, 1.52F,  0.10F}, {-1.48F, 2.48F,  0.28F}, {-0.92F, 3.35F,  0.35F}, {-0.48F, 4.02F,  0.38F}},
-            {{ 2.10F, 1.52F,  0.10F}, { 1.48F, 2.48F,  0.28F}, { 0.92F, 3.35F,  0.35F}, { 0.48F, 4.02F,  0.38F}},
-            {{-0.98F, 1.45F, -0.26F}, {-1.68F, 2.15F, -0.45F}, {-2.45F, 3.12F, -0.68F}},
-            {{ 0.98F, 1.45F, -0.26F}, { 1.68F, 2.15F, -0.45F}, { 2.45F, 3.12F, -0.68F}},
-            {{-1.42F, 2.95F, -0.64F}, {-2.28F, 3.92F, -0.76F}, {-2.95F, 4.88F, -0.84F}},
-            {{ 1.42F, 2.95F, -0.64F}, { 2.28F, 3.92F, -0.76F}, { 2.95F, 4.88F, -0.84F}},
-            {{-3.45F, 3.85F,  0.25F}, {-4.35F, 4.35F,  0.38F}, {-4.95F, 5.10F,  0.45F}},
-            {{ 3.45F, 3.85F,  0.25F}, { 4.35F, 4.35F,  0.38F}, { 4.95F, 5.10F,  0.45F}},
-            {{-3.48F, 4.95F,  0.30F}, {-4.18F, 5.88F,  0.22F}, {-4.58F, 6.72F,  0.10F}},
-            {{ 3.48F, 4.95F,  0.30F}, { 4.18F, 5.88F,  0.22F}, { 4.58F, 6.72F,  0.10F}},
-            {{-2.55F, 6.65F,  0.55F}, {-3.15F, 7.45F,  0.48F}, {-3.55F, 8.15F,  0.35F}},
-            {{ 2.55F, 6.65F,  0.55F}, { 3.15F, 7.45F,  0.48F}, { 3.55F, 8.15F,  0.35F}},
-            {{-1.72F, 7.18F, -0.15F}, {-1.95F, 8.05F, -0.25F}, {-1.65F, 8.75F, -0.32F}},
-            {{ 1.72F, 7.18F, -0.15F}, { 1.95F, 8.05F, -0.25F}, { 1.65F, 8.75F, -0.32F}},
+    private static final float[][][] PRIMARY_GNARLED_BOUGHS = {
+            {{-0.14F, 0.12F,  0.00F}, {-1.35F, 0.48F, -0.18F}, {-2.55F, 1.32F, -0.36F}, {-2.35F, 2.55F, -0.45F},
+             {-3.42F, 3.72F, -0.52F}, {-4.25F, 4.68F, -0.42F}, {-3.90F, 5.55F, -0.30F}, {-2.68F, 6.72F, -0.38F}, {-1.25F, 7.45F, -0.35F}},
+            {{ 0.14F, 0.12F,  0.00F}, { 1.42F, 0.44F, -0.15F}, { 2.62F, 1.25F, -0.34F}, { 2.35F, 2.55F, -0.45F},
+             { 3.48F, 3.65F, -0.48F}, { 4.28F, 4.62F, -0.38F}, { 3.90F, 5.55F, -0.30F}, { 2.62F, 6.68F, -0.36F}, { 1.25F, 7.45F, -0.35F}},
+            {{-1.18F, 0.45F, -0.12F}, {-2.38F, 1.05F,  0.14F}, {-3.58F, 2.25F,  0.32F}, {-3.45F, 3.85F,  0.25F},
+             {-3.82F, 5.15F,  0.48F}, {-2.55F, 6.65F,  0.55F}, {-1.68F, 7.62F,  0.42F}},
+            {{ 1.22F, 0.42F, -0.12F}, { 2.45F, 1.02F,  0.16F}, { 3.62F, 2.20F,  0.30F}, { 3.45F, 3.85F,  0.25F},
+             { 3.78F, 5.12F,  0.46F}, { 2.55F, 6.65F,  0.55F}, { 1.65F, 7.58F,  0.40F}},
+            {{-0.28F, 0.22F, -0.04F}, {-1.12F, 1.28F, -0.32F}, {-1.05F, 2.65F, -0.68F}, {-1.85F, 4.75F, -1.05F}, {-1.42F, 6.25F, -0.95F}},
+            {{ 0.28F, 0.22F, -0.04F}, { 1.15F, 1.24F, -0.30F}, { 1.08F, 2.62F, -0.66F}, { 1.85F, 4.75F, -1.05F}, { 1.45F, 6.22F, -0.92F}},
     };
 
-    /**
-     * 三级裸露锋利枯枝分叉尖刺（28 枝直接刺穿青焰叶向外裸露伸展、横掠红日与黑蚀边缘的锋利水墨枝丫，1:1 参考图 2 / 6 / 7！）。
-     */
-    private static final float[][][] EXPOSED_SHARP_TWIGS = {
-            // 树底外刺枯枝
-            {{-1.05F, 0.62F, -0.05F}, {-1.78F, 0.42F,  0.32F}, {-2.38F, 0.78F,  0.55F}},
-            {{ 1.05F, 0.62F, -0.05F}, { 1.78F, 0.42F,  0.32F}, { 2.38F, 0.78F,  0.55F}},
-            {{-1.92F, 1.38F, -0.18F}, {-2.62F, 1.18F,  0.22F}, {-3.18F, 1.55F,  0.42F}},
-            {{ 1.92F, 1.38F, -0.18F}, { 2.62F, 1.18F,  0.22F}, { 3.18F, 1.55F,  0.42F}},
-            // 绯红日轮前方/侧方斜掠细枝（参考图 7 红日前的小分叉墨枝！）
-            {{-0.98F, 1.45F, -0.26F}, {-0.52F, 1.95F, -0.12F}, {-0.26F, 2.38F, -0.08F}},
-            {{ 0.98F, 1.45F, -0.26F}, { 0.56F, 2.02F, -0.12F}, { 0.32F, 2.45F, -0.08F}},
-            {{-0.52F, 1.95F, -0.12F}, {-0.72F, 2.32F, -0.10F}},
-            // 黑蚀金环内部探入的孤傲三叉细墨枝（1:1 参考图 7 黑日里的发光青芽枯枝！）
-            {{-1.42F, 3.45F, -0.45F}, {-0.78F, 4.18F, -0.26F}, {-0.45F, 4.92F, -0.22F}},
-            {{-0.78F, 4.18F, -0.26F}, {-1.02F, 4.65F, -0.24F}},
-            {{-0.62F, 4.52F, -0.24F}, {-0.22F, 4.78F, -0.22F}},
-            // 各层青焰托宝点向外刺破火焰的 Y 型裸露枯枝叉！
-            {{-2.35F, 2.55F, -0.45F}, {-3.05F, 3.05F, -0.68F}, {-3.52F, 3.58F, -0.82F}},
-            {{-3.05F, 3.05F, -0.68F}, {-3.38F, 2.82F, -0.85F}},
-            {{ 2.35F, 2.55F, -0.45F}, { 3.05F, 3.05F, -0.68F}, { 3.52F, 3.58F, -0.82F}},
-            {{ 3.05F, 3.05F, -0.68F}, { 3.38F, 2.82F, -0.85F}},
-            {{-3.45F, 3.85F,  0.25F}, {-4.15F, 4.58F,  0.42F}, {-4.65F, 5.18F,  0.52F}},
-            {{-4.15F, 4.58F,  0.42F}, {-4.55F, 4.35F,  0.56F}},
-            {{ 3.45F, 3.85F,  0.25F}, { 4.15F, 4.58F,  0.42F}, { 4.65F, 5.18F,  0.52F}},
-            {{ 4.15F, 4.58F,  0.42F}, { 4.55F, 4.35F,  0.56F}},
-            {{-3.90F, 5.55F, -0.30F}, {-4.65F, 6.18F, -0.45F}, {-5.12F, 6.75F, -0.55F}},
-            {{-4.65F, 6.18F, -0.45F}, {-4.95F, 5.88F, -0.58F}},
-            {{ 3.90F, 5.55F, -0.30F}, { 4.65F, 6.18F, -0.45F}, { 5.12F, 6.75F, -0.55F}},
-            {{ 4.65F, 6.18F, -0.45F}, { 4.95F, 5.88F, -0.58F}},
-            {{-2.55F, 6.65F,  0.55F}, {-2.95F, 7.55F,  0.72F}, {-2.72F, 8.35F,  0.78F}},
-            {{ 2.55F, 6.65F,  0.55F}, { 2.95F, 7.55F,  0.72F}, { 2.72F, 8.35F,  0.78F}},
-            {{-1.25F, 7.45F, -0.35F}, {-0.75F, 8.25F, -0.42F}, {-0.35F, 8.88F, -0.46F}},
-            {{ 1.25F, 7.45F, -0.35F}, { 0.75F, 8.25F, -0.42F}, { 0.35F, 8.88F, -0.46F}},
-            {{-1.85F, 4.75F, -1.05F}, {-2.38F, 5.58F, -1.25F}},
-            {{ 1.85F, 4.75F, -1.05F}, { 2.38F, 5.58F, -1.25F}},
+    private static final float[][][] SECONDARY_CROOKED_BOUGHS = {
+            {{-2.38F, 1.05F,  0.14F}, {-3.45F, 1.18F,  0.02F}, {-4.38F, 1.82F, -0.18F}, {-4.85F, 2.75F, -0.32F}},
+            {{ 2.45F, 1.02F,  0.16F}, { 3.52F, 1.14F,  0.04F}, { 4.42F, 1.78F, -0.16F}, { 4.88F, 2.72F, -0.30F}},
+            {{-2.35F, 2.55F, -0.45F}, {-1.65F, 3.12F, -0.22F}, {-1.12F, 3.78F, -0.08F}},
+            {{ 2.35F, 2.55F, -0.45F}, { 1.68F, 3.08F, -0.20F}, { 1.15F, 3.74F, -0.06F}},
+            {{-3.45F, 3.85F,  0.25F}, {-4.45F, 4.12F,  0.32F}, {-5.18F, 4.95F,  0.22F}, {-5.35F, 5.82F,  0.08F}},
+            {{ 3.45F, 3.85F,  0.25F}, { 4.48F, 4.08F,  0.30F}, { 5.20F, 4.92F,  0.20F}, { 5.38F, 5.78F,  0.06F}},
+            {{-2.55F, 1.32F, -0.36F}, {-3.35F, 2.05F, -0.82F}, {-4.12F, 3.08F, -1.15F}, {-4.62F, 4.05F, -1.28F}},
+            {{ 2.62F, 1.25F, -0.34F}, { 3.38F, 2.02F, -0.80F}, { 4.15F, 3.05F, -1.12F}, { 4.65F, 4.02F, -1.25F}},
+            {{-3.90F, 5.55F, -0.30F}, {-4.55F, 6.45F, -0.18F}, {-4.32F, 7.55F, -0.05F}, {-3.78F, 8.35F,  0.05F}},
+            {{ 3.90F, 5.55F, -0.30F}, { 4.58F, 6.42F, -0.16F}, { 4.35F, 7.52F, -0.04F}, { 3.80F, 8.32F,  0.06F}},
+            {{-2.55F, 6.65F,  0.55F}, {-3.12F, 7.58F,  0.52F}, {-2.88F, 8.58F,  0.38F}},
+            {{ 2.55F, 6.65F,  0.55F}, { 3.15F, 7.55F,  0.50F}, { 2.90F, 8.55F,  0.36F}},
+            {{-1.25F, 7.45F, -0.35F}, {-1.52F, 8.35F, -0.28F}, {-1.05F, 9.08F, -0.18F}},
+            {{ 1.25F, 7.45F, -0.35F}, { 1.54F, 8.32F, -0.26F}, { 1.08F, 9.05F, -0.16F}},
+    };
+
+    private static final float[][][] PIERCING_CALLIGRAPHIC_TWIGS = {
+            {{-1.12F, 1.28F, -0.32F}, {-0.62F, 1.72F, -0.12F}, {-0.38F, 2.28F, -0.06F}, {-0.18F, 2.62F, -0.04F}},
+            {{-0.62F, 1.72F, -0.12F}, {-0.84F, 2.18F, -0.08F}},
+            {{ 1.15F, 1.24F, -0.30F}, { 0.66F, 1.76F, -0.12F}, { 0.42F, 2.32F, -0.06F}},
+            {{-1.05F, 2.65F, -0.68F}, {-0.88F, 3.55F, -0.36F}, {-0.64F, 4.25F, -0.24F}, {-0.45F, 4.92F, -0.20F}},
+            {{-0.64F, 4.25F, -0.24F}, {-0.96F, 4.68F, -0.22F}},
+            {{-0.54F, 4.55F, -0.22F}, {-0.18F, 4.82F, -0.20F}},
+            {{-3.45F, 1.18F,  0.02F}, {-3.95F, 0.78F,  0.24F}, {-4.45F, 0.92F,  0.38F}},
+            {{ 3.52F, 1.14F,  0.04F}, { 4.02F, 0.76F,  0.26F}, { 4.50F, 0.90F,  0.40F}},
+            {{-4.85F, 2.75F, -0.32F}, {-5.45F, 3.18F, -0.45F}, {-5.78F, 3.72F, -0.52F}},
+            {{-5.45F, 3.18F, -0.45F}, {-5.72F, 2.88F, -0.56F}},
+            {{ 4.88F, 2.72F, -0.30F}, { 5.48F, 3.15F, -0.44F}, { 5.80F, 3.68F, -0.50F}},
+            {{ 5.48F, 3.15F, -0.44F}, { 5.75F, 2.85F, -0.54F}},
+            {{-2.35F, 2.55F, -0.45F}, {-2.98F, 2.95F, -0.68F}, {-3.48F, 3.48F, -0.82F}},
+            {{-2.98F, 2.95F, -0.68F}, {-3.32F, 2.68F, -0.85F}},
+            {{ 2.35F, 2.55F, -0.45F}, { 2.98F, 2.95F, -0.68F}, { 3.48F, 3.48F, -0.82F}},
+            {{ 2.98F, 2.95F, -0.68F}, { 3.32F, 2.68F, -0.85F}},
+            {{-3.45F, 3.85F,  0.25F}, {-4.12F, 4.52F,  0.48F}, {-4.68F, 5.18F,  0.58F}},
+            {{-4.12F, 4.52F,  0.48F}, {-4.58F, 4.28F,  0.62F}},
+            {{ 3.45F, 3.85F,  0.25F}, { 4.12F, 4.52F,  0.48F}, { 4.68F, 5.18F,  0.58F}},
+            {{ 4.12F, 4.52F,  0.48F}, { 4.58F, 4.28F,  0.62F}},
+            {{-1.85F, 4.75F, -1.05F}, {-2.38F, 5.42F, -1.26F}, {-2.68F, 6.02F, -1.35F}},
+            {{ 1.85F, 4.75F, -1.05F}, { 2.38F, 5.42F, -1.26F}, { 2.68F, 6.02F, -1.35F}},
+            {{-3.90F, 5.55F, -0.30F}, {-4.68F, 6.12F, -0.48F}, {-5.22F, 6.78F, -0.58F}},
+            {{-4.68F, 6.12F, -0.48F}, {-5.05F, 5.78F, -0.62F}},
+            {{ 3.90F, 5.55F, -0.30F}, { 4.68F, 6.12F, -0.48F}, { 5.22F, 6.78F, -0.58F}},
+            {{ 4.68F, 6.12F, -0.48F}, { 5.05F, 5.78F, -0.62F}},
+            {{-5.35F, 5.82F,  0.08F}, {-5.88F, 6.42F,  0.14F}, {-6.08F, 7.05F,  0.18F}},
+            {{ 5.38F, 5.78F,  0.06F}, { 5.90F, 6.38F,  0.12F}, { 6.10F, 7.02F,  0.16F}},
+            {{-2.55F, 6.65F,  0.55F}, {-3.05F, 7.38F,  0.76F}, {-3.35F, 8.12F,  0.88F}},
+            {{ 2.55F, 6.65F,  0.55F}, { 3.05F, 7.38F,  0.76F}, { 3.35F, 8.12F,  0.88F}},
+            {{-1.25F, 7.45F, -0.35F}, {-0.68F, 8.18F, -0.44F}, {-0.24F, 8.85F, -0.48F}},
+            {{ 1.25F, 7.45F, -0.35F}, { 0.68F, 8.18F, -0.44F}, { 0.24F, 8.85F, -0.48F}},
+            {{-3.78F, 8.35F,  0.05F}, {-4.18F, 9.02F,  0.12F}},
+            {{ 3.80F, 8.32F,  0.06F}, { 4.20F, 8.98F,  0.12F}},
+            {{-1.05F, 9.08F, -0.18F}, {-0.65F, 9.58F, -0.14F}},
+            {{ 1.08F, 9.05F, -0.16F}, { 0.68F, 9.55F, -0.12F}},
     };
 
     private ChangShiMingZiRenderer() {
@@ -370,9 +368,6 @@ public final class ChangShiMingZiRenderer {
         }
     }
 
-    // =========================================================================
-    // 1. 穿盔甲史蒂夫本尊模型层：保留盔甲 + 鲜明立体分叉燃枝鹿角肩枝 + 摇曳青焰 + 素白鎏金仙袍 + 背后绯红暖阳！
-    // =========================================================================
     @SubscribeEvent(priority = EventPriority.NORMAL)
     public static void onRenderPlayerPost(RenderPlayerEvent.Post event) {
         if (!(event.getEntity() instanceof AbstractClientPlayer player)) return;
@@ -397,21 +392,17 @@ public final class ChangShiMingZiRenderer {
             pose.translate(0.0F, -1.501F, 0.0F);
 
             if (st.active) {
-                // A) 盘绕史蒂夫钻石/下界合金盔甲并向外分叉伸展的洒金青辉黑墨枯枝（带高对比受光轮廓边！）
                 VertexConsumer barkVc = buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_INK_BARK));
                 renderArmorEntwinedBranches(pose, barkVc, model, false);
                 VertexConsumer rimVc = buffer.getBuffer(BladeRenderTypes.outlineUnlit(TEX_OUTLINE));
                 renderArmorEntwinedBranches(pose, rimVc, model, true);
 
-                // B) 披挂在史蒂夫盔甲双肩与腰际的素白鎏金仙君广袖与下摆法绶
                 VertexConsumer robeVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_mortal_vestment", TEX_ROBE_RIBBON));
                 renderImmortalVestmentOverArmor(pose, robeVc, model, time, false);
 
-                // C) 在史蒂夫盔甲肩枝分叉梢头动态摇曳燃烧的墨边青绿灵焰舌！
-                VertexConsumer leafVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_armor_flames", TEX_CYAN_LEAF));
+                VertexConsumer leafVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_armor_flames", TEX_CYAN_FLAME_ATLAS));
                 renderArmorBurningCyanLeaves(pose, leafVc, model, time);
 
-                // D) 史蒂夫本尊背后温润厚重的水彩绯红暖阳圆轮（1:1 参考图 3 / 6 / 7！）
                 VertexConsumer sunVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_mortal_sun", TEX_CRIMSON_SUN));
                 pose.pushPose();
                 model.body.translateAndRotate(pose);
@@ -420,7 +411,6 @@ public final class ChangShiMingZiRenderer {
                 pose.popPose();
             }
 
-            // E) 背后「三真明子剑 · 忘川半显威慑态」：仅在未开完整常世明子神树时显示（开启神树时绝不抢戏或遮挡枝桠构图！）
             if (st.deterrenceActive && !st.active) {
                 pose.pushPose();
                 model.body.translateAndRotate(pose);
@@ -436,23 +426,30 @@ public final class ChangShiMingZiRenderer {
 
     private static void renderArmorEntwinedBranches(PoseStack pose, VertexConsumer vc,
                                                     PlayerModel<AbstractClientPlayer> model, boolean rimPass) {
-        int colGold = rimPass ? FastColor.ARGB32.color(255, 212, 178, 86) : FastColor.ARGB32.color(255, 255, 255, 255);
-        int colCyan = rimPass ? FastColor.ARGB32.color(255, 72, 232, 178) : FastColor.ARGB32.color(255, 255, 255, 255);
-
         pose.pushPose();
         model.body.translateAndRotate(pose);
         Matrix4f bm = pose.last().pose();
         for (int s = -1; s <= 1; s += 2) {
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, bm,
-                    s * 0.22F, 0.70F, 0.17F, s * 0.56F, -0.18F, 0.12F, 0.058F, 0.032F, colGold, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, bm,
-                    s * 0.56F, -0.18F, 0.12F, s * 0.92F, -0.66F, 0.18F, 0.032F, 0.012F, colCyan, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, bm,
-                    s * 0.48F, -0.04F, 0.13F, s * 0.84F, -0.28F, -0.04F, 0.026F, 0.010F, colCyan, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, bm,
-                    s * 0.24F, 0.68F, -0.16F, s * 0.58F, 0.24F, -0.20F, 0.044F, 0.016F, colGold, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, bm,
-                    s * 0.44F, 0.44F, -0.18F, s * 0.70F, 0.52F, -0.10F, 0.022F, 0.009F, colCyan, rimPass);
+            float[][] shoulderBough = {
+                    {s * 0.18F,  0.68F, -0.17F},
+                    {s * 0.42F,  0.26F, -0.16F},
+                    {s * 0.64F, -0.16F, -0.12F},
+                    {s * 0.96F, -0.58F, -0.18F},
+                    {s * 0.88F, -0.92F, -0.14F},
+            };
+            float[][] shoulderFork = {
+                    {s * 0.58F, -0.06F, -0.13F},
+                    {s * 0.88F, -0.18F,  0.04F},
+                    {s * 1.08F, -0.42F,  0.10F},
+            };
+            float[][] waistSpur = {
+                    {s * 0.20F,  0.64F,  0.16F},
+                    {s * 0.48F,  0.38F,  0.19F},
+                    {s * 0.72F,  0.16F,  0.14F},
+            };
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, bm, shoulderBough, 0.0F, 0.058F, 0.011F, 3, 0.18F, true, rimPass);
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, bm, shoulderFork, 0.0F, 0.034F, 0.009F, 3, 0.12F, true, rimPass);
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, bm, waistSpur, 0.0F, 0.042F, 0.010F, 3, 0.14F, true, rimPass);
         }
         pose.popPose();
 
@@ -461,11 +458,13 @@ public final class ChangShiMingZiRenderer {
             if (side < 0) model.rightArm.translateAndRotate(pose);
             else model.leftArm.translateAndRotate(pose);
             Matrix4f am = pose.last().pose();
-            float sx = side * 0.24F;
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, am,
-                    sx, 0.52F, 0.06F, sx * 2.15F, -0.28F, 0.14F, 0.046F, 0.016F, colGold, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, am,
-                    sx * 1.55F, 0.08F, 0.10F, sx * 2.45F, 0.18F, -0.06F, 0.024F, 0.010F, colCyan, rimPass);
+            float sx = side * 0.22F;
+            float[][] armBough = {
+                    {sx,         0.52F, -0.06F},
+                    {sx * 1.65F, 0.12F, -0.12F},
+                    {sx * 2.15F,-0.26F, -0.14F},
+            };
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, am, armBough, 0.0F, 0.044F, 0.011F, 3, 0.15F, true, rimPass);
             pose.popPose();
         }
     }
@@ -475,45 +474,52 @@ public final class ChangShiMingZiRenderer {
         int col = FastColor.ARGB32.color(248, 255, 255, 255);
         pose.pushPose();
         model.body.translateAndRotate(pose);
-        float[][] bodyFlames = {
-                {-0.76F, -0.34F,  0.14F, -32.0F, 0.66F, 0.42F, 0.4F},
-                { 0.76F, -0.34F,  0.14F,  32.0F, 0.66F, 0.42F, 1.9F},
-                {-0.56F,  0.42F, -0.18F, -24.0F, 0.46F, 0.32F, 2.8F},
-                { 0.56F,  0.42F, -0.18F,  24.0F, 0.46F, 0.32F, 4.1F},
-        };
-        for (float[] f : bodyFlames) {
-            emitModelSpaceFlameLeaf(pose, leafVc, f[0], f[1], f[2], f[3], f[4], f[5], time, f[6], col);
-        }
+        emitModelSpaceAtlasFlame(pose, leafVc, -0.82F, -0.26F, 0.14F, -18.0F, 0.72F, 0.48F, 0, false, time, 0.4F, col);
+        emitModelSpaceAtlasFlame(pose, leafVc,  0.82F, -0.26F, 0.14F,  18.0F, 0.72F, 0.48F, 0, true,  time, 1.9F, col);
+        emitModelSpaceAtlasFlame(pose, leafVc, -0.62F,  0.34F, -0.16F, -14.0F, 0.52F, 0.38F, 3, false, time, 2.8F, col);
+        emitModelSpaceAtlasFlame(pose, leafVc,  0.62F,  0.34F, -0.16F,  14.0F, 0.52F, 0.38F, 3, true,  time, 4.1F, col);
         pose.popPose();
 
         for (int side = -1; side <= 1; side += 2) {
             pose.pushPose();
             if (side < 0) model.rightArm.translateAndRotate(pose);
             else model.leftArm.translateAndRotate(pose);
-            emitModelSpaceFlameLeaf(pose, leafVc, side * 0.44F, -0.16F, 0.10F, side * 42.0F, 0.54F, 0.36F, time, side < 0 ? 0.9F : 3.1F, col);
+            emitModelSpaceAtlasFlame(pose, leafVc, side * 0.42F, -0.10F, 0.10F, side * 24.0F, 0.56F, 0.38F,
+                    0, side > 0, time, side < 0 ? 0.9F : 3.1F, col);
             pose.popPose();
         }
     }
 
-    private static void emitModelSpaceFlameLeaf(PoseStack pose, VertexConsumer vc,
-                                                float x, float y, float z, float yawDeg,
-                                                float height, float width, float time, float phase, int col) {
+    private static void emitModelSpaceAtlasFlame(PoseStack pose, VertexConsumer vc,
+                                                 float x, float y, float z, float yawDeg,
+                                                 float height, float width, int variant, boolean flipU,
+                                                 float time, float phase, int col) {
         pose.pushPose();
         pose.translate(x, y, z);
         pose.mulPose(Axis.YP.rotationDegrees(yawDeg));
         Matrix4f m = pose.last().pose();
-        int segs = 3;
+
+        float uMin = ((variant & 1) == 0 ? 0.005F : 0.505F);
+        float uMax = ((variant & 1) == 0 ? 0.495F : 0.995F);
+        float vMin = ((variant >> 1) == 0 ? 0.005F : 0.505F);
+        float vMax = ((variant >> 1) == 0 ? 0.495F : 0.995F);
+        float uL = flipU ? uMax : uMin;
+        float uR = flipU ? uMin : uMax;
+
+        int segs = 4;
         float hw = width * 0.5F;
         for (int s = 0; s < segs; s++) {
             float t0 = s / (float) segs;
             float t1 = (s + 1) / (float) segs;
-            float sw0 = 0.08F * t0 * t0 * Mth.sin(time * 0.24F - t0 * 2.6F + phase);
-            float sw1 = 0.08F * t1 * t1 * Mth.sin(time * 0.24F - t1 * 2.6F + phase);
+            float sw0 = 0.07F * t0 * t0 * Mth.sin(time * 0.22F - t0 * 2.8F + phase);
+            float sw1 = 0.07F * t1 * t1 * Mth.sin(time * 0.22F - t1 * 2.8F + phase);
+            float v0 = Mth.lerp(t0, vMax, vMin);
+            float v1 = Mth.lerp(t1, vMax, vMin);
             SanZhenMingZiSwordMesh.emitRawQuad(vc, m,
-                    -hw + sw0, -height * t0, 0.08F * t0, 0.0F, 1.0F - t0,
-                     hw + sw0, -height * t0, 0.08F * t0, 1.0F, 1.0F - t0,
-                     hw + sw1, -height * t1, 0.08F * t1, 1.0F, 1.0F - t1,
-                    -hw + sw1, -height * t1, 0.08F * t1, 0.0F, 1.0F - t1, col);
+                    -hw + sw0, -height * t0, 0.05F * t0, uL, v0,
+                     hw + sw0, -height * t0, 0.05F * t0, uR, v0,
+                     hw + sw1, -height * t1, 0.05F * t1, uR, v1,
+                    -hw + sw1, -height * t1, 0.05F * t1, uL, v1, col);
         }
         pose.popPose();
     }
@@ -560,9 +566,6 @@ public final class ChangShiMingZiRenderer {
         pose.popPose();
     }
 
-    // =========================================================================
-    // 2. 3D 世界空间总渲染：苍劲多叉青焰墨树 + 黑蚀金环 + 白青元神史蒂夫 + 枝头 12 法宝 + 92 格门钉天降！
-    // =========================================================================
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
@@ -593,7 +596,7 @@ public final class ChangShiMingZiRenderer {
                 boolean isLocalFirstPerson = mc.player != null
                         && st.entityId == mc.player.getId()
                         && mc.options.getCameraType() == CameraType.FIRST_PERSON;
-                renderChangShiMingZiSacredTree(mc, pose, buffer, st, ent, origin, yaw, worldTime, partial, isLocalFirstPerson);
+                renderChangShiMingZiSacredTree(mc, pose, buffer, st, ent, origin, cam, yaw, worldTime, partial, isLocalFirstPerson);
             }
 
             if (!PROJECTION_ARCS.isEmpty()) {
@@ -612,7 +615,7 @@ public final class ChangShiMingZiRenderer {
 
     private static void renderChangShiMingZiSacredTree(Minecraft mc, PoseStack pose, MultiBufferSource buffer,
                                                        ClientTreeState st, Entity casterEntity,
-                                                       Vec3 origin, float yawDeg, float time, float partial,
+                                                       Vec3 origin, Vec3 camWorld, float yawDeg, float time, float partial,
                                                        boolean isLocalFirstPerson) {
         float grow = 1.0F;
         if (st.activatedClientTick >= 0 && mc.level != null) {
@@ -623,6 +626,14 @@ public final class ChangShiMingZiRenderer {
 
         float backZ = isLocalFirstPerson ? -2.15F : -1.45F;
 
+        float relCamX = (float) (camWorld.x - origin.x);
+        float relCamZ = (float) (camWorld.z - origin.z);
+        float radYaw = yawDeg * Mth.DEG_TO_RAD;
+        float cosY = Mth.cos(radYaw);
+        float sinY = Mth.sin(radYaw);
+        float camLocalX = relCamX * cosY - relCamZ * sinY;
+        float camLocalZ = relCamX * sinY + relCamZ * cosY;
+
         pose.pushPose();
         pose.translate(origin.x, origin.y, origin.z);
         pose.mulPose(Axis.YP.rotationDegrees(-yawDeg));
@@ -630,184 +641,172 @@ public final class ChangShiMingZiRenderer {
         try {
             Matrix4f m = pose.last().pose();
 
-            // =================================================================
-            // Pass A: 树冠中央纯黑金边日蚀圆轮（先画背景日蚀圆轮，使前方穿过的黑墨枯枝与青芽在黑日和金边上清晰剪影！1:1 参考图 7！）
-            // =================================================================
             VertexConsumer eclipseVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_tree_eclipse", TEX_BLACK_ECLIPSE));
             SanZhenMingZiSwordMesh.emitZQuad(eclipseVc, m,
-                    0.0F, 4.70F, backZ - 0.52F, 2.52F, 2.52F, FastColor.ARGB32.color(255, 255, 255, 255));
+                    0.0F, 4.70F, backZ - 0.54F, 2.52F, 2.52F, FastColor.ARGB32.color(255, 255, 255, 255));
 
-            // =================================================================
-            // Pass B: 三级高对比度洒金青辉水墨神树枝桠（粗壮主干 + 二级虬枝 + 28 枝裸露锋利分叉枯枝，彻底零黄色地面法阵！）
-            // =================================================================
             emitAllSacredTreeBranches(buffer.getBuffer(BladeRenderTypes.solidUnlit(TEX_INK_BARK)), m, backZ, false);
             emitAllSacredTreeBranches(buffer.getBuffer(BladeRenderTypes.outlineUnlit(TEX_OUTLINE)), m, backZ, true);
 
-            // =================================================================
-            // Pass C: 顺着枝桠摇曳燃烧的修长墨边青焰舌 + 树根青焰火床 + 游离飘升小青火苗（不遮挡主干分叉！）
-            // =================================================================
-            VertexConsumer leafVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_tree_leaves", TEX_CYAN_LEAF));
-            int leafCol = FastColor.ARGB32.color(250, 255, 255, 255);
+            VertexConsumer flameVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_tree_flames", TEX_CYAN_FLAME_ATLAS));
 
-            // 树底环抱史蒂夫的燃烧青焰根床（1:1 参考图 3 / 6 / 7 人物打坐脚下的簇拥青焰！）
             float[][] rootBedFlames = {
-                    {-1.25F, 0.02F,  0.25F, 1.25F, 0.78F, -18.0F},
-                    { 1.25F, 0.02F,  0.25F, 1.25F, 0.78F,  18.0F},
-                    {-1.95F, 0.02F, -0.35F, 1.50F, 0.88F, -28.0F},
-                    { 1.95F, 0.02F, -0.35F, 1.50F, 0.88F,  28.0F},
-                    {-2.55F, 0.02F, -1.05F, 1.38F, 0.82F, -38.0F},
-                    { 2.55F, 0.02F, -1.05F, 1.38F, 0.82F,  38.0F},
-                    {-1.35F, 0.02F, -1.65F, 1.45F, 0.85F, -12.0F},
-                    { 1.35F, 0.02F, -1.65F, 1.45F, 0.85F,  12.0F},
-                    { 0.00F, 0.02F, -2.05F, 1.60F, 0.96F,   0.0F},
+                    {-1.25F, -0.04F,  0.22F, 1.45F, 1.32F, -12.0F, 3},
+                    { 1.25F, -0.04F,  0.22F, 1.45F, 1.32F,  12.0F, 3},
+                    {-2.25F, -0.02F, -0.45F, 1.68F, 1.48F, -24.0F, 2},
+                    { 2.25F, -0.02F, -0.45F, 1.68F, 1.48F,  24.0F, 2},
+                    {-2.95F,  0.02F, -1.05F, 1.52F, 1.35F, -32.0F, 3},
+                    { 2.95F,  0.02F, -1.05F, 1.52F, 1.35F,  32.0F, 3},
+                    { 0.00F, -0.04F, -1.95F, 1.62F, 1.52F,   0.0F, 3},
             };
             for (int i = 0; i < rootBedFlames.length; i++) {
                 float[] bf = rootBedFlames[i];
-                emitDynamicFlameCluster(leafVc, m, bf[0], bf[1], bf[2], bf[3], bf[4], bf[5], time, i * 0.85F, leafCol);
+                emitPainterlyFlamePlume(flameVc, m, bf[0], bf[1], bf[2],
+                        bf[3], bf[4], bf[5], (int) bf[6], bf[0] > 0.0F,
+                        camLocalX, camLocalZ, time, i * 0.92F, 250);
             }
 
-            // 12 处法宝挂枝节点：修长向上摇曳的青焰火巢托在枝头（宽度收敛至 0.95~1.12，完全露出下方粗黑分叉枝干！）
+            float[][] boughLickingFlames = {
+                    {-1.85F, 0.72F, -1.68F, 1.55F, 1.28F, -34.0F},
+                    { 1.85F, 0.72F, -1.68F, 1.55F, 1.28F,  34.0F},
+                    {-3.15F, 1.45F, -1.42F, 1.72F, 1.38F, -38.0F},
+                    { 3.15F, 1.45F, -1.42F, 1.72F, 1.38F,  38.0F},
+                    {-3.85F, 4.15F, -1.85F, 1.78F, 1.42F, -26.0F},
+                    { 3.85F, 4.15F, -1.85F, 1.78F, 1.42F,  26.0F},
+            };
+            for (int i = 0; i < boughLickingFlames.length; i++) {
+                float[] lf = boughLickingFlames[i];
+                emitPainterlyFlamePlume(flameVc, m, lf[0], lf[1], backZ + (lf[2] + 1.45F),
+                        lf[3], lf[4], lf[5], 2, lf[0] > 0.0F,
+                        camLocalX, camLocalZ, time, i * 1.23F + 0.5F, 246);
+            }
+
             for (int i = 0; i < ChangShiMingZiEngine.BRANCH_SOCKETS.length; i++) {
                 float[] sock = ChangShiMingZiEngine.BRANCH_SOCKETS[i];
-                float tilt = sock[0] < 0 ? -14.0F : 14.0F;
-                float h = (i >= 6) ? 2.25F : 1.92F;
-                float w = (i >= 6) ? 1.56F : 1.32F;
-                emitDynamicFlameCluster(leafVc, m, sock[0], sock[1] - 0.15F, backZ - sock[2],
-                        h, w, tilt, time, i * 1.17F, leafCol);
+                float tilt = sock[0] < 0 ? -15.0F : 15.0F;
+                boolean hasRelic = i < st.branchRelics.size() && !st.branchRelics.get(i).isEmpty();
+                int variant = (hasRelic || i % 2 == 0) ? 1 : 0;
+                float h = (variant == 1) ? 2.15F : 2.38F;
+                float w = (variant == 1) ? 2.05F : 1.56F;
+                emitPainterlyFlamePlume(flameVc, m, sock[0], sock[1] - 0.24F, backZ - sock[2],
+                        h, w, tilt, variant, sock[0] > 0.0F,
+                        camLocalX, camLocalZ, time, i * 1.17F, 252);
             }
 
-            // 二级虬枝侧梢的修长斜逸青焰舌
-            for (int b = 0; b < SECONDARY_FORKS.length; b++) {
-                float[] tip = SECONDARY_FORKS[b][SECONDARY_FORKS[b].length - 1];
-                float tilt = tip[0] < 0 ? -20.0F : 20.0F;
-                emitDynamicFlameCluster(leafVc, m, tip[0], tip[1] - 0.14F, backZ - tip[2],
-                        1.58F, 1.06F, tilt, time, b * 1.31F + 0.6F, leafCol);
+            int[] crownForkIndices = {0, 1, 4, 5, 8, 9, 10, 11, 12, 13};
+            for (int idx = 0; idx < crownForkIndices.length; idx++) {
+                float[][] bough = SECONDARY_CROOKED_BOUGHS[crownForkIndices[idx]];
+                float[] tip = bough[bough.length - 1];
+                float tilt = tip[0] < 0 ? -18.0F : 18.0F;
+                int var = (idx < 4) ? 2 : 0;
+                emitPainterlyFlamePlume(flameVc, m, tip[0], tip[1] - 0.20F, backZ - tip[2],
+                        1.95F, 1.42F, tilt, var, tip[0] > 0.0F,
+                        camLocalX, camLocalZ, time, idx * 1.37F + 0.7F, 248);
             }
 
-            // 黑蚀圆轮内部孤傲枯枝尖上的那一豆清冽青芽灵火（1:1 参考图 7 点睛之笔！）
-            emitDynamicFlameCluster(leafVc, m, -0.45F, 4.90F, backZ - 0.20F,
-                    0.62F, 0.36F, 4.0F, time, 2.5F, leafCol);
+            emitPainterlyFlamePlume(flameVc, m, -0.45F, 4.86F, backZ - 0.18F,
+                    0.72F, 0.48F, 4.0F, 0, false, camLocalX, camLocalZ, time, 2.5F, 252);
 
-            // 16 朵自树枝间持续向上飘升消散的游离小墨边青火苗（参考图 3 / 图 6 枝叶四周飞舞的零星青火瓣！）
             for (int e = 0; e < 16; e++) {
-                float life = (time * 0.018F + e / 16.0F) - Mth.floor(time * 0.018F + e / 16.0F);
+                float life = (time * 0.017F + e / 16.0F) - Mth.floor(time * 0.017F + e / 16.0F);
                 float env = Mth.sin(life * Mth.PI);
                 float[] baseSock = ChangShiMingZiEngine.BRANCH_SOCKETS[e % ChangShiMingZiEngine.BRANCH_SOCKETS.length];
-                float ex = baseSock[0] * (0.85F + 0.28F * Mth.sin(e * 2.1F)) + 0.35F * Mth.sin(time * 0.12F + e);
-                float ey = baseSock[1] * 0.65F + life * 2.85F;
-                float ez = backZ - baseSock[2] + 0.30F * Mth.cos(e * 1.7F);
-                int eCol = FastColor.ARGB32.color(Mth.clamp((int) (245 * env), 0, 250), 255, 255, 255);
-                emitDynamicFlameCluster(leafVc, m, ex, ey, ez, 0.56F * (0.5F + 0.5F * env), 0.32F * (0.5F + 0.5F * env),
-                        12.0F * Mth.sin(time * 0.15F + e), time * 1.3F, e * 0.9F, eCol);
+                float ex = baseSock[0] * (0.86F + 0.28F * Mth.sin(e * 2.1F)) + 0.36F * Mth.sin(time * 0.11F + e);
+                float ey = baseSock[1] * 0.62F + life * 2.95F;
+                float ez = backZ - baseSock[2] + 0.32F * Mth.cos(e * 1.7F);
+                int eAlpha = Mth.clamp((int) (245 * env), 0, 248);
+                float sc = 0.48F + 0.46F * env;
+                emitPainterlyFlamePlume(flameVc, m, ex, ey, ez,
+                        0.72F * sc, 0.48F * sc, 14.0F * Mth.sin(time * 0.14F + e),
+                        0, (e % 2 == 1), camLocalX, camLocalZ, time * 1.25F, e * 0.9F, eAlpha);
             }
 
-            // =================================================================
-            // Pass D: 浮空于黑蚀金环正前方的「常世明子」白青金瞳元神史蒂夫
-            // =================================================================
             renderAstralMingZiSteve(mc, pose, buffer, casterEntity, time, backZ + 0.38F);
-
-            // =================================================================
-            // Pass E: 直接悬托在燃烧青焰火巢中的 12 件 3D 流光法宝（无黄色圆圈法阵！）
-            // =================================================================
             renderRelicsOnBurningBranches(mc, pose, buffer, st.branchRelics, time, backZ);
 
-            // =================================================================
-            // Pass F: 克制澄澈的仙灵辉光
-            // =================================================================
             VertexConsumer glowVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("mingzi_tree_glow", TEX_SOFT_GLOW));
-            SanZhenMingZiSwordMesh.emitCrossedGlow(glowVc, m, 0.0F, 4.55F, backZ + 0.20F, 1.65F, 1.95F,
-                    FastColor.ARGB32.color(48, 185, 255, 245));
+            SanZhenMingZiSwordMesh.emitCrossedGlow(glowVc, m, 0.0F, 4.55F, backZ + 0.20F, 1.60F, 1.90F,
+                    FastColor.ARGB32.color(44, 185, 255, 245));
         } finally {
             pose.popPose();
         }
     }
 
     private static void emitAllSacredTreeBranches(VertexConsumer vc, Matrix4f m, float backZ, boolean rimPass) {
-        int colWarm = rimPass ? FastColor.ARGB32.color(255, 214, 172, 74) : FastColor.ARGB32.color(255, 255, 255, 255);
-        int colCyan = rimPass ? FastColor.ARGB32.color(255, 64, 226, 172) : FastColor.ARGB32.color(255, 255, 255, 255);
-
-        float[] rootAngles = {0.15F, -0.45F, -0.95F, -1.57F, -2.18F, -2.68F, 2.98F, 0.55F};
-        for (int r = 0; r < rootAngles.length; r++) {
-            float ang = rootAngles[r];
-            float midX = Mth.cos(ang) * 1.45F;
-            float midZ = backZ + Mth.sin(ang) * 0.95F;
-            float tipX = Mth.cos(ang + (r % 2 == 0 ? 0.18F : -0.18F)) * 2.95F;
-            float tipZ = backZ + Mth.sin(ang) * 1.95F;
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, m,
-                    0.0F, 0.62F, backZ, midX, 0.24F, midZ, 0.36F, 0.19F, colWarm, rimPass);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, m,
-                    midX, 0.24F, midZ, tipX, 0.02F, tipZ, 0.19F, 0.045F, colCyan, rimPass);
+        for (float[][] root : GNARLED_DRAGON_ROOTS) {
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, m, root, backZ, 0.32F, 0.038F, 4, 0.16F, true, rimPass);
         }
-        for (int b = 0; b < PRIMARY_TRUNKS.length; b++) {
-            float[][] pts = PRIMARY_TRUNKS[b];
-            float baseR = b < 2 ? 0.38F : (b < 6 ? 0.27F : (b < 10 ? 0.19F : 0.13F));
-            float tipR = b < 2 ? 0.24F : (b < 6 ? 0.15F : (b < 10 ? 0.11F : 0.075F));
-            emitBranchPath(vc, m, pts, backZ, baseR, tipR, colWarm, rimPass);
+        for (int i = 0; i < PRIMARY_GNARLED_BOUGHS.length; i++) {
+            float[][] pts = PRIMARY_GNARLED_BOUGHS[i];
+            float baseR = (i < 2) ? 0.36F : ((i < 4) ? 0.26F : 0.23F);
+            float tipR = (i < 2) ? 0.088F : ((i < 4) ? 0.072F : 0.068F);
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, m, pts, backZ, baseR, tipR, 4, 0.20F, false, rimPass);
         }
-        for (float[][] pts : SECONDARY_FORKS) {
-            emitBranchPath(vc, m, pts, backZ, 0.155F, 0.048F, colWarm, rimPass);
+        for (float[][] pts : SECONDARY_CROOKED_BOUGHS) {
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, m, pts, backZ, 0.148F, 0.026F, 4, 0.18F, true, rimPass);
         }
-        for (float[][] pts : EXPOSED_SHARP_TWIGS) {
-            emitBranchPath(vc, m, pts, backZ, 0.082F, 0.014F, colCyan, rimPass);
+        for (float[][] pts : PIERCING_CALLIGRAPHIC_TWIGS) {
+            SanZhenMingZiSwordMesh.emitGnarledBoughSpline(vc, m, pts, backZ, 0.068F, 0.008F, 3, 0.12F, true, rimPass);
         }
     }
 
-    private static void emitBranchPath(VertexConsumer vc, Matrix4f m,
-                                       float[][] pts, float backZ, float baseR, float tipR,
-                                       int col, boolean rimPass) {
-        int segs = pts.length - 1;
-        for (int s = 0; s < segs; s++) {
-            float t0 = s / (float) segs;
-            float t1 = (s + 1) / (float) segs;
-            float r0 = Mth.lerp(t0, baseR, tipR);
-            float r1 = Mth.lerp(t1, baseR, tipR);
-            SanZhenMingZiSwordMesh.emitBranchSegment(vc, m,
-                    pts[s][0], pts[s][1], backZ - pts[s][2],
-                    pts[s + 1][0], pts[s + 1][1], backZ - pts[s + 1][2],
-                    r0, r1, col, rimPass);
-        }
-    }
-
-    /**
-     * 4 段逐顶点行波摇曳的动态墨边青焰舌束（火焰腰部与尖端实时如水墨活火般S型舔舐律动！）。
-     */
-    private static void emitDynamicFlameCluster(VertexConsumer vc, Matrix4f m,
+    private static void emitPainterlyFlamePlume(VertexConsumer vc, Matrix4f m,
                                                 float cx, float baseY, float cz,
                                                 float height, float width, float tiltDeg,
-                                                float time, float phase, int col) {
-        float breatheH = height * (0.93F + 0.09F * Mth.sin(time * 0.22F + phase));
-        float hw = width * 0.5F;
-        float tiltX = Mth.sin(tiltDeg * Mth.DEG_TO_RAD) * breatheH * 0.28F;
-        int segs = 4;
+                                                int variant, boolean flipU,
+                                                float camLocalX, float camLocalZ,
+                                                float time, float phase, int alpha) {
+        if (alpha <= 2) return;
+        float dxCam = camLocalX - cx;
+        float dzCam = camLocalZ - cz;
+        float hLen = Mth.sqrt(dxCam * dxCam + dzCam * dzCam);
+        float rx, rz;
+        if (hLen < 1e-3F) {
+            rx = 1.0F;
+            rz = 0.0F;
+        } else {
+            rx = -dzCam / hLen;
+            rz = dxCam / hLen;
+        }
 
-        for (int p = 0; p < 3; p++) {
-            float ang = p * (Mth.PI / 3.0F) + 0.22F * Mth.sin(phase);
-            float dx = Mth.cos(ang) * hw;
-            float dz = Mth.sin(ang) * hw;
+        float uMin = ((variant & 1) == 0 ? 0.005F : 0.505F);
+        float uMax = ((variant & 1) == 0 ? 0.495F : 0.995F);
+        float vMin = ((variant >> 1) == 0 ? 0.005F : 0.505F);
+        float vMax = ((variant >> 1) == 0 ? 0.495F : 0.995F);
+        float uL = flipU ? uMax : uMin;
+        float uR = flipU ? uMin : uMax;
 
-            for (int s = 0; s < segs; s++) {
-                float v0 = s / (float) segs;
-                float v1 = (s + 1) / (float) segs;
+        float breatheH = height * (0.94F + 0.08F * Mth.sin(time * 0.20F + phase));
+        float hw = width * 0.5F * (0.96F + 0.05F * Mth.cos(time * 0.17F + phase));
+        float tiltX = Mth.sin(tiltDeg * Mth.DEG_TO_RAD) * breatheH * 0.34F;
+        int col = FastColor.ARGB32.color(alpha, 255, 255, 255);
 
-                float w0 = 0.16F * width * v0 * v0 * Mth.sin(v0 * 4.2F - time * 0.26F + phase + p);
-                float w1 = 0.16F * width * v1 * v1 * Mth.sin(v1 * 4.2F - time * 0.26F + phase + p);
-                float wz0 = 0.11F * width * v0 * v0 * Mth.cos(v0 * 3.6F - time * 0.21F + phase);
-                float wz1 = 0.11F * width * v1 * v1 * Mth.cos(v1 * 3.6F - time * 0.21F + phase);
+        int segs = 5;
+        for (int s = 0; s < segs; s++) {
+            float f0 = s / (float) segs;
+            float f1 = (s + 1) / (float) segs;
 
-                float x0c = cx + tiltX * v0 + w0;
-                float x1c = cx + tiltX * v1 + w1;
-                float z0c = cz + wz0;
-                float z1c = cz + wz1;
-                float y0 = baseY + breatheH * v0;
-                float y1 = baseY + breatheH * v1;
+            float sway0 = 0.13F * width * f0 * f0 * Mth.sin(f0 * 4.0F - time * 0.24F + phase);
+            float sway1 = 0.13F * width * f1 * f1 * Mth.sin(f1 * 4.0F - time * 0.24F + phase);
+            float depth0 = 0.06F * width * f0 * Mth.cos(f0 * 3.2F - time * 0.19F + phase);
+            float depth1 = 0.06F * width * f1 * Mth.cos(f1 * 3.2F - time * 0.19F + phase);
 
-                SanZhenMingZiSwordMesh.emitRawQuad(vc, m,
-                        x0c - dx, y0, z0c - dz, 0.0F, 1.0F - v0,
-                        x0c + dx, y0, z0c + dz, 1.0F, 1.0F - v0,
-                        x1c + dx, y1, z1c + dz, 1.0F, 1.0F - v1,
-                        x1c - dx, y1, z1c - dz, 0.0F, 1.0F - v1,
-                        col);
-            }
+            float x0c = cx + tiltX * f0 + rx * sway0 - rz * depth0;
+            float z0c = cz + rz * sway0 + rx * depth0;
+            float x1c = cx + tiltX * f1 + rx * sway1 - rz * depth1;
+            float z1c = cz + rz * sway1 + rx * depth1;
+
+            float y0 = baseY + breatheH * f0;
+            float y1 = baseY + breatheH * f1;
+            float tv0 = Mth.lerp(f0, vMax, vMin);
+            float tv1 = Mth.lerp(f1, vMax, vMin);
+
+            SanZhenMingZiSwordMesh.emitRawQuad(vc, m,
+                    x0c - rx * hw, y0, z0c - rz * hw, uL, tv0,
+                    x0c + rx * hw, y0, z0c + rz * hw, uR, tv0,
+                    x1c + rx * hw, y1, z1c + rz * hw, uR, tv1,
+                    x1c - rx * hw, y1, z1c - rz * hw, uL, tv1,
+                    col);
         }
     }
 
@@ -893,7 +892,6 @@ public final class ChangShiMingZiRenderer {
         }
     }
 
-    /** 将 12 件 3D 法宝直接悬托在燃烧的青焰枝桠火舌怀抱中（参考图 7，绝无黄色圆圈法阵！）。 */
     private static void renderRelicsOnBurningBranches(Minecraft mc, PoseStack pose, MultiBufferSource buffer,
                                                       List<ItemStack> relics, float time, float backZ) {
         if (relics == null || relics.isEmpty()) return;
@@ -908,7 +906,7 @@ public final class ChangShiMingZiRenderer {
             float bob = 0.09F * Mth.sin(time * 0.14F + i * 0.9F);
             SanZhenMingZiSwordMesh.emitCrossedGlow(glowVc, treeM,
                     sock[0], sock[1] + 0.44F + bob, backZ - sock[2] + 0.24F,
-                    0.52F, 0.52F, FastColor.ARGB32.color(95, 96, 255, 210));
+                    0.50F, 0.50F, FastColor.ARGB32.color(88, 96, 255, 210));
         }
 
         var itemRenderer = mc.getItemRenderer();
@@ -952,19 +950,21 @@ public final class ChangShiMingZiRenderer {
             }
         }
 
-        // 受赐凡器（破碗）四周升腾翻涌的墨边青焰与小绿云，绝无黄色圆圈法阵！
+        Vec3 camWorld = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         VertexConsumer wispVc = buffer.getBuffer(BladeRenderTypes.translucentLayer("mingzi_proj_wisps", TEX_CLOUD_WISP));
         for (TimelineProjectionArcVfx arc : PROJECTION_ARCS) {
             float p = Mth.clamp((arc.age + partial) / arc.maxAge, 0.0F, 1.0F);
             float env = Mth.sin(p * Mth.PI);
+            int wAlpha = Mth.clamp((int) (242 * env), 0, 248);
             for (int k = 0; k < 6; k++) {
                 float ang = k * (Mth.TWO_PI / 6.0F) + p * 3.2F;
                 float rad = 0.55F + 1.45F * p;
                 float wx = (float) arc.toVessel.x + Mth.cos(ang) * rad;
                 float wy = (float) arc.toVessel.y + p * 1.65F + (k % 2) * 0.25F;
                 float wz = (float) arc.toVessel.z + Mth.sin(ang) * rad;
-                int col = FastColor.ARGB32.color(Mth.clamp((int) (242 * env), 0, 248), 255, 255, 255);
-                SanZhenMingZiSwordMesh.emitCrossedGlow(wispVc, m, wx, wy, wz, 0.42F * env, 0.34F * env, col);
+                SanZhenMingZiSwordMesh.emitCameraFacingWaveSprite(wispVc, m,
+                        wx, wy, wz, (float) camWorld.x, (float) camWorld.y, (float) camWorld.z,
+                        0.48F * env, 0.38F * env, worldTime, k, 0.06F, (k % 2 == 1), wAlpha);
             }
         }
     }
@@ -996,7 +996,6 @@ public final class ChangShiMingZiRenderer {
         float age = vfx.age + partial;
         float fade = age > vfx.maxAge - 20.0F ? Mth.clamp((vfx.maxAge - age) / 20.0F, 0.0F, 1.0F) : 1.0F;
 
-        // 1) 施法者当世高空悬停的巍峨水墨宝塔剑柄 + 动态翻涌青绿流云 + 水墨气旋（无黄色圆圈法阵！）
         if (fade > 0.1F) {
             pose.pushPose();
             pose.translate(vfx.hiltPos.x, vfx.hiltPos.y + 4.5F + 0.18F * Mth.sin(worldTime * 0.10F), vfx.hiltPos.z);
@@ -1005,13 +1004,11 @@ public final class ChangShiMingZiRenderer {
             pose.popPose();
         }
 
-        // 2) 跨时空落点：92 格「万业尸仙的门钉」巨刃 + 68 格动态波浪翻卷青绿云海！
         pose.pushPose();
         pose.translate(vfx.impactPos.x, vfx.impactPos.y, vfx.impactPos.z);
-        SanZhenMingZiSwordMesh.renderColossalDoorNailBlade(pose, buffer, age, vfx.maxAge, worldTime);
+        SanZhenMingZiSwordMesh.renderColossalDoorNailBlade(pose, buffer, vfx.impactPos, age, vfx.maxAge, worldTime);
         pose.popPose();
 
-        // 3) 伴随巨刃四周劈落的分形因果雷罚
         if (age < 38.0F) {
             float boltFade = 1.0F - (age / 38.0F);
             VertexConsumer boltVc = buffer.getBuffer(BladeRenderTypes.additiveLayer("mingzi_doornail_bolts", TEX_CAUSAL_LIGHTNING));
